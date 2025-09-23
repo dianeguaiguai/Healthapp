@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSUserNotificationsUsageDescription</key>
+	<string>Circadian Optimizer needs notification access to remind you about your focus blocks and optimal activity times.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>Circadian Optimizer needs calendar access to sync your focus blocks with your calendar and detect scheduling conflicts.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Circadian Optimizer needs full calendar access to create, read, and manage focus block events in your calendar.</string>
+</dict>
+</plist>
