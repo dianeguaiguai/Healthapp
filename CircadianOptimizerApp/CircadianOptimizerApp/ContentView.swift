@@ -8115,6 +8115,10 @@ struct CircularEnergyClockView: View {
                         .stroke(Color.gray.opacity(0.1), lineWidth: 1)
                         .frame(width: 300, height: 300)
 
+                    ClockTickMarksView(radius: 150)
+                    MinuteTickMarksView(radius: 132)
+                    MinuteLabelsView(radius: 122)
+
                     // Hour numbers positioned around the circle with personalized energy
                     ForEach(0..<24, id: \.self) { hour in
                         PersonalizedHourView(
@@ -8189,7 +8193,7 @@ struct PersonalizedHourView: View {
             // Hour circle background
             Circle()
                 .fill(energyColor.opacity(0.85))
-                .frame(width: hasScheduledBlock ? 35 : 30, height: hasScheduledBlock ? 35 : 30)
+                .frame(width: hasScheduledBlock ? 44 : 38, height: hasScheduledBlock ? 44 : 38)
                 .overlay(
                     Circle()
                         .stroke(isCurrentHour ? Color.primaryRed : Color.white.opacity(0.6), lineWidth: isCurrentHour ? 3 : 1)
@@ -8197,21 +8201,21 @@ struct PersonalizedHourView: View {
 
             // Hour number
             Text("\(hour)")
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: 18, weight: .semibold))
                 .foregroundColor(.white)
 
             // Performance percentage (small text)
             if !hasScheduledBlock {
                 Text("\(performancePercentage)%")
-                    .font(.system(size: 8, weight: .medium))
+                    .font(.system(size: 10, weight: .medium))
                     .foregroundColor(.white.opacity(0.9))
-                    .offset(y: 15)
+                    .offset(y: 18)
             } else {
                 // Scheduled indicator
                 Circle()
                     .fill(Color.white)
                     .frame(width: 6, height: 6)
-                    .offset(y: 15)
+                    .offset(y: 18)
             }
         }
         .offset(x: xOffset, y: yOffset)
@@ -8243,11 +8247,11 @@ struct CleanHourView: View {
         VStack {
             Circle()
                 .fill(energyColor.opacity(0.85))
-                .frame(width: isCurrentHour ? 32 : (isSelected ? 28 : 24),
-                       height: isCurrentHour ? 32 : (isSelected ? 28 : 24))
+                .frame(width: isCurrentHour ? 42 : (isSelected ? 36 : 32),
+                       height: isCurrentHour ? 42 : (isSelected ? 36 : 32))
                 .overlay(
                     Text("\(hour)")
-                        .font(.system(size: isCurrentHour ? 14 : 12, weight: isCurrentHour ? .bold : .medium))
+                        .font(.system(size: isCurrentHour ? 18 : 16, weight: isCurrentHour ? .bold : .medium))
                         .foregroundColor(.white)
                 )
                 .shadow(color: isCurrentHour ? .primaryRed : .clear, radius: 4)
@@ -8284,11 +8288,11 @@ struct RealTimeClockPointer: View {
             let radius = size / 2
 
             ZStack {
-                ClockHandPath(radius: radius, lengthRatio: 0.55, width: 6, color: .primaryRed, angle: angleForHour(hour: hour, minute: minute))
-                ClockHandPath(radius: radius, lengthRatio: 0.8, width: 4, color: .primary, angle: angleForMinute(minute: minute, second: second))
-                SecondHandPath(radius: radius, lengthRatio: 0.95, color: .orange, angle: angleForSecond(second: second))
+                ClockHandPath(radius: radius, lengthRatio: 0.40, width: 6, color: .primaryRed, angle: angleForHour(hour: hour, minute: minute))
+                ClockHandPath(radius: radius, lengthRatio: 0.65, width: 4, color: .primary, angle: angleForMinute(minute: minute, second: second))
+                SecondHandPath(radius: radius, lengthRatio: 0.85, color: .orange, angle: angleForSecond(second: second))
                 Circle()
-                    .fill(Color.primaryRed)
+            .fill(Color.primaryRed)
                     .frame(width: 12, height: 12)
                     .shadow(color: .black.opacity(0.25), radius: 2)
             }
@@ -8392,6 +8396,74 @@ struct Triangle: Shape {
     }
 }
 
+struct ClockTickMarksView: View {
+    let radius: CGFloat
+    private let tickCount = 24
+
+    var body: some View {
+        ForEach(0..<tickCount, id: \.self) { index in
+            let angle = Double(index) * 15.0 - 90.0
+            let radians = angle * .pi / 180
+            let tipRadius = radius - 8
+            let baseRadius = radius - 20
+            let baseHalfWidth: CGFloat = 6
+
+            let tip = CGPoint(x: radius + Foundation.cos(radians) * tipRadius,
+                              y: radius + Foundation.sin(radians) * tipRadius)
+            let baseCenter = CGPoint(x: radius + Foundation.cos(radians) * baseRadius,
+                                     y: radius + Foundation.sin(radians) * baseRadius)
+            let perpendicular = radians + .pi / 2
+            let baseLeft = CGPoint(x: baseCenter.x + Foundation.cos(perpendicular) * baseHalfWidth,
+                                   y: baseCenter.y + Foundation.sin(perpendicular) * baseHalfWidth)
+            let baseRight = CGPoint(x: baseCenter.x - Foundation.cos(perpendicular) * baseHalfWidth,
+                                    y: baseCenter.y - Foundation.sin(perpendicular) * baseHalfWidth)
+
+            Path { path in
+                path.move(to: tip)
+                path.addLine(to: baseLeft)
+                path.addLine(to: baseRight)
+                path.closeSubpath()
+            }
+            .fill(Color.gray.opacity(0.25))
+        }
+        .frame(width: radius * 2, height: radius * 2)
+    }
+}
+
+struct MinuteTickMarksView: View {
+    let radius: CGFloat
+
+    var body: some View {
+        ForEach(0..<60, id: \.self) { minute in
+            let angle = Double(minute) * 6.0 - 90.0
+            let dotRadius: CGFloat = minute % 5 == 0 ? 3 : 2
+            Circle()
+                .fill(Color.gray.opacity(0.3))
+                .frame(width: dotRadius, height: dotRadius)
+                .offset(x: Foundation.cos(angle * .pi / 180) * (radius - 30),
+                        y: Foundation.sin(angle * .pi / 180) * (radius - 30))
+        }
+        .frame(width: radius * 2, height: radius * 2)
+    }
+}
+
+struct MinuteLabelsView: View {
+    let radius: CGFloat
+
+    var body: some View {
+        ForEach(0..<12, id: \.self) { index in
+            let minute = index * 5
+            let angle = Double(minute) * 6.0 - 90.0
+            Text("\(minute)")
+                .font(.system(size: 10, weight: .medium))
+                .foregroundColor(.gray)
+                .offset(x: Foundation.cos(angle * .pi / 180) * (radius - 34),
+                        y: Foundation.sin(angle * .pi / 180) * (radius - 34))
+        }
+        .frame(width: radius * 2, height: radius * 2)
+    }
+}
+
 struct LegendItem: View {
     let color: Color
     let label: String
@@ -8488,6 +8560,10 @@ struct EnhancedEnergyScheduleView: View {
                         .stroke(Color.gray.opacity(0.1), lineWidth: 2)
                         .frame(width: 320, height: 320)
 
+                    ClockTickMarksView(radius: 160)
+                    MinuteTickMarksView(radius: 140)
+                    MinuteLabelsView(radius: 130)
+
                     // Hour slots with energy levels
                     ForEach(0..<24, id: \.self) { hour in
                         EnhancedHourView(
@@ -8554,7 +8630,6 @@ struct EnhancedEnergyScheduleView: View {
         HapticManager.shared.impact(style: .medium)
     }
 }
-
 // MARK: - Enhanced Hour View with Scheduling Overlay
 struct EnhancedHourView: View {
     let hour: Int
@@ -8612,15 +8687,15 @@ struct EnhancedHourView: View {
     }
 
     private var frameSize: CGFloat {
-        if Calendar.current.component(.hour, from: currentTime) == hour { return 34 }
-        if selectedHour == hour { return 30 }
-        return 26
+        if Calendar.current.component(.hour, from: currentTime) == hour { return 42 }
+        if selectedHour == hour { return 36 }
+        return 32
     }
 
     private var fontSize: CGFloat {
-        if Calendar.current.component(.hour, from: currentTime) == hour { return 16 }
-        if selectedHour == hour { return 14 }
-        return 12
+        if Calendar.current.component(.hour, from: currentTime) == hour { return 18 }
+        if selectedHour == hour { return 16 }
+        return 14
     }
 
     private func colorFromScore(_ score: Double) -> Color {
@@ -8687,7 +8762,6 @@ struct EnhancedHourView: View {
         }
     }
 }
-
 // MARK: - Activity Type Selector for Scheduling Mode
 struct ActivityTypeSelector: View {
     @Binding var selectedType: ActivityType
@@ -9352,7 +9426,6 @@ struct EnergyInsightsView: View {
         }
     }
 }
-
 struct EnergyInsightCard: View {
     let insight: FocusBlockManager.EnergyInsight
 
