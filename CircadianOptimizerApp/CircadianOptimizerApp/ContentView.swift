@@ -6,6 +6,8 @@ import EventKit
 import UserNotifications
 import UIKit
 import Darwin
+import Combine
+import SwiftUI
 
 // MARK: - Color Theme
 extension Color {
@@ -295,6 +297,8 @@ struct PermissionsStepView: View {
     @StateObject private var healthKitManager = HealthKitManager()
     @StateObject private var calendarManager = CalendarManager()
     @State private var permissionsGranted: Set<String> = []
+    @State private var isRequestingLocation = false
+    @State private var isRequestingCalendar = false
 
     var allPermissionsOptional: Bool {
         return true // Making permissions optional for better UX
@@ -346,9 +350,9 @@ struct PermissionsStepView: View {
                         description: "Calculate sunrise/sunset times for your location",
                         isGranted: permissionsGranted.contains("location"),
                         action: {
+                            isRequestingLocation = true
                             locationManager.requestLocationPermission()
-                            permissionsGranted.insert("location")
-                            HapticManager.shared.notification(type: .success)
+                            HapticManager.shared.impact(style: .light)
                         }
                     )
 
@@ -370,9 +374,9 @@ struct PermissionsStepView: View {
                         description: "Suggest optimal timing for focus blocks",
                         isGranted: permissionsGranted.contains("calendar"),
                         action: {
+                            isRequestingCalendar = true
                             calendarManager.requestCalendarAccess()
-                            permissionsGranted.insert("calendar")
-                            HapticManager.shared.notification(type: .success)
+                            HapticManager.shared.impact(style: .light)
                         }
                     )
 
@@ -415,6 +419,59 @@ struct PermissionsStepView: View {
                 .padding(.vertical, 20)
             }
             .background(Color(UIColor.systemBackground))
+        }
+        .onAppear {
+            // Check initial permission states
+            checkPermissionStates()
+        }
+        .onChange(of: locationManager.authorizationStatus) { _, status in
+            print("📍 Location authorization status changed to: \(status.rawValue)")
+            if isRequestingLocation {
+                print("📍 User was requesting location permission")
+                if status == .authorizedWhenInUse || status == .authorizedAlways {
+                    print("📍 Location permission granted!")
+                    permissionsGranted.insert("location")
+                    HapticManager.shared.notification(type: .success)
+                } else if status == .denied {
+                    print("📍 Location permission denied")
+                    HapticManager.shared.notification(type: .error)
+                }
+                isRequestingLocation = false
+            }
+        }
+        .onChange(of: calendarManager.authorizationStatus) { _, status in
+            if isRequestingCalendar {
+                if status == .fullAccess || status == .writeOnly {
+                    permissionsGranted.insert("calendar")
+                    // Update calendar sync preference
+                    UserDefaults.standard.set(true, forKey: "calendarSyncEnabled")
+                    UserDefaults.standard.set(true, forKey: "calendarSyncUserSet")
+                    HapticManager.shared.notification(type: .success)
+                } else if status == .denied {
+                    HapticManager.shared.notification(type: .error)
+                }
+                isRequestingCalendar = false
+            }
+        }
+    }
+    
+    private func checkPermissionStates() {
+        print("📍 Checking initial permission states...")
+        print("📍 Location status: \(locationManager.authorizationStatus.rawValue)")
+        print("📍 Calendar status: \(calendarManager.authorizationStatus.rawValue)")
+        
+        // Check location permission
+        if locationManager.authorizationStatus == .authorizedWhenInUse || 
+           locationManager.authorizationStatus == .authorizedAlways {
+            print("📍 Location already authorized")
+            permissionsGranted.insert("location")
+        }
+        
+        // Check calendar permission
+        if calendarManager.authorizationStatus == .fullAccess || 
+           calendarManager.authorizationStatus == .writeOnly {
+            print("📍 Calendar already authorized")
+            permissionsGranted.insert("calendar")
         }
     }
 }
@@ -463,7 +520,6 @@ struct PermissionCard: View {
         }
     }
 }
-
 // MARK: - Privacy Step
 struct PrivacyStepView: View {
     let onNext: () -> Void
@@ -858,6 +914,300 @@ struct OnboardingFlowView: View {
     }
 }
 
+// MARK: - Privacy Settings View
+struct PrivacySettingsView: View {
+    @State private var locationEnabled = true
+    @State private var calendarEnabled = true
+    @State private var healthKitEnabled = true
+    @State private var notificationsEnabled = true
+    @Environment(\.dismiss) private var dismiss
+    
+    var body: some View {
+        NavigationView {
+            ScrollView {
+                VStack(spacing: 24) {
+                    // Header
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Privacy Settings")
+                            .font(.largeTitle)
+                            .fontWeight(.bold)
+                        
+                        Text("Control what data Circadian Optimizer can access")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 24)
+                    .padding(.top, 20)
+                    
+                    // Privacy Controls
+                    VStack(spacing: 16) {
+                        PrivacyToggleCard(
+                            icon: "location.fill",
+                            title: "Location Services",
+                            description: "Calculate sunrise/sunset times for your location",
+                            isEnabled: $locationEnabled
+                        )
+                        
+                        PrivacyToggleCard(
+                            icon: "calendar",
+                            title: "Calendar Access",
+                            description: "Suggest optimal timing for focus blocks",
+                            isEnabled: $calendarEnabled
+                        )
+                        
+                        PrivacyToggleCard(
+                            icon: "heart.fill",
+                            title: "Apple Health",
+                            description: "Track sleep patterns and heart rate variability",
+                            isEnabled: $healthKitEnabled
+                        )
+                        
+                        PrivacyToggleCard(
+                            icon: "bell.fill",
+                            title: "Notifications",
+                            description: "Activity reminders and tips",
+                            isEnabled: $notificationsEnabled
+                        )
+                    }
+                    .padding(.horizontal, 24)
+                }
+                .padding(.bottom, 100)
+            }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("Done") {
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .onAppear {
+            loadCurrentSettings()
+        }
+    }
+    
+    private func loadCurrentSettings() {
+        // Load current permission states
+        let locationManager = CLLocationManager()
+        locationEnabled = locationManager.authorizationStatus == .authorizedWhenInUse || 
+                         locationManager.authorizationStatus == .authorizedAlways
+        
+        calendarEnabled = EKEventStore.authorizationStatus(for: .event) == .fullAccess || 
+                         EKEventStore.authorizationStatus(for: .event) == .writeOnly
+        
+        // Health and notifications would need proper permission checking
+        healthKitEnabled = true // Placeholder
+        notificationsEnabled = true // Placeholder
+    }
+}
+
+// MARK: - Privacy Toggle Card
+struct PrivacyToggleCard: View {
+    let icon: String
+    let title: String
+    let description: String
+    @Binding var isEnabled: Bool
+    
+    var body: some View {
+        CardView {
+            HStack(alignment: .top, spacing: 16) {
+                Image(systemName: icon)
+                    .font(.title2)
+                    .foregroundColor(isEnabled ? .green : .primaryRed)
+                    .frame(width: 32)
+                
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title)
+                        .font(.headline)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(description)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(3)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                
+                Toggle("", isOn: $isEnabled)
+                    .toggleStyle(SwitchToggleStyle(tint: .primaryRed))
+                    .onChange(of: isEnabled) { _, newValue in
+                        HapticManager.shared.impact(style: .light)
+                        // Handle permission changes here
+                        handlePermissionChange(newValue)
+                    }
+            }
+            .padding(.vertical, 4)
+        }
+    }
+    
+    private func handlePermissionChange(_ enabled: Bool) {
+        // Handle permission changes based on the type
+        switch title {
+        case "Location Services":
+            if enabled {
+                // Request location permission
+            } else {
+                // Location permission denied
+            }
+        case "Calendar Access":
+            if enabled {
+                // Request calendar permission
+            } else {
+                // Calendar permission denied
+            }
+        case "Apple Health":
+            if enabled {
+                // Request HealthKit permission
+            } else {
+                // HealthKit permission denied
+            }
+        case "Notifications":
+            if enabled {
+                // Request notification permission
+            } else {
+                // Notification permission denied
+            }
+        default:
+            break
+        }
+    }
+}
+
+// MARK: - Active Focus Block Card
+struct ActiveFocusBlockCard: View {
+    let block: FocusBlockManager.FocusBlock
+    let currentTime: Date
+    @ObservedObject var focusBlockManager: FocusBlockManager
+    @State private var timeRemaining: TimeInterval = 0
+    
+    let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    
+    var body: some View {
+        CardView {
+            VStack(spacing: 16) {
+                HStack {
+                    Image(systemName: block.type.icon)
+                        .foregroundColor(.primaryRed)
+                        .font(.title2)
+                    
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(block.title)
+                            .font(.headline)
+                            .foregroundColor(.primary)
+                        
+                        Text(block.tcmPhase)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    
+                    Spacer()
+                    
+                    VStack(alignment: .trailing, spacing: 4) {
+                        Text(formatTimeRemaining(timeRemaining))
+                            .font(.title2)
+                            .fontWeight(.bold)
+                            .foregroundColor(.primaryRed)
+                        
+                        Text("remaining")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
+                
+                // Progress bar
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Progress")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        
+                        Spacer()
+                        
+                        Text("\(Int(progressPercentage))%")
+                            .font(.caption)
+                            .fontWeight(.semibold)
+                            .foregroundColor(.primaryRed)
+                    }
+                    
+                    ProgressView(value: progressPercentage, total: 100)
+                        .progressViewStyle(LinearProgressViewStyle(tint: .primaryRed))
+                }
+                
+                // Action buttons
+                HStack(spacing: 12) {
+                    Button(action: {
+                        // Mark as completed
+                        focusBlockManager.markFocusBlockCompleted(block)
+                    }) {
+                        HStack {
+                            Image(systemName: "checkmark.circle.fill")
+                            Text("Complete")
+                        }
+                        .font(.subheadline)
+                        .fontWeight(.semibold)
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(Color.green)
+                        .cornerRadius(8)
+                    }
+                    
+                    Spacer()
+                    
+                    Button(action: {
+                        // Skip this block
+                        focusBlockManager.deleteFocusBlock(block)
+                    }) {
+                        HStack {
+                            Image(systemName: "xmark.circle.fill")
+                            Text("Skip")
+                        }
+                        .font(.subheadline)
+                        .fontWeight(.semibold)
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(Color.orange)
+                        .cornerRadius(8)
+                    }
+                }
+            }
+        }
+        .onAppear {
+            updateTimeRemaining()
+        }
+        .onReceive(timer) { _ in
+            updateTimeRemaining()
+        }
+    }
+    
+    private var progressPercentage: Double {
+        let totalDuration = block.duration
+        let elapsed = currentTime.timeIntervalSince(block.startTime)
+        let progress = min(max(elapsed / totalDuration * 100, 0), 100)
+        return progress
+    }
+    
+    private func updateTimeRemaining() {
+        let endTime = block.startTime.addingTimeInterval(block.duration)
+        timeRemaining = max(0, endTime.timeIntervalSince(currentTime))
+    }
+    
+    private func formatTimeRemaining(_ timeInterval: TimeInterval) -> String {
+        let hours = Int(timeInterval) / 3600
+        let minutes = Int(timeInterval) % 3600 / 60
+        let seconds = Int(timeInterval) % 60
+        
+        if hours > 0 {
+            return String(format: "%d:%02d:%02d", hours, minutes, seconds)
+        } else {
+            return String(format: "%02d:%02d", minutes, seconds)
+        }
+    }
+}
+
 // MARK: - Tab View
 enum Tab: String, CaseIterable {
     case home = "Home"
@@ -913,7 +1263,6 @@ struct CustomTabBar: View {
         )
     }
 }
-
 // MARK: - Main App
 struct MainAppView: View {
     @State private var selectedTab: Tab = .home
@@ -955,7 +1304,7 @@ struct MainAppView: View {
 
                 // Content
                 TabView(selection: $selectedTab) {
-                    HomeView(locationManager: locationManager, healthKitManager: healthKitManager)
+                    HomeView(locationManager: locationManager, healthKitManager: healthKitManager, focusBlockManager: focusBlockManager)
                         .tag(Tab.home)
 
                     TCMView()
@@ -1039,149 +1388,46 @@ struct ContentView: View {
 struct HomeView: View {
     @ObservedObject var locationManager: LocationManager
     @ObservedObject var healthKitManager: HealthKitManager
+    @ObservedObject var focusBlockManager: FocusBlockManager
     @State private var currentTime = Date()
     @State private var greeting = ""
+    @State private var showingClockView = false
 
     let timer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 20) {
-                // Greeting Header
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(greeting)
-                        .font(.largeTitle)
-                        .fontWeight(.bold)
-
-                    if let userName = UserDefaults.standard.string(forKey: "userName"), !userName.isEmpty {
-                        Text("Welcome back, \(userName)")
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
-                    }
+            VStack(spacing: 24) {
+                // 1. Time/Date/Location & Sunrise/Sunset (integrated)
+                TimeLocationSection(
+                    currentTime: currentTime,
+                    locationManager: locationManager
+                )
+                
+                // 2. Current TCM-Energy State (unified with active focus block if any)
+                if let activeBlock = focusBlockManager.getActiveBlock() {
+                    TCMEnergyStateWithActiveBlockSection(
+                        currentTime: currentTime,
+                        activeBlock: activeBlock,
+                        focusBlockManager: focusBlockManager
+                    )
+                } else {
+                    TCMEnergyStateSection(
+                        currentTime: currentTime
+                    )
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                
+                // 4. Today's Schedule Preview (upcoming focus blocks only)
+                SchedulePreviewSection(
+                    focusBlockManager: focusBlockManager,
+                    currentTime: currentTime
+                )
+                
+                // 5. Performance Score (placeholder for future implementation)
+                PerformanceScoreSection()
+            }
                 .padding(.horizontal, 24)
                 .padding(.top, 20)
-
-                // Current Phase Display - Consistent with TCM Style
-                VStack(spacing: 16) {
-                    HStack {
-                        Label("Current Phase", systemImage: "clock.fill")
-                            .font(.headline)
-                            .foregroundColor(.primaryRed)
-
-                        Spacer()
-                    }
-                    .padding(.horizontal, 24)
-
-                    // Main Phase Display
-                    HStack(spacing: 20) {
-                        // Chinese Character Circle
-                        ZStack {
-                            Circle()
-                                .fill(Color.primaryRed)
-                                .frame(width: 60, height: 60)
-
-                            Text(getCurrentTCMPhase().character)
-                                .font(.title2)
-                                .fontWeight(.bold)
-                                .foregroundColor(.white)
-                        }
-
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(getCurrentTCMPhase().name)
-                                .font(.title3)
-                                .fontWeight(.bold)
-                                .foregroundColor(.primary)
-
-                            Text(getCurrentTCMPhase().description)
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
-                                .lineLimit(2)
-                        }
-
-                        Spacer()
-                    }
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 16)
-                    .background(Color.primaryRed.opacity(0.05))
-                    .cornerRadius(16)
-                    .padding(.horizontal, 24)
-                }
-
-                // Quick Stats
-                HStack(spacing: 12) {
-                    StatCard(
-                        icon: "moon.fill",
-                        value: formatHours(healthKitManager.lastNightSleep),
-                        label: "Sleep",
-                        color: .indigo
-                    )
-
-                    StatCard(
-                        icon: "heart.fill",
-                        value: String(format: "%.0f", healthKitManager.restingHeartRate),
-                        label: "RHR",
-                        color: .pink
-                    )
-                }
-                .padding(.horizontal, 24)
-
-                // Sunrise/Sunset Times
-                if let sunrise = locationManager.sunrise, let sunset = locationManager.sunset {
-                    CardView {
-                        VStack(spacing: 16) {
-                            HStack {
-                                Image(systemName: "location.fill")
-                                    .foregroundColor(.secondary)
-                                Text(locationManager.locationString)
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                                Spacer()
-                            }
-
-                            HStack {
-                                VStack(alignment: .leading) {
-                                    Label("Sunrise", systemImage: "sunrise.fill")
-                                        .font(.caption)
-                                        .foregroundColor(.orange)
-                                    Text(sunrise, style: .time)
-                                        .font(.title3)
-                                        .fontWeight(.semibold)
-                                }
-
-                                Spacer()
-
-                                VStack(alignment: .trailing) {
-                                    Label("Sunset", systemImage: "sunset.fill")
-                                        .font(.caption)
-                                        .foregroundColor(.purple)
-                                    Text(sunset, style: .time)
-                                        .font(.title3)
-                                        .fontWeight(.semibold)
-                                }
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 24)
-                }
-
-                // Recommendations
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Now is good for")
-                        .font(.headline)
-                        .padding(.horizontal, 24)
-
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 12) {
-                            ForEach(getCurrentRecommendations(), id: \.self) { recommendation in
-                                RecommendationChip(text: recommendation)
-                            }
-                        }
-                        .padding(.horizontal, 24)
-                    }
-                }
-            }
             .padding(.bottom, 100)
         }
         .onAppear {
@@ -1193,33 +1439,71 @@ struct HomeView: View {
             updateGreeting()
         }
     }
-
+    
     private func updateGreeting() {
         let hour = Calendar.current.component(.hour, from: currentTime)
         greeting = hour < 12 ? "Good Morning" : hour < 18 ? "Good Afternoon" : "Good Evening"
     }
-
-    private func getCurrentTCMPhase() -> (name: String, character: String, description: String) {
-        let hour = Calendar.current.component(.hour, from: currentTime)
+    
+    // MARK: - Helper Functions
+    
+    private func getEnergyTimeSlots() -> [EnergyTimeSlot] {
+        var slots: [EnergyTimeSlot] = []
+        
+        for hour in 0..<24 {
+            let energyLevel = SmartRecommendationEngine.getEnergyLevelForHour(hour)
+            let activity = getOptimalActivityForHour(hour)
+            let tcmPhase = getTCMPhaseForHour(hour)
+            
+            slots.append(EnergyTimeSlot(
+                hour: hour,
+                level: energyLevel,
+                activity: activity,
+                icon: getIconForActivity(activity),
+                tcmPhase: tcmPhase,
+                description: getDescriptionForHour(hour)
+            ))
+        }
+        
+        return slots
+    }
+    
+    private func isCurrentHour(_ hour: Int) -> Bool {
+        let currentHour = Calendar.current.component(.hour, from: currentTime)
+        return currentHour == hour
+    }
+    
+    private func getOptimalActivityForHour(_ hour: Int) -> String {
         switch hour {
-        case 5..<7: return ("Large Intestine", "大腸", "Elimination and morning preparation")
-        case 7..<9: return ("Stomach", "胃", "Best time for breakfast and digestion")
-        case 9..<11: return ("Spleen", "脾", "Peak mental clarity and focus")
-        case 11..<13: return ("Heart", "心", "Heart energy peaks, good for meetings")
-        case 13..<15: return ("Small Intestine", "小腸", "Time for lunch and light activity")
-        case 15..<17: return ("Bladder", "膀胱", "Optimal for deep work and study")
-        case 17..<19: return ("Kidney", "腎", "Wind down and prepare for evening")
-        case 19..<21: return ("Pericardium", "心包", "Social time and light activities")
-        case 21..<23: return ("Triple Burner", "三焦", "Begin sleep preparation")
-        case 23, 0: return ("Gallbladder", "膽", "Decision making and planning")
-        case 1..<3: return ("Liver", "肝", "Deep sleep and detoxification")
-        case 3..<5: return ("Lung", "肺", "Respiratory restoration")
-        default: return ("Transition", "時", "Time for rest and recovery")
+        case 5..<7: return "Morning Routine"
+        case 7..<9: return "Breakfast & Planning"
+        case 9..<11: return "Deep Work"
+        case 11..<13: return "Meetings & Communication"
+        case 13..<15: return "Lunch & Light Tasks"
+        case 15..<17: return "Creative Work"
+        case 17..<19: return "Exercise & Movement"
+        case 19..<21: return "Social & Family"
+        case 21..<23: return "Wind Down"
+        default: return "Rest & Sleep"
         }
     }
-
-    private func getCurrentOrganPhase() -> String {
-        let hour = Calendar.current.component(.hour, from: currentTime)
+    
+    private func getIconForActivity(_ activity: String) -> String {
+        switch activity {
+        case "Morning Routine": return "sunrise.fill"
+        case "Breakfast & Planning": return "fork.knife"
+        case "Deep Work": return "brain.head.profile"
+        case "Meetings & Communication": return "person.2.fill"
+        case "Lunch & Light Tasks": return "fork.knife.circle"
+        case "Creative Work": return "paintbrush.fill"
+        case "Exercise & Movement": return "figure.run"
+        case "Social & Family": return "heart.fill"
+        case "Wind Down": return "moon.fill"
+        default: return "bed.double.fill"
+        }
+    }
+    
+    private func getTCMPhaseForHour(_ hour: Int) -> String {
         switch hour {
         case 5..<7: return "Large Intestine Time"
         case 7..<9: return "Stomach Time"
@@ -1249,9 +1533,8 @@ struct HomeView: View {
         case 17..<19: return "Wind down and prepare for evening"
         case 19..<21: return "Social time and light activities"
         case 21..<23: return "Begin sleep preparation"
-        case 23, 0: return "Decision making and planning"
-        case 1..<3: return "Deep sleep and detoxification"
-        case 3..<5: return "Respiratory restoration"
+        case 23, 0, 1, 2: return "Sleep, rest, and recovery"
+        case 3..<5: return "Deep sleep, dream phase, and restoration"
         default: return "Time for rest and recovery"
         }
     }
@@ -1280,6 +1563,526 @@ struct HomeView: View {
         return "\(hours)h \(minutes)m"
     }
 }
+
+// MARK: - Home View Sections
+
+struct TimeLocationSection: View {
+    let currentTime: Date
+    @ObservedObject var locationManager: LocationManager
+    
+    var body: some View {
+        CardView {
+                VStack(spacing: 16) {
+                // Time and Date
+                VStack(spacing: 8) {
+                    Text(currentTime, style: .time)
+                        .font(.system(size: 32, weight: .bold, design: .monospaced))
+                        .foregroundColor(.primary)
+                    
+                    Text(currentTime, style: .date)
+                        .font(.title3)
+                        .foregroundColor(.secondary)
+                    
+                    // Timezone information
+                    if let timeZone = TimeZone.current.abbreviation() {
+                        Text(timeZone)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Color.secondary.opacity(0.1))
+                            .cornerRadius(8)
+                    }
+                }
+                
+                // Location and Sunrise/Sunset
+                if let sunrise = locationManager.sunrise, let sunset = locationManager.sunset {
+                    VStack(spacing: 12) {
+                    HStack {
+                            Image(systemName: "location.fill")
+                                .foregroundColor(.secondary)
+                            Text(locationManager.locationString)
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                            Spacer()
+                        }
+                        
+                        HStack {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Label("Sunrise", systemImage: "sunrise.fill")
+                                    .font(.caption)
+                                    .foregroundColor(.orange)
+                                Text(sunrise, style: .time)
+                                    .font(.title3)
+                                    .fontWeight(.semibold)
+                            }
+                            
+                            Spacer()
+                            
+                            VStack(alignment: .trailing, spacing: 4) {
+                                Label("Sunset", systemImage: "sunset.fill")
+                                    .font(.caption)
+                                    .foregroundColor(.purple)
+                                Text(sunset, style: .time)
+                                    .font(.title3)
+                                    .fontWeight(.semibold)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(20)
+        }
+    }
+}
+
+struct TCMEnergyStateSection: View {
+    let currentTime: Date
+    
+    var body: some View {
+        CardView {
+            VStack(spacing: 16) {
+                HStack {
+                    Label("Current TCM-Energy State", systemImage: "brain.head.profile")
+                            .font(.headline)
+                            .foregroundColor(.primaryRed)
+                        Spacer()
+                    }
+
+                    HStack(spacing: 20) {
+                        // Chinese Character Circle
+                        ZStack {
+                            Circle()
+                                .fill(Color.primaryRed)
+                                .frame(width: 60, height: 60)
+
+                            Text(getCurrentTCMPhase().character)
+                                .font(.title2)
+                                .fontWeight(.bold)
+                                .foregroundColor(.white)
+                        }
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(getCurrentTCMPhase().name)
+                                .font(.title3)
+                                .fontWeight(.bold)
+                                .foregroundColor(.primary)
+
+                            Text(getCurrentTCMPhase().description)
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                                .lineLimit(2)
+                        
+                        // Energy level indicator
+                        HStack(spacing: 4) {
+                            Text("Energy:")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                            Text(getCurrentEnergyLevel())
+                                .font(.caption)
+                                .fontWeight(.semibold)
+                                .foregroundColor(getCurrentEnergyColor())
+                        }
+                        .padding(.top, 4)
+                        }
+
+                    Spacer()
+                }
+            }
+            .padding(20)
+        }
+    }
+    
+    private func getCurrentTCMPhase() -> (character: String, name: String, description: String) {
+        let hour = Calendar.current.component(.hour, from: currentTime)
+        switch hour {
+        case 5..<7: return ("大", "Large Intestine Time", "Elimination and morning preparation")
+        case 7..<9: return ("胃", "Stomach Time", "Best time for breakfast and digestion")
+        case 9..<11: return ("脾", "Spleen Time", "Peak mental clarity and focus")
+        case 11..<13: return ("心", "Heart Time", "Heart energy peaks, good for meetings")
+        case 13..<15: return ("小", "Small Intestine Time", "Time for lunch and light activity")
+        case 15..<17: return ("膀", "Bladder Time", "Optimal for deep work and study")
+        case 17..<19: return ("肾", "Kidney Time", "Wind down and prepare for evening")
+        case 19..<21: return ("心", "Pericardium Time", "Social time and light activities")
+        case 21..<23: return ("三", "Triple Burner Time", "Begin sleep preparation")
+        case 23, 0: return ("胆", "Gallbladder Time", "Decision making and planning")
+        case 1..<3: return ("肝", "Liver Time", "Deep sleep and detoxification")
+        case 3..<5: return ("肺", "Lung Time", "Breathing and oxygen circulation")
+        default: return ("转", "Transition Phase", "Energy transition period")
+        }
+    }
+    
+    private func getCurrentEnergyLevel() -> String {
+        let hour = Calendar.current.component(.hour, from: currentTime)
+        return SmartRecommendationEngine.getEnergyLevelForHour(hour)
+    }
+    
+    private func getCurrentEnergyColor() -> Color {
+        let hour = Calendar.current.component(.hour, from: currentTime)
+        let energyLevel = SmartRecommendationEngine.getEnergyLevelForHour(hour)
+        switch energyLevel {
+        case "High": return .green
+        case "Medium-High": return .mint
+        case "Medium": return .yellow
+        case "Medium-Low": return .orange
+        case "Low": return .red
+        default: return .secondary
+        }
+    }
+}
+
+struct TCMEnergyStateWithActiveBlockSection: View {
+    let currentTime: Date
+    let activeBlock: FocusBlockManager.FocusBlock
+    @ObservedObject var focusBlockManager: FocusBlockManager
+    @State private var timeRemaining: TimeInterval = 0
+    
+    let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    
+    var body: some View {
+                    CardView {
+            VStack(spacing: 20) {
+                            HStack {
+                    Label("Current TCM-Energy State", systemImage: "brain.head.profile")
+                        .font(.headline)
+                        .foregroundColor(.primaryRed)
+                    Spacer()
+                }
+                
+                HStack(spacing: 20) {
+                    // Chinese Character Circle
+                    ZStack {
+                        Circle()
+                            .fill(Color.primaryRed)
+                            .frame(width: 60, height: 60)
+                        
+                        Text(getCurrentTCMPhase().character)
+                            .font(.title2)
+                            .fontWeight(.bold)
+                            .foregroundColor(.white)
+                    }
+                    
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(getCurrentTCMPhase().name)
+                            .font(.title3)
+                            .fontWeight(.bold)
+                            .foregroundColor(.primary)
+                        
+                        Text(getCurrentTCMPhase().description)
+                            .font(.subheadline)
+                                    .foregroundColor(.secondary)
+                            .lineLimit(2)
+                        
+                        // Energy level indicator
+                        HStack(spacing: 4) {
+                            Text("Energy:")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            Text(getCurrentEnergyLevel())
+                                .font(.caption)
+                                .fontWeight(.semibold)
+                                .foregroundColor(getCurrentEnergyColor())
+                        }
+                        .padding(.top, 4)
+                    }
+                    
+                                Spacer()
+                            }
+
+                // Active Focus Block with Countdown
+                VStack(spacing: 12) {
+                            HStack {
+                        Image(systemName: "play.circle.fill")
+                            .foregroundColor(.green)
+                                        .font(.title3)
+                        
+                        Text("Active Focus Block")
+                            .font(.subheadline)
+                                        .fontWeight(.semibold)
+                            .foregroundColor(.primary)
+                        
+                        Spacer()
+                        
+                        Text(formatTimeRemaining(timeRemaining))
+                            .font(.title3)
+                            .fontWeight(.bold)
+                            .foregroundColor(.green)
+                    }
+                    
+                    HStack(spacing: 12) {
+                        Image(systemName: activeBlock.type.icon)
+                            .foregroundColor(.primaryRed)
+                            .font(.title2)
+                        
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(activeBlock.title)
+                                .font(.headline)
+                                .foregroundColor(.primary)
+                            
+                            Text(activeBlock.tcmPhase)
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                                }
+
+                                Spacer()
+
+                        // Progress indicator
+                        VStack(alignment: .trailing, spacing: 4) {
+                            Text("\(Int(progressPercentage))%")
+                                        .font(.caption)
+                                        .fontWeight(.semibold)
+                                .foregroundColor(.secondary)
+                            
+                            ProgressView(value: progressPercentage, total: 100)
+                                .progressViewStyle(LinearProgressViewStyle(tint: .green))
+                                .frame(width: 60)
+                        }
+                    }
+                }
+                .padding(16)
+                .background(Color.green.opacity(0.1))
+                .cornerRadius(12)
+            }
+            .padding(20)
+        }
+        .onReceive(timer) { _ in
+            updateTimeRemaining()
+        }
+        .onAppear {
+            updateTimeRemaining()
+        }
+    }
+    
+    private func updateTimeRemaining() {
+        let now = Date()
+        let endTime = activeBlock.endTime
+        timeRemaining = max(0, endTime.timeIntervalSince(now))
+    }
+    
+    private var progressPercentage: Double {
+        let totalDuration = activeBlock.duration
+        let elapsed = totalDuration - timeRemaining
+        return min(100, max(0, (elapsed / totalDuration) * 100))
+    }
+    
+    private func formatTimeRemaining(_ timeInterval: TimeInterval) -> String {
+        let hours = Int(timeInterval) / 3600
+        let minutes = Int(timeInterval) % 3600 / 60
+        let seconds = Int(timeInterval) % 60
+        
+        if hours > 0 {
+            return String(format: "%d:%02d:%02d", hours, minutes, seconds)
+        } else {
+            return String(format: "%02d:%02d", minutes, seconds)
+        }
+    }
+    
+    private func getCurrentTCMPhase() -> (character: String, name: String, description: String) {
+        let hour = Calendar.current.component(.hour, from: currentTime)
+        switch hour {
+        case 5..<7: return ("大", "Large Intestine Time", "Elimination and morning preparation")
+        case 7..<9: return ("胃", "Stomach Time", "Best time for breakfast and digestion")
+        case 9..<11: return ("脾", "Spleen Time", "Peak mental clarity and focus")
+        case 11..<13: return ("心", "Heart Time", "Heart energy peaks, good for meetings")
+        case 13..<15: return ("小", "Small Intestine Time", "Time for lunch and light activity")
+        case 15..<17: return ("膀", "Bladder Time", "Optimal for deep work and study")
+        case 17..<19: return ("肾", "Kidney Time", "Wind down and prepare for evening")
+        case 19..<21: return ("心", "Pericardium Time", "Social time and light activities")
+        case 21..<23: return ("三", "Triple Burner Time", "Begin sleep preparation")
+        case 23, 0: return ("胆", "Gallbladder Time", "Decision making and planning")
+        case 1..<3: return ("肝", "Liver Time", "Deep sleep and detoxification")
+        case 3..<5: return ("肺", "Lung Time", "Breathing and oxygen circulation")
+        default: return ("转", "Transition Phase", "Energy transition period")
+        }
+    }
+    
+    private func getCurrentEnergyLevel() -> String {
+        let hour = Calendar.current.component(.hour, from: currentTime)
+        return SmartRecommendationEngine.getEnergyLevelForHour(hour)
+    }
+    
+    private func getCurrentEnergyColor() -> Color {
+        let hour = Calendar.current.component(.hour, from: currentTime)
+        let energyLevel = SmartRecommendationEngine.getEnergyLevelForHour(hour)
+        switch energyLevel {
+        case "High": return .green
+        case "Medium-High": return .mint
+        case "Medium": return .yellow
+        case "Medium-Low": return .orange
+        case "Low": return .red
+        default: return .secondary
+        }
+    }
+}
+
+struct ActiveFocusBlockSection: View {
+    let block: FocusBlockManager.FocusBlock
+    let currentTime: Date
+    @ObservedObject var focusBlockManager: FocusBlockManager
+    
+    var body: some View {
+        CardView {
+            VStack(spacing: 16) {
+                HStack {
+                    Label("Active Focus Block", systemImage: "play.circle.fill")
+                        .font(.headline)
+                        .foregroundColor(.primaryRed)
+                    Spacer()
+                }
+                
+                ActiveFocusBlockCard(
+                    block: block,
+                    currentTime: currentTime,
+                    focusBlockManager: focusBlockManager
+                )
+            }
+            .padding(20)
+        }
+    }
+}
+
+struct SchedulePreviewSection: View {
+    @ObservedObject var focusBlockManager: FocusBlockManager
+    let currentTime: Date
+    
+    var body: some View {
+                    CardView {
+                        VStack(spacing: 16) {
+                            HStack {
+                    Label("Today's Schedule Preview", systemImage: "calendar")
+                        .font(.headline)
+                        .foregroundColor(.primaryRed)
+                    Spacer()
+                }
+                
+                let upcomingBlocks = getUpcomingFocusBlocks()
+                
+                if upcomingBlocks.isEmpty {
+                    VStack(spacing: 8) {
+                        Image(systemName: "calendar.badge.plus")
+                            .font(.title2)
+                                    .foregroundColor(.secondary)
+                        Text("No focus blocks scheduled")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 20)
+                } else {
+                    VStack(spacing: 12) {
+                        ForEach(upcomingBlocks.prefix(4), id: \.id) { block in
+                            HStack(spacing: 12) {
+                                // Time
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(block.startTime, style: .time)
+                                    .font(.caption)
+                                        .fontWeight(.semibold)
+                                        .foregroundColor(.primary)
+                                    
+                                    Text("\(Int(block.duration / 60))m")
+                                        .font(.caption2)
+                                    .foregroundColor(.secondary)
+                                }
+                                .frame(width: 50, alignment: .leading)
+                                
+                                // Activity
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(block.title)
+                                        .font(.subheadline)
+                                        .fontWeight(.medium)
+                                        .foregroundColor(.primary)
+                                    
+                                    Text(block.tcmPhase)
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                }
+
+                                Spacer()
+
+                                // Status indicator (all upcoming focus blocks are blue)
+                                Circle()
+                                    .fill(Color.blue)
+                                    .frame(width: 8, height: 8)
+                            }
+                            .padding(.vertical, 4)
+                            
+                            if block.id != upcomingBlocks.prefix(4).last?.id {
+                                Divider()
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(20)
+        }
+    }
+    
+    private func getUpcomingFocusBlocks() -> [FocusBlockManager.FocusBlock] {
+        let calendar = Calendar.current
+        let startOfDay = calendar.startOfDay(for: currentTime)
+        let endOfDay = calendar.date(byAdding: .day, value: 1, to: startOfDay) ?? currentTime
+        
+        return focusBlockManager.focusBlocks
+            .filter { block in
+                // Only show focus blocks that are scheduled for today AND have a start time in the future
+                block.startTime >= startOfDay && block.startTime < endOfDay && block.startTime > currentTime
+            }
+            .sorted { $0.startTime < $1.startTime }
+    }
+}
+
+struct PerformanceScoreSection: View {
+    var body: some View {
+        CardView {
+            VStack(spacing: 16) {
+                HStack {
+                    Label("Performance Score", systemImage: "chart.line.uptrend.xyaxis")
+                        .font(.headline)
+                        .foregroundColor(.primaryRed)
+                    Spacer()
+                }
+                
+                VStack(spacing: 12) {
+                    Image(systemName: "chart.line.uptrend.xyaxis.circle")
+                        .font(.system(size: 48))
+                        .foregroundColor(.secondary)
+                    
+                    Text("Coming Soon")
+                        .font(.title3)
+                        .fontWeight(.medium)
+                        .foregroundColor(.secondary)
+                    
+                    Text("Track your performance patterns and get personalized insights")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 20)
+            }
+            .padding(20)
+        }
+    }
+}
+    
+    private func getDescriptionForHour(_ hour: Int) -> String {
+        switch hour {
+        case 5..<7: return "Elimination and morning preparation"
+        case 7..<9: return "Best time for breakfast and digestion"
+        case 9..<11: return "Peak mental clarity and focus"
+        case 11..<13: return "Heart energy peaks, good for meetings"
+        case 13..<15: return "Time for lunch and light activity"
+        case 15..<17: return "Optimal for deep work and study"
+        case 17..<19: return "Wind down and prepare for evening"
+        case 19..<21: return "Social time and light activities"
+        case 21..<23: return "Begin sleep preparation"
+        case 23, 0: return "Decision making and planning"
+        case 1..<3: return "Deep sleep and detoxification"
+        case 3..<5: return "Respiratory restoration"
+        default: return "Time for rest and recovery"
+        }
+    }
+
 
 // MARK: - Stat Card
 struct StatCard: View {
@@ -1553,9 +2356,8 @@ struct TCMView: View {
         case 17..<19: return "Transition to evening activities. Good time for moderate exercise, creative pursuits, and preparing for the evening. Begin to shift your energy from work to personal time."
         case 19..<21: return "Heart circulation and emotional processing time. Ideal for family activities, light socializing, creative expression, and reflection. Avoid intense physical exertion."
         case 21..<23: return "Begin sleep preparation and wind down routines. Focus on metabolic regulation - avoid heavy meals, dim lights, practice meditation or gentle yoga, and prepare your environment for rest."
-        case 23, 0: return "Deep sleep and physical restoration. Your body is in repair mode. Maintain a dark, cool environment and avoid stimulating activities. This is crucial recovery time."
-        case 1..<3: return "Deep restorative sleep phase. The liver is actively detoxifying and processing emotions. Ensure uninterrupted sleep for optimal physical and emotional cleansing."
-        case 3..<5: return "Deepest sleep phase for respiratory and emotional restoration. The lungs are regenerating and processing grief or sadness. Maintain optimal sleep conditions for complete recovery."
+        case 23, 0, 1, 2: return "Sleep, rest, and recovery. Your body is in repair mode. Maintain a dark, cool environment and avoid stimulating activities. This is crucial recovery time."
+        case 3..<5: return "Deep sleep, dream phase, and restoration. Your body is regenerating and restoring. Ensure uninterrupted sleep for optimal physical and emotional cleansing."
         default: return "Rest and gentle transition between phases. Allow your body to naturally adjust its energy patterns."
         }
     }
@@ -1745,7 +2547,8 @@ struct ScheduleView: View {
     @ObservedObject var calendarManager: CalendarManager
     @ObservedObject var focusBlockManager: FocusBlockManager
     @State private var currentTime = Date()
-    @State private var showingAddFocusBlock = false
+    @State private var showingSmartCreator = false
+    @State private var creatorConfig: SmartFocusBlockCreatorConfig = .default
     @State private var selectedDay = 0 // 0 = Today, 1 = Tomorrow
     @State private var showingClockView = false
     let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
@@ -1764,7 +2567,8 @@ struct ScheduleView: View {
 
                         Button(action: {
                             HapticManager.shared.impact(style: .medium)
-                            showingAddFocusBlock = true
+                            creatorConfig = .default
+                            showingSmartCreator = true
                         }) {
                             Image(systemName: "plus.circle.fill")
                                 .font(.title2)
@@ -1812,7 +2616,7 @@ struct ScheduleView: View {
                         .font(.headline)
                         .padding(.horizontal, 24)
 
-                    if selectedDay == 0 && !UserDefaults.standard.bool(forKey: "calendarSyncEnabled") {
+                    if selectedDay == 0 && !UserDefaults.standard.bool(forKey: "calendarSyncEnabled") && calendarManager.authorizationStatus != .fullAccess && calendarManager.authorizationStatus != .writeOnly {
                         CardView {
                             VStack(spacing: 12) {
                                 Image(systemName: "calendar.badge.minus")
@@ -1896,55 +2700,26 @@ struct ScheduleView: View {
 
                     LazyVStack(spacing: 8) {
                         ForEach(getAvailableSuggestions(for: selectedDay), id: \.id) { block in
-                            FocusBlockCardView(
+                            FocusBlockSuggestionCard(
                                 block: block,
                                 currentTime: currentTime,
-                                focusBlockManager: focusBlockManager
-                            )
-                        }
-                    }
-                    .padding(.horizontal, 24)
-                }
-
-
-                // Enhanced Energy-Schedule Interface
-                VStack(alignment: .leading, spacing: 16) {
-                    HStack {
-                        Text("Energy-Optimized Scheduling")
-                            .font(.headline)
-                        Spacer()
-                        Button(action: { showingClockView.toggle() }) {
-                            Image(systemName: showingClockView ? "list.bullet" : "brain.head.profile")
-                                .font(.title3)
-                                .foregroundColor(.primaryRed)
-                        }
-                    }
-                    .padding(.horizontal, 24)
-
-                    if showingClockView {
-                        EnhancedEnergyScheduleView(
-                            timeSlots: getEnergyTimeSlots(),
-                            focusBlocks: focusBlockManager.focusBlocks,
-                            currentTime: currentTime
-                        )
-                        .padding(.horizontal, 24)
-                    } else {
-                        CardView {
-                            VStack(spacing: 16) {
-                                ForEach(getEnergyTimeSlots(), id: \.hour) { slot in
-                                    EnergyTimeSlotView(
-                                        timeSlot: slot,
-                                        isActive: isCurrentHour(slot.hour)
+                                focusBlockManager: focusBlockManager,
+                                onAdd: { suggestion in
+                                    HapticManager.shared.impact(style: .medium)
+                                    creatorConfig = SmartFocusBlockCreatorConfig(
+                                        preselectedType: ActivityTypeMapper.focusType(for: suggestion.activityType),
+                                        preferredStartTime: suggestion.startTime,
+                                        source: .suggestion(suggestion)
                                     )
-                                    if slot.hour != getEnergyTimeSlots().last?.hour {
-                                        Divider()
-                                    }
+                                    showingSmartCreator = true
                                 }
+                            )
                             }
                         }
                         .padding(.horizontal, 24)
-                    }
                 }
+
+
 
                 // Meal Timing Guide
                 VStack(alignment: .leading, spacing: 16) {
@@ -2032,16 +2807,15 @@ struct ScheduleView: View {
         .onAppear {
             calendarManager.requestCalendarAccess()
         }
-        .sheet(isPresented: $showingAddFocusBlock) {
-            AddFocusBlockView(
+        .sheet(isPresented: $showingSmartCreator) {
+            SmartFocusBlockCreator(
                 focusBlockManager: focusBlockManager,
-                todayEvents: calendarManager.todayEvents,
+                calendarManager: calendarManager,
+                config: creatorConfig,
                 now: currentTime
             )
         }
     }
-
-    // Simple Mode structs removed
 
     // Static taps into existing instance-level helpers (minimal duplication)
     static func getEnergyLevelForHourStatic(_ hour: Int) -> String {
@@ -2078,7 +2852,6 @@ struct ScheduleView: View {
     private static func _getEnergyTimeSlotsStatic() -> [EnergyTimeSlot] {
         // Reuse getEnergyTimeSlots() by reconstructing slots for the current day
         // We will call the existing global helper via a new lightweight builder
-        let calendar = Calendar.current
         let hours = Array(0..<24)
         return hours.map { hour in
             EnergyTimeSlot(
@@ -2108,7 +2881,6 @@ struct ScheduleView: View {
         formatter.dateFormat = "EEEE, MMMM d"
         return formatter.string(from: date)
     }
-
     private func getSuggestedFocusBlocks() -> [SuggestedFocusBlock] {
         let calendar = Calendar.current
         var suggestions: [SuggestedFocusBlock] = []
@@ -2409,8 +3181,6 @@ struct ScheduleView: View {
         return comp
     }
 
-    // Simple Mode helpers removed
-
     // Filter out calendar events that are actually focus blocks created by our app
     private func getNonFocusBlockEvents() -> [EKEvent] {
         return calendarManager.todayEvents.filter { event in
@@ -2542,7 +3312,6 @@ struct ScheduleView: View {
 
                 // Only show medium/high severity mismatches to reduce noise
                 if severity != .low {
-                    let optimalTimes = getOptimalTimeForActivity(activityType)
                     let conflict = ScheduleConflict(
                         id: UUID(),
                         type: .energyMismatch,
@@ -2606,7 +3375,6 @@ struct ScheduleView: View {
             return abs(currentValue - optimalValue) <= 1
         }
     }
-
     private func getEnergyMismatchSeverity(current: String, optimal: String) -> ConflictSeverity {
         let energyValues = ["Very Low": 0.5, "Low": 1, "Medium-Low": 2, "Medium": 3, "Medium-High": 3.5, "High": 4]
         let currentValue = energyValues[current] ?? 3
@@ -3098,7 +3866,6 @@ struct ScheduleView: View {
         let optimalHours = getOptimalTimeForActivity(activityType)
         return optimalHours.contains(hour) || optimalHours.contains(hour - 1) // Allow 1-hour window
     }
-
     private func getEnergyMismatchWarning(for activityType: ActivityType, at hour: Int) -> String? {
         let currentEnergyLevel = getEnergyLevelForHour(hour)
         let optimalEnergyLevel = activityType.optimalEnergyLevel
@@ -3542,7 +4309,6 @@ enum ConflictActionType {
     case changeType
     case ignore
 }
-
 struct EventCardView: View {
     let event: EKEvent
     let currentTime: Date
@@ -3784,254 +4550,6 @@ struct ConflictAlertView: View {
         )
     }
 }
-struct FocusBlockCardView: View {
-    let block: SuggestedFocusBlock
-    let currentTime: Date
-    @ObservedObject var focusBlockManager: FocusBlockManager
-
-    private var isActive: Bool {
-        let endTime = block.startTime.addingTimeInterval(block.duration)
-        return currentTime >= block.startTime && currentTime <= endTime
-    }
-
-    private var isPast: Bool {
-        let endTime = block.startTime.addingTimeInterval(block.duration)
-        return currentTime > endTime
-    }
-
-    private var isUnavailable: Bool {
-        switch block.status {
-        case .notAvailable, .finished:
-            return true
-        default:
-            return false
-        }
-    }
-
-    var body: some View {
-        CardView {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(block.title)
-                            .font(.headline)
-                            .foregroundColor(isActive ? .primaryRed : .primary)
-
-                        Text(block.tcmPhase)
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-
-                    Spacer()
-
-                    VStack(alignment: .trailing, spacing: 6) {
-                        // Energy level pill
-                        HStack(spacing: 6) {
-                            Circle()
-                                .fill(energyLevelColor)
-                                .frame(width: 8, height: 8)
-                            Text(energyLevelLabel)
-                                .font(.caption2)
-                                .foregroundColor(energyLevelColor)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(energyLevelColor.opacity(0.12))
-                                .cornerRadius(8)
-                        }
-
-                        Text(block.startTime, style: .time)
-                            .font(.headline)
-                            .foregroundColor(isActive ? .primaryRed : .primary)
-
-                        Text(formatDuration(block.duration))
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                }
-
-                Text(block.reason)
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-
-                HStack {
-                    if isPast {
-                        Label("Finished", systemImage: "checkmark.seal.fill")
-                            .font(.caption)
-                            .foregroundColor(.green)
-                    } else if isActive {
-                        Label("Active", systemImage: "play.circle.fill")
-                            .font(.caption)
-                            .foregroundColor(.primaryRed)
-                    } else {
-                        switch block.status {
-                        case .scheduled:
-                            Label("Scheduled", systemImage: "checkmark.circle")
-                                .font(.caption)
-                                .foregroundColor(.green)
-                        case .notAvailable:
-                            Label("Not available", systemImage: "exclamationmark.triangle.fill")
-                                .font(.caption)
-                                .foregroundColor(.orange)
-                        case .finished:
-                            Label("Finished", systemImage: "checkmark.seal.fill")
-                                .font(.caption)
-                                .foregroundColor(.green)
-                        case .finishedUnscheduled:
-                            Label("Finished", systemImage: "checkmark.seal.fill")
-                                .font(.caption)
-                                .foregroundColor(.green)
-                        case .available:
-                            Label("Available", systemImage: "clock.circle")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-                    }
-
-                    Spacer()
-
-                    if isActive {
-                        Button("Start Focus") {
-                            HapticManager.shared.impact(style: .light)
-                            handleStartFocus(block)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-                    } else if !isPast && !isUnavailable {
-                        Button("Add") {
-                            HapticManager.shared.impact(style: .light)
-                            handleAddSuggestion(block)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-                    }
-                }
-            }
-        }
-        .opacity((isPast || block.status == .finished || block.status == .finishedUnscheduled) ? 0.6 : 1.0)
-        .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .stroke(isActive ? Color.primaryRed : Color.clear, lineWidth: 2)
-        )
-    }
-
-    private var energyLevelLabel: String {
-        let hour = Calendar.current.component(.hour, from: block.startTime)
-        return ScheduleView.getEnergyLevelForHourStatic(hour)
-    }
-
-    private var energyLevelColor: Color {
-        switch energyLevelLabel {
-        case "High": return .green
-        case "Medium-High": return Color(red: 0.0, green: 0.8, blue: 0.4)
-        case "Medium": return .orange
-        case "Medium-Low": return .yellow
-        case "Low": return .blue
-        case "Very Low": return .purple
-        default: return .secondary
-        }
-    }
-
-    private func handleStartFocus(_ block: SuggestedFocusBlock) {
-        // Update block status to active and provide haptic feedback
-        HapticManager.shared.notification(type: .success)
-
-        // In a real app, this would:
-        // 1. Start a focus session timer
-        // 2. Send notification when focus period ends
-        // 3. Track focus session data
-        print("🎯 Starting focus session: \(block.title)")
-    }
-
-    private func handleSetReminder(_ block: SuggestedFocusBlock) {
-        // Schedule a local notification reminder
-        let content = UNMutableNotificationContent()
-        content.title = "Focus Block Reminder"
-        content.body = "Time for your \(block.title) focus session"
-        content.sound = .default
-        content.categoryIdentifier = "FOCUS_REMINDER"
-
-        // Schedule reminder 5 minutes before the block starts
-        let reminderTime = block.startTime.addingTimeInterval(-300) // 5 minutes before
-
-        if reminderTime > Date() {
-            let trigger = UNTimeIntervalNotificationTrigger(
-                timeInterval: reminderTime.timeIntervalSinceNow,
-                repeats: false
-            )
-
-            let request = UNNotificationRequest(
-                identifier: "focus_reminder_\(block.id)",
-                content: content,
-                trigger: trigger
-            )
-
-            UNUserNotificationCenter.current().add(request) { error in
-                DispatchQueue.main.async {
-                    if error == nil {
-                        HapticManager.shared.notification(type: .success)
-                        print("📅 Reminder set for \(block.title) at \(reminderTime)")
-                    } else {
-                        HapticManager.shared.notification(type: .error)
-                        print("❌ Failed to set reminder: \(error?.localizedDescription ?? "Unknown error")")
-                    }
-                }
-            }
-        } else {
-            // Block starts too soon for a 5-minute reminder
-            HapticManager.shared.notification(type: .warning)
-            print("⚠️ Block starts too soon for a reminder")
-        }
-    }
-
-    private func handleAddSuggestion(_ block: SuggestedFocusBlock) {
-        // Convert suggested block to actual focus block
-        let focusBlockType = mapSuggestionToFocusBlockType(block.title)
-
-        let newFocusBlock = FocusBlockManager.FocusBlock(
-            title: block.title,
-            startTime: block.startTime,
-            duration: block.duration,
-            tcmPhase: block.tcmPhase,
-            type: focusBlockType,
-            eventIdentifier: nil,
-            reminderOffsetMinutes: nil
-        )
-
-        focusBlockManager.addFocusBlock(newFocusBlock)
-        HapticManager.shared.notification(type: .success)
-        print("✅ Added \(block.title) to schedule")
-    }
-
-    private func mapSuggestionToFocusBlockType(_ title: String) -> FocusBlockManager.FocusBlockType {
-        switch title.lowercased() {
-        case let title where title.contains("deep work"):
-            return .deepWork
-        case let title where title.contains("creative"):
-            return .creative
-        case let title where title.contains("planning"), let title where title.contains("review"), let title where title.contains("admin"):
-            return .admin
-        case let title where title.contains("learning"):
-            return .learning
-        case let title where title.contains("meeting"):
-            return .meeting
-        case let title where title.contains("exercise"):
-            return .exercise
-        default:
-            return .deepWork
-        }
-    }
-
-    private func formatDuration(_ duration: TimeInterval) -> String {
-        let hours = Int(duration) / 3600
-        let minutes = (Int(duration) % 3600) / 60
-        if hours > 0 {
-            return "\(hours)h \(minutes)m"
-        } else {
-            return "\(minutes)m"
-        }
-    }
-}
-
 struct UserFocusBlockCardView: View {
     let block: FocusBlockManager.FocusBlock
     let currentTime: Date
@@ -4236,7 +4754,6 @@ struct EnergyTimeSlotView: View {
         }
     }
 }
-
 struct MealTimingView: View {
     let time: String
     let title: String
@@ -4290,510 +4807,6 @@ struct MealTimingView: View {
     }
 }
 
-struct AddFocusBlockView: View {
-    @Environment(\.dismiss) private var dismiss
-    @ObservedObject var focusBlockManager: FocusBlockManager
-    let todayEvents: [EKEvent]
-    let now: Date
-
-    @State private var selectedType: FocusBlockManager.FocusBlockType = .deepWork
-    @State private var startDate: Date = Date()
-    @State private var durationMinutes: Int = 90
-
-    private let typeOptions = FocusBlockManager.FocusBlockType.allCases
-    private let durationOptions = Array(stride(from: 15, through: 180, by: 15))
-
-    init(focusBlockManager: FocusBlockManager, todayEvents: [EKEvent], now: Date) {
-        self.focusBlockManager = focusBlockManager
-        self.todayEvents = todayEvents
-        self.now = now
-        let defaults = AddFocusBlockView.computeDefault(
-            now: now,
-            existingBlocks: focusBlockManager.focusBlocks,
-            events: todayEvents
-        )
-        _selectedType = State(initialValue: defaults.type)
-        _startDate = State(initialValue: defaults.start)
-        _durationMinutes = State(initialValue: defaults.durationMinutes)
-    }
-
-    // Small subview to stabilize type-checking and show energy/performance preview
-    private struct EnergyPerformancePreview: View {
-        let hour: Int
-        let score: Double
-        var body: some View {
-            HStack(spacing: 8) {
-                Text("Energy:")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                Text(ScheduleView.getEnergyLevelForHourStatic(hour))
-                    .font(.caption)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 2)
-                    .background(Color.gray.opacity(0.15))
-                    .cornerRadius(6)
-                Spacer()
-                HStack(spacing: 6) {
-                    Text("Est. Perf:")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                    let color: Color = score >= 80 ? .green : (score >= 60 ? .orange : .red)
-                    Text("\(Int(score))%")
-                        .font(.caption)
-                        .foregroundColor(.primary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(color.opacity(0.12))
-                        .cornerRadius(6)
-                }
-            }
-        }
-    }
-
-    var body: some View {
-        NavigationView {
-            Form {
-                Section(header: Text("Focus Type")) {
-                    Picker("Type", selection: $selectedType) {
-                        ForEach(typeOptions, id: \.self) { type in
-                            HStack {
-                                Image(systemName: type.icon)
-                                    .foregroundColor(type.color)
-                                Text(type.rawValue)
-                            }
-                            .tag(type)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                }
-
-                Section(header: Text("Start Time")) {
-                    VStack(alignment: .leading, spacing: 6) {
-                    DatePicker("Start", selection: $startDate, displayedComponents: [.date, .hourAndMinute])
-                        let currentHour = Calendar.current.component(.hour, from: startDate)
-                        let level = ScheduleView.getEnergyLevelForHourStatic(currentHour)
-                        let energy = ScheduleView.getEnergyLevelScoreStatic(level)
-                        // Inline convertToActivity logic
-                        let activityType: ActivityType = {
-                            switch selectedType {
-                            case .deepWork, .creative: return .deepWork
-                            case .admin: return .administrative
-                            case .learning: return .learning
-                            case .meeting: return .social
-                            case .exercise: return .physical
-                            }
-                        }()
-                        let req = ScheduleView.getActivityEnergyRequirementStatic(activityType)
-                        let diff = abs(energy - req)
-                        let currentScore = max(0.0, 1.0 - (diff / 5.0)) * 100.0
-                        EnergyPerformancePreview(
-                            hour: currentHour,
-                            score: currentScore
-                        )
-                    }
-                }
-
-                Section(header: Text("Duration")) {
-                    Picker("Minutes", selection: $durationMinutes) {
-                        ForEach(durationOptions, id: \.self) { minutes in
-                            Text("\(minutes) min")
-                        }
-                    }
-                }
-
-                if hasConflict {
-                    Section {
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack(spacing: 8) {
-                                Image(systemName: "exclamationmark.triangle.fill")
-                                    .foregroundColor(.orange)
-                                Text("Schedule Conflict Detected")
-                                    .font(.caption)
-                                    .fontWeight(.medium)
-                                    .foregroundColor(.orange)
-                            }
-
-                            VStack(alignment: .leading, spacing: 4) {
-                                if hasConflict && focusBlockManager.focusBlocks.contains(where: { block in
-                                    let endTime = startDate.addingTimeInterval(TimeInterval(durationMinutes * 60))
-                                    let overlapStart = max(startDate, block.startTime)
-                                    let overlapEnd = min(endTime, block.endTime)
-                                    return Calendar.current.isDate(startDate, inSameDayAs: block.startTime) && overlapStart < overlapEnd
-                                }) {
-                                    HStack {
-                                        Image(systemName: "target")
-                                            .foregroundColor(.secondary)
-                                            .font(.caption2)
-                                        Text("Overlaps with existing focus block")
-                                            .font(.caption2)
-                                            .foregroundColor(.secondary)
-                                    }
-                                }
-
-                                if hasConflict && focusBlockManager.calendarManager?.hasCalendarConflict(startTime: startDate, duration: TimeInterval(durationMinutes * 60)) == true {
-                                    HStack {
-                                        Image(systemName: "calendar")
-                                            .foregroundColor(.secondary)
-                                            .font(.caption2)
-                                        Text("Overlaps with calendar event")
-                                            .font(.caption2)
-                                            .foregroundColor(.secondary)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Section {
-                    // Calendar sync status
-                    HStack {
-                        Image(systemName: UserDefaults.standard.bool(forKey: "calendarSyncEnabled") ? "calendar.badge.checkmark" : "calendar.badge.minus")
-                            .foregroundColor(UserDefaults.standard.bool(forKey: "calendarSyncEnabled") ? .green : .secondary)
-
-                        Text(UserDefaults.standard.bool(forKey: "calendarSyncEnabled") ? "Will sync to calendar" : "Won't sync to calendar")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-
-                        Spacer()
-                    }
-                    .padding(.vertical, 4)
-                }
-
-                Section {
-                    HStack {
-                        Spacer()
-                        Button("Add Focus Block") {
-                            let durationSeconds = TimeInterval(durationMinutes * 60)
-                            let tcmRecommendation = focusBlockManager.getTCMRecommendation(for: startDate)
-
-                            let newBlock = FocusBlockManager.FocusBlock(
-                                title: selectedType.rawValue,
-                                startTime: startDate,
-                                duration: durationSeconds,
-                                tcmPhase: tcmRecommendation,
-                                type: selectedType,
-                                eventIdentifier: nil,
-                                reminderOffsetMinutes: nil
-                            )
-
-                            focusBlockManager.addFocusBlock(newBlock)
-                            HapticManager.shared.impact(style: .medium)
-                            dismiss()
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(hasConflict)
-                        Spacer()
-                    }
-                }
-            }
-            .navigationTitle("Add Focus Block")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
-        }
-    }
-
-    private var hasConflict: Bool {
-        let durationSeconds = TimeInterval(durationMinutes * 60)
-        return focusBlockManager.hasConflict(startTime: startDate, duration: durationSeconds)
-    }
-
-    private func tcmPhase(for hour: Int) -> String {
-        switch hour {
-        case 9..<11: return "Spleen Time"
-        case 11..<13: return "Heart Time"
-        case 13..<15: return "Small Intestine Time"
-        case 15..<17: return "Bladder Time"
-        case 19..<21: return "Pericardium Time"
-        default: return "Focus Window"
-        }
-    }
-
-    private struct DefaultFocus {
-        let type: FocusBlockManager.FocusBlockType
-        let start: Date
-        let durationMinutes: Int
-    }
-
-    private static func computeDefault(now: Date, existingBlocks: [FocusBlockManager.FocusBlock], events: [EKEvent]) -> DefaultFocus {
-        let calendar = Calendar.current
-        let today = now
-        let nine = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: today) ?? now
-        let fifteen = calendar.date(bySettingHour: 15, minute: 0, second: 0, of: today) ?? now
-        let nineteen = calendar.date(bySettingHour: 19, minute: 0, second: 0, of: today) ?? now
-
-        let candidates: [DefaultFocus] = [
-            DefaultFocus(type: .deepWork, start: nine, durationMinutes: 120),
-            DefaultFocus(type: .creative, start: fifteen, durationMinutes: 90),
-            DefaultFocus(type: .admin, start: nineteen, durationMinutes: 60)
-        ]
-
-        func overlaps(_ start: Date, _ durationMinutes: Int) -> Bool {
-            let end = start.addingTimeInterval(TimeInterval(durationMinutes * 60))
-            for block in existingBlocks {
-                let bEnd = block.startTime.addingTimeInterval(block.duration)
-                if max(start, block.startTime) < min(end, bEnd) { return true }
-            }
-            for ev in events {
-                if max(start, ev.startDate) < min(end, ev.endDate) { return true }
-            }
-            return false
-        }
-
-        let futureCandidates = candidates.filter { candidate in
-            candidate.start > now
-        }
-        for candidate in futureCandidates {
-            if !overlaps(candidate.start, candidate.durationMinutes) {
-                return candidate
-            }
-        }
-
-        // If all have passed today, default to tomorrow 9:00
-        let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? today
-        let nextMorning = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrow) ?? now
-        return DefaultFocus(type: .deepWork, start: nextMorning, durationMinutes: 120)
-    }
-}
-// MARK: - Simple Add/Edit Focus Block Sheet
-struct SimpleAddEditFocusBlockSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @ObservedObject var focusBlockManager: FocusBlockManager
-    let now: Date
-
-    // Activity, Time, Duration
-    @State private var selectedType: FocusBlockManager.FocusBlockType = .deepWork
-    @State private var startDate: Date
-    @State private var durationMinutes: Int = 60
-
-    init(focusBlockManager: FocusBlockManager, now: Date) {
-        self.focusBlockManager = focusBlockManager
-        self.now = now
-        // Default start: best today for deep work or next 30 minutes
-        let calendar = Calendar.current
-        let minute = calendar.component(.minute, from: now)
-        let roundedMinute = minute < 30 ? 30 : 0
-        let defaultStart = calendar.date(bySettingHour: calendar.component(.hour, from: now), minute: roundedMinute, second: 0, of: now) ?? now
-        _startDate = State(initialValue: defaultStart)
-    }
-
-    var body: some View {
-        NavigationView {
-            VStack(spacing: 16) {
-                // Activity row with three top picks
-                HStack(spacing: 8) {
-                    ForEach([FocusBlockManager.FocusBlockType.deepWork, .admin, .exercise], id: \.self) { type in
-                        Button(action: { selectedType = type }) {
-                            HStack(spacing: 6) {
-                                Image(systemName: type.icon)
-                                Text(type.rawValue)
-                                    .font(.caption)
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 8)
-                            .background(selectedType == type ? Color.primaryRed : Color.clear)
-                            .foregroundColor(selectedType == type ? .white : .primary)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 8)
-                                    .stroke(Color.primaryRed, lineWidth: 1)
-                            )
-                            .cornerRadius(8)
-                        }
-                    }
-                }
-                .padding(.horizontal, 16)
-
-                // Time picker with performance pill
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text("Time")
-                            .font(.headline)
-                        Spacer()
-                        PerformanceScoreBadge(score: performanceScore())
-                    }
-                    DatePicker("", selection: $startDate, displayedComponents: [.date, .hourAndMinute])
-                        .labelsHidden()
-                        .datePickerStyle(.compact)
-
-                    if performanceScore() < 60 {
-                        HStack(spacing: 8) {
-                            Image(systemName: "lightbulb.fill").foregroundColor(.orange)
-                            Button("Use Best Time (\(bestTimeLabel()))") {
-                                if let best = bestTimeForSelectedType() {
-                                    startDate = best
-                                }
-                            }
-                            .font(.caption)
-                        }
-                    }
-                }
-                .padding(.horizontal, 16)
-
-                // Duration slider with hint
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text("Duration")
-                            .font(.headline)
-                        Spacer()
-                        Text("\(durationMinutes) min")
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
-                    }
-                    Slider(value: Binding(get: { Double(durationMinutes) }, set: { durationMinutes = Int($0) }), in: 15...180, step: 15)
-                    Text(recommendationForDuration())
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-                .padding(.horizontal, 16)
-
-                Spacer()
-
-                HStack {
-                    Button("Cancel") { dismiss() }
-                    Spacer()
-                    Button("Save") {
-                        let newBlock = FocusBlockManager.FocusBlock(
-                            title: selectedType.rawValue,
-                            startTime: startDate,
-                            duration: TimeInterval(durationMinutes * 60),
-                            tcmPhase: focusBlockManager.getTCMRecommendation(for: startDate),
-                            type: selectedType,
-                            eventIdentifier: nil,
-                            reminderOffsetMinutes: nil
-                        )
-                        focusBlockManager.addFocusBlock(newBlock)
-                        HapticManager.shared.impact(style: .medium)
-                        dismiss()
-                    }
-                    .buttonStyle(.borderedProminent)
-                }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 12)
-            }
-            .navigationTitle("Add Focus Block")
-            .navigationBarTitleDisplayMode(.inline)
-        }
-    }
-
-    private func performanceScore() -> Double {
-        let hour = Calendar.current.component(.hour, from: startDate)
-        let level = ScheduleView.getEnergyLevelForHourStatic(hour)
-        let energy = ScheduleView.getEnergyLevelScoreStatic(level)
-        let req = ScheduleView.getActivityEnergyRequirementStatic(convertToActivity(selectedType))
-        let diff = abs(energy - req)
-        let comp = max(0.0, 1.0 - (diff / 5.0)) * 100.0
-        return comp
-    }
-
-    private var energyLevelForSelectedStart: String {
-        let hour = Calendar.current.component(.hour, from: startDate)
-        return ScheduleView.getEnergyLevelForHourStatic(hour)
-    }
-
-    private var estimatedPerformancePercent: Int {
-        Int(performanceScore().rounded())
-    }
-
-    private var estimatedPerformanceColorValue: Color {
-        let score = performanceScore()
-        if score >= 80 { return .green }
-        if score >= 60 { return .orange }
-        return .red
-    }
-
-    // Small subview to stabilize type-checking and show energy/performance preview
-    private struct EnergyPerformancePreview: View {
-        let hour: Int
-        let score: Double
-        var body: some View {
-            HStack(spacing: 8) {
-                Text("Energy:")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                Text(ScheduleView.getEnergyLevelForHourStatic(hour))
-                    .font(.caption)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 2)
-                    .background(Color.gray.opacity(0.15))
-                    .cornerRadius(6)
-                Spacer()
-                HStack(spacing: 6) {
-                    Text("Est. Perf:")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                    let color: Color = score >= 80 ? .green : (score >= 60 ? .orange : .red)
-                    Text("\(Int(score))%")
-                        .font(.caption)
-                        .foregroundColor(.primary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(color.opacity(0.12))
-                        .cornerRadius(6)
-                }
-            }
-        }
-    }
-
-    private func convertToActivity(_ type: FocusBlockManager.FocusBlockType) -> ActivityType {
-        switch type {
-        case .deepWork, .creative: return .deepWork
-        case .admin: return .administrative
-        case .learning: return .learning
-        case .meeting: return .social
-        case .exercise: return .physical
-        }
-    }
-
-    private func bestTimeForSelectedType() -> Date? {
-        let hours = getOptimalHoursFor(selectedType)
-        let cal = Calendar.current
-        let today = now
-        for hour in hours {
-            if let date = cal.date(bySettingHour: hour, minute: 0, second: 0, of: today), date > now {
-                return date
-            }
-        }
-        return nil
-    }
-
-    private func bestTimeLabel() -> String {
-        if let best = bestTimeForSelectedType() {
-            return DateFormatter.timeFormatter.string(from: best)
-        }
-        return "—"
-    }
-
-    private func getOptimalHoursFor(_ type: FocusBlockManager.FocusBlockType) -> [Int] {
-        switch type {
-        case .deepWork, .creative: return [9, 10]
-        case .admin: return [10, 11, 14]
-        case .learning: return [17, 18]
-        case .meeting: return [12, 14, 16]
-        case .exercise: return [15, 16]
-        }
-    }
-
-    private func recommendationForDuration() -> String {
-        switch selectedType {
-        case .deepWork, .creative:
-            return "Recommended 60–90 minutes with 10–15 min breaks"
-        case .admin:
-            return "Recommended 30–60 minutes, batch small tasks"
-        case .learning:
-            return "Recommended 45–90 minutes, spaced repetition"
-        case .meeting:
-            return "Recommended 25–50 minutes, timebox agenda"
-        case .exercise:
-            return "Recommended 45–75 minutes based on intensity"
-        }
-    }
-}
-
-// MARK: - Smart Scheduling Components
 struct SmartFocusTypeSelector: View {
     @Binding var selectedType: FocusBlockManager.FocusBlockType
     let currentTime: Date
@@ -5538,7 +5551,6 @@ struct OptimalSuggestionRow: View {
         return formatter.string(from: suggestion.time)
     }
 }
-
 struct CircadianInsightsCard: View {
     let activityType: FocusBlockManager.FocusBlockType
     let selectedTime: Date
@@ -5655,7 +5667,6 @@ struct ConflictWarningCard: View {
         }
     }
 }
-
 struct EditFocusBlockView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var focusBlockManager: FocusBlockManager
@@ -5735,14 +5746,20 @@ struct EditFocusBlockView: View {
                             let durationSeconds = TimeInterval(durationMinutes * 60)
                             let tcmRecommendation = focusBlockManager.getTCMRecommendation(for: startDate)
 
+                            // Create updated block preserving the original ID and other properties
                             let updatedBlock = FocusBlockManager.FocusBlock(
+                                id: block.id, // Preserve original ID
                                 title: selectedType.rawValue,
                                 startTime: startDate,
                                 duration: durationSeconds,
                                 tcmPhase: tcmRecommendation,
                                 type: selectedType,
                                 eventIdentifier: block.eventIdentifier,
-                                reminderOffsetMinutes: block.reminderOffsetMinutes
+                                reminderOffsetMinutes: block.reminderOffsetMinutes,
+                                createdAt: block.createdAt, // Preserve original creation date
+                                reportedEnergyLevel: block.reportedEnergyLevel, // Preserve feedback data
+                                contextTags: block.contextTags, // Preserve context tags
+                                feedbackSubmittedAt: block.feedbackSubmittedAt // Preserve feedback timestamp
                             )
 
                             focusBlockManager.updateFocusBlock(updatedBlock)
@@ -6092,7 +6109,6 @@ struct SleepRecommendationCard: View {
         }
     }
 }
-
 struct ProfileView: View {
     @State private var notificationsEnabled = true
     @State private var locationEnabled = true
@@ -6100,6 +6116,7 @@ struct ProfileView: View {
     @State private var calendarEnabled = UserDefaults.standard.bool(forKey: "calendarSyncEnabled")
     @State private var darkModeEnabled = false
     @State private var showingEditProfile = false
+    @State private var showingPrivacySettings = false
     @Environment(\.colorScheme) var colorScheme
     @AppStorage("isDarkMode") private var isDarkMode = false
     @AppStorage("preferTCMSystem") private var preferTCMSystem = false
@@ -6205,6 +6222,12 @@ struct ProfileView: View {
                                     .onChange(of: calendarEnabled) { _, newValue in
                                         UserDefaults.standard.set(true, forKey: "calendarSyncUserSet")
                                         UserDefaults.standard.set(newValue, forKey: "calendarSyncEnabled")
+                                        
+                                        // If disabling calendar sync, remove all existing calendar events
+                                        if !newValue {
+                                            removeAllFocusBlocksFromCalendar()
+                                        }
+                                        
                                         HapticManager.shared.impact(style: .light)
                                     }
                             }
@@ -6286,15 +6309,12 @@ struct ProfileView: View {
 
                         SettingsRow(
                             icon: "shield.fill",
-                            title: "Privacy Policy",
-                            subtitle: "How we protect your data"
+                            title: "Privacy Settings",
+                            subtitle: "Manage your privacy preferences"
                         ) {
                             Button(action: {
                                 HapticManager.shared.impact(style: .light)
-                                // Open privacy policy URL
-                                if let url = URL(string: "https://circadianoptimizer.com/privacy") {
-                                    UIApplication.shared.open(url)
-                                }
+                                showingPrivacySettings = true
                             }) {
                                 Image(systemName: "chevron.right")
                                     .foregroundColor(.secondary)
@@ -6374,6 +6394,9 @@ struct ProfileView: View {
             // Sync preferences with actual permissions
             syncPreferencesWithPermissions()
         }
+        .sheet(isPresented: $showingPrivacySettings) {
+            PrivacySettingsView()
+        }
     }
 
     private func syncPreferencesWithPermissions() {
@@ -6397,17 +6420,55 @@ struct ProfileView: View {
         // Don't override user's calendar sync preference automatically
         // Only update if not yet set by user
         if UserDefaults.standard.object(forKey: "calendarSyncUserSet") == nil {
-            let eventStore = EKEventStore()
-            let hasPermission = EKEventStore.authorizationStatus(for: .event) == .authorized ||
-                               EKEventStore.authorizationStatus(for: .event) == .fullAccess
+            let hasPermission = EKEventStore.authorizationStatus(for: .event) == .fullAccess ||
+                               EKEventStore.authorizationStatus(for: .event) == .writeOnly
             calendarEnabled = hasPermission
             // Set the user preference to match the initial permission state
             UserDefaults.standard.set(hasPermission, forKey: "calendarSyncEnabled")
             UserDefaults.standard.set(true, forKey: "calendarSyncUserSet")
+        } else {
+            // User has already set their preference, respect it
+            calendarEnabled = UserDefaults.standard.bool(forKey: "calendarSyncEnabled")
         }
 
         // Sync dark mode state
         darkModeEnabled = isDarkMode || colorScheme == .dark
+    }
+
+    private func removeAllFocusBlocksFromCalendar() {
+        let eventStore = EKEventStore()
+        
+        // Check if we have calendar access
+        guard EKEventStore.authorizationStatus(for: .event) == .fullAccess || 
+              EKEventStore.authorizationStatus(for: .event) == .writeOnly else {
+            print("📅 No calendar access to remove events")
+            return
+        }
+        
+        // Get all events from the last 30 days to the next 30 days
+        let calendar = Calendar.current
+        let startDate = calendar.date(byAdding: .day, value: -30, to: Date()) ?? Date()
+        let endDate = calendar.date(byAdding: .day, value: 30, to: Date()) ?? Date()
+        
+        let predicate = eventStore.predicateForEvents(withStart: startDate, end: endDate, calendars: nil)
+        let events = eventStore.events(matching: predicate)
+        
+        // Find and remove all Circadian Optimizer events
+        let focusBlockEvents = events.filter { event in
+            event.title?.contains("🎯") == true && 
+            event.notes?.contains("Created by Circadian Optimizer") == true
+        }
+        
+        for event in focusBlockEvents {
+            do {
+                try eventStore.remove(event, span: .thisEvent)
+                print("📅 Removed focus block event: \(event.title ?? "Unknown")")
+            } catch {
+                print("📅 Error removing focus block event: \(error)")
+            }
+        }
+        
+        print("📅 Removed \(focusBlockEvents.count) focus block events from calendar")
     }
 
     private func updateAppearance(_ isDark: Bool) {
@@ -6683,10 +6744,13 @@ class LocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
         super.init()
         locationManager.delegate = self
         locationManager.desiredAccuracy = kCLLocationAccuracyReduced
-        requestLocationPermission()
+        // Don't automatically request permission on init - let user control when to request
+        authorizationStatus = locationManager.authorizationStatus
     }
 
     func requestLocationPermission() {
+        print("📍 Requesting location permission...")
+        print("📍 Current authorization status: \(authorizationStatus.rawValue)")
         locationManager.requestWhenInUseAuthorization()
     }
 
@@ -6786,7 +6850,6 @@ class LocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
     }
 }
-
 class HealthKitManager: ObservableObject {
     private let healthStore = HKHealthStore()
 
@@ -6957,7 +7020,6 @@ class HealthKitManager: ObservableObject {
         healthStore.execute(query)
     }
 }
-
 class CalendarManager: ObservableObject {
     private let eventStore = EKEventStore()
 
@@ -7014,7 +7076,7 @@ class CalendarManager: ObservableObject {
             return nil
         }
 
-        guard authorizationStatus == .authorized || authorizationStatus == .fullAccess else {
+        guard authorizationStatus == .fullAccess || authorizationStatus == .writeOnly else {
             print("📅 Calendar access not authorized")
             return nil
         }
@@ -7042,7 +7104,7 @@ class CalendarManager: ObservableObject {
 
     func updateFocusBlockInCalendar(_ focusBlock: FocusBlockManager.FocusBlock) -> Bool {
         guard let eventIdentifier = focusBlock.eventIdentifier,
-              authorizationStatus == .authorized || authorizationStatus == .fullAccess else {
+              authorizationStatus == .fullAccess || authorizationStatus == .writeOnly else {
             return false
         }
 
@@ -7074,7 +7136,7 @@ class CalendarManager: ObservableObject {
         }
 
         guard let eventIdentifier = focusBlock.eventIdentifier,
-              authorizationStatus == .authorized || authorizationStatus == .fullAccess else {
+              authorizationStatus == .fullAccess || authorizationStatus == .writeOnly else {
             return false
         }
 
@@ -7190,6 +7252,22 @@ class FocusBlockManager: ObservableObject {
             self.eventIdentifier = eventIdentifier
             self.reminderOffsetMinutes = reminderOffsetMinutes
             self.createdAt = Date()
+        }
+        
+        // Full initializer for updates (preserving all properties)
+        init(id: UUID, title: String, startTime: Date, duration: TimeInterval, tcmPhase: String, type: FocusBlockType, eventIdentifier: String? = nil, reminderOffsetMinutes: Int? = nil, createdAt: Date, reportedEnergyLevel: Int? = nil, contextTags: [ContextTag] = [], feedbackSubmittedAt: Date? = nil) {
+            self.id = id
+            self.title = title
+            self.startTime = startTime
+            self.duration = duration
+            self.tcmPhase = tcmPhase
+            self.type = type
+            self.eventIdentifier = eventIdentifier
+            self.reminderOffsetMinutes = reminderOffsetMinutes
+            self.createdAt = createdAt
+            self.reportedEnergyLevel = reportedEnergyLevel
+            self.contextTags = contextTags
+            self.feedbackSubmittedAt = feedbackSubmittedAt
         }
 
         // Copy constructor with modified start time
@@ -7436,7 +7514,6 @@ class FocusBlockManager: ObservableObject {
             saveFocusBlocks()
         }
     }
-
     // MARK: - CRUD Operations
 
     func addFocusBlock(_ block: FocusBlock) {
@@ -7567,6 +7644,14 @@ class FocusBlockManager: ObservableObject {
         return focusBlocks.first { block in
             now >= block.startTime && now <= block.endTime
         }
+    }
+    
+    func markFocusBlockCompleted(_ block: FocusBlock) {
+        // Remove the completed block
+        deleteFocusBlock(block)
+        
+        // Could add analytics or completion tracking here
+        print("📋 Focus block '\(block.title)' marked as completed")
     }
 
     // MARK: - Smart Suggestions
@@ -7787,7 +7872,7 @@ class FocusBlockManager: ObservableObject {
 
     private func analyzeContextPatterns(energyLevel: Int, tags: [ContextTag], activityType: FocusBlockType, hour: Int) {
         // Store context correlation data for future pattern analysis
-        let contextKey = "\(activityType.rawValue)_\(hour)"
+        let _ = "\(activityType.rawValue)_\(hour)"
 
         // Simple pattern detection: if consistently low energy with specific tags
         let recentBlocks = focusBlocks.filter { block in
@@ -7976,9 +8061,6 @@ class FocusBlockManager: ObservableObject {
     func getIntelligentSuggestions(for date: Date = Date()) -> [IntelligentSuggestion] {
         var suggestions: [IntelligentSuggestion] = []
 
-        let calendar = Calendar.current
-        let currentHour = calendar.component(.hour, from: date)
-
         // Suggest optimal times based on personal energy patterns
         for activityType in FocusBlockType.allCases {
             if let optimalHour = findOptimalTimeForActivity(activityType, around: date) {
@@ -8077,456 +8159,12 @@ class FocusBlockManager: ObservableObject {
     }
 }
 
-// MARK: - Circular Energy Clock View (Integrated with Energy Feedback)
-struct CircularEnergyClockView: View {
-    let timeSlots: [EnergyTimeSlot]
-    let currentTime: Date
-    @ObservedObject var focusBlockManager: FocusBlockManager
-    @State private var selectedHour: Int? = nil
-    @State private var showingAddFocusBlock = false
-    @State private var schedulingHour: Int = 9
-
-    var body: some View {
-        CardView {
-            VStack(spacing: 16) {
-                HStack {
-                    Text("Energy-Optimized Schedule")
-                    .font(.headline)
-                    .foregroundColor(.primaryRed)
-
-                    Spacer()
-
-                    Button(action: {
-                        showingAddFocusBlock = true
-                    }) {
-                        Image(systemName: "plus.circle.fill")
-                            .font(.title2)
-                            .foregroundColor(.primaryRed)
-                    }
-                }
-
-                Text("Tap hours to schedule focus blocks")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-
-                ZStack {
-                    // Clean background circle
-                    Circle()
-                        .stroke(Color.gray.opacity(0.1), lineWidth: 1)
-                        .frame(width: 300, height: 300)
-
-                    ClockTickMarksView(radius: 150)
-                    MinuteTickMarksView(radius: 132)
-                    MinuteLabelsView(radius: 122)
-
-                    // Hour numbers positioned around the circle with personalized energy
-                    ForEach(0..<24, id: \.self) { hour in
-                        PersonalizedHourView(
-                            hour: hour,
-                            focusBlockManager: focusBlockManager,
-                            currentTime: currentTime,
-                            selectedHour: selectedHour
-                        )
-                        .onTapGesture {
-                            // Set up for scheduling
-                            schedulingHour = hour
-                            showingAddFocusBlock = true
-                        }
-                    }
-
-                    // Current time indicator hand (arrow style)
-                    RealTimeClockPointer(currentTime: currentTime, clockRadius: 150)
-                }
-                .frame(width: 300, height: 300)
-
-                // Performance indicators legend
-                HStack(spacing: 20) {
-                    LegendItem(color: .green, label: "Optimal (80%+)")
-                    LegendItem(color: .orange, label: "Good (60-79%)")
-                    LegendItem(color: .red, label: "Suboptimal (<60%)")
-                }
-                .font(.caption2)
-                .padding(.horizontal)
-            }
-            .padding()
-        }
-        .sheet(isPresented: $showingAddFocusBlock) {
-            AddFocusBlockView(
-                focusBlockManager: focusBlockManager,
-                todayEvents: [],
-                now: Calendar.current.date(bySettingHour: schedulingHour, minute: 0, second: 0, of: Date()) ?? Date()
-            )
-        }
-    }
-}
-
-// MARK: - Personalized Hour View (Integrated with Energy Feedback)
-struct PersonalizedHourView: View {
-    let hour: Int
-    @ObservedObject var focusBlockManager: FocusBlockManager
-    let currentTime: Date
-    let selectedHour: Int?
-
-    var body: some View {
-        let angle = Double(hour) * 15.0 - 90.0 // 0 hours at top, each hour is 15 degrees
-        let distance: CGFloat = 120.0
-
-        // Calculate position on circle
-        let radians = angle * .pi / 180.0
-        let xOffset = distance * Foundation.cos(radians)
-        let yOffset = distance * Foundation.sin(radians)
-
-        // Get personalized energy score
-        let personalizedScore = focusBlockManager.getPersonalizedEnergyScore(for: hour)
-        let energyColor = colorFromScore(personalizedScore)
-        let performancePercentage = Int(personalizedScore / 5.0 * 100)
-
-        // Check if there's a scheduled focus block at this hour
-        let hasScheduledBlock = focusBlockManager.focusBlocks.contains { block in
-            Calendar.current.component(.hour, from: block.startTime) == hour &&
-            Calendar.current.isDateInToday(block.startTime)
-        }
-
-        let isCurrentHour = Calendar.current.component(.hour, from: currentTime) == hour
-
-        ZStack {
-            // Hour circle background
-            Circle()
-                .fill(energyColor.opacity(0.85))
-                .frame(width: hasScheduledBlock ? 44 : 38, height: hasScheduledBlock ? 44 : 38)
-                .overlay(
-                    Circle()
-                        .stroke(isCurrentHour ? Color.primaryRed : Color.white.opacity(0.6), lineWidth: isCurrentHour ? 3 : 1)
-                )
-
-            // Hour number
-            Text("\(hour)")
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundColor(.white)
-
-            // Performance percentage (small text)
-            if !hasScheduledBlock {
-                Text("\(performancePercentage)%")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundColor(.white.opacity(0.9))
-                    .offset(y: 18)
-            } else {
-                // Scheduled indicator
-                Circle()
-                    .fill(Color.white)
-                    .frame(width: 6, height: 6)
-                    .offset(y: 18)
-            }
-        }
-        .offset(x: xOffset, y: yOffset)
-        .scaleEffect(isCurrentHour ? 1.1 : 1.0)
-        .animation(.easeInOut(duration: 0.2), value: isCurrentHour)
-    }
-
-    private func colorFromScore(_ score: Double) -> Color {
-        if score >= 4.0 { return .green }      // 80%+
-        if score >= 3.0 { return .orange }     // 60-79%
-        return .red                            // <60%
-    }
-}
-
-struct CleanHourView: View {
-    let hour: Int
-    let timeSlots: [EnergyTimeSlot]
-    let currentTime: Date
-    let selectedHour: Int?
-
-    var body: some View {
-        let angle = Double(hour) * 15 - 90 // 360/24 = 15 degrees per hour, -90 to start at top
-        let radius: CGFloat = 130
-        let isCurrentHour = Calendar.current.component(.hour, from: currentTime) == hour
-        let isSelected = selectedHour == hour
-
-        let energyColor = getEnergyColor(for: hour)
-
-        VStack {
-            Circle()
-                .fill(energyColor.opacity(0.85))
-                .frame(width: isCurrentHour ? 42 : (isSelected ? 36 : 32),
-                       height: isCurrentHour ? 42 : (isSelected ? 36 : 32))
-                .overlay(
-                    Text("\(hour)")
-                        .font(.system(size: isCurrentHour ? 18 : 16, weight: isCurrentHour ? .bold : .medium))
-                        .foregroundColor(.white)
-                )
-                .shadow(color: isCurrentHour ? .primaryRed : .clear, radius: 4)
-                .scaleEffect(isSelected ? 1.1 : 1.0)
-                .animation(.spring(response: 0.3), value: isSelected)
-        }
-        .offset(x: Foundation.cos(angle * .pi / 180) * radius, y: Foundation.sin(angle * .pi / 180) * radius)
-    }
-
-    private func getEnergyColor(for hour: Int) -> Color {
-        guard let slot = timeSlots.first(where: { $0.hour == hour }) else { return .gray }
-
-        switch slot.level {
-        case "High", "Medium-High": return .green
-        case "Medium": return .orange
-        case "Medium-Low", "Low", "Very Low": return .red
-        default: return .gray
-        }
-    }
-}
-
-struct RealTimeClockPointer: View {
-    let currentTime: Date
-    let clockRadius: CGFloat
-
-    var body: some View {
-        GeometryReader { geometry in
-            let calendar = Calendar.current
-            let hour = calendar.component(.hour, from: currentTime)
-            let minute = calendar.component(.minute, from: currentTime)
-            let second = calendar.component(.second, from: currentTime)
-
-            let size = min(geometry.size.width, geometry.size.height)
-            let radius = size / 2
-
-            ZStack {
-                ClockHandPath(radius: radius, lengthRatio: 0.40, width: 6, color: .primaryRed, angle: angleForHour(hour: hour, minute: minute))
-                ClockHandPath(radius: radius, lengthRatio: 0.65, width: 4, color: .primary, angle: angleForMinute(minute: minute, second: second))
-                SecondHandPath(radius: radius, lengthRatio: 0.85, color: .orange, angle: angleForSecond(second: second))
-                Circle()
-            .fill(Color.primaryRed)
-                    .frame(width: 12, height: 12)
-                    .shadow(color: .black.opacity(0.25), radius: 2)
-            }
-            .frame(width: size, height: size)
-        }
-        .frame(width: clockRadius * 2, height: clockRadius * 2)
-    }
-
-    private func angleForHour(hour: Int, minute: Int) -> Double {
-        Double(hour % 24) * 15.0 + Double(minute) * 0.25 - 90.0
-    }
-
-    private func angleForMinute(minute: Int, second: Int) -> Double {
-        Double(minute) * 6.0 + Double(second) * 0.1 - 90.0
-    }
-
-    private func angleForSecond(second: Int) -> Double {
-        Double(second) * 6.0 - 90.0
-    }
-}
-
-private struct ClockHandPath: View {
-    let radius: CGFloat
-    let lengthRatio: CGFloat
-    let width: CGFloat
-    let color: Color
-    let angle: Double
-
-    var body: some View {
-        Path { path in
-            let length = radius * lengthRatio
-            let radians = angle * .pi / 180
-            let start = CGPoint(x: radius, y: radius)
-            let end = CGPoint(
-                x: start.x + Foundation.cos(radians) * length,
-                y: start.y + Foundation.sin(radians) * length
-            )
-            path.move(to: start)
-            path.addLine(to: end)
-        }
-        .stroke(color, style: StrokeStyle(lineWidth: width, lineCap: .round))
-    }
-}
-
-private struct SecondHandPath: View {
-    let radius: CGFloat
-    let lengthRatio: CGFloat
-    let color: Color
-    let angle: Double
-
-    var body: some View {
-        let length = radius * lengthRatio
-        let radians = angle * .pi / 180
-        let start = CGPoint(x: radius, y: radius)
-        let end = CGPoint(
-            x: start.x + Foundation.cos(radians) * length,
-            y: start.y + Foundation.sin(radians) * length
-        )
-        let headLength: CGFloat = 12
-        let base = CGPoint(
-            x: end.x - Foundation.cos(radians) * headLength,
-            y: end.y - Foundation.sin(radians) * headLength
-        )
-        let perpendicular = radians + .pi / 2
-        let headWidth = headLength * 0.6
-        let left = CGPoint(
-            x: base.x + Foundation.cos(perpendicular) * headWidth,
-            y: base.y + Foundation.sin(perpendicular) * headWidth
-        )
-        let right = CGPoint(
-            x: base.x - Foundation.cos(perpendicular) * headWidth,
-            y: base.y - Foundation.sin(perpendicular) * headWidth
-        )
-
-        return ZStack {
-            Path { path in
-                path.move(to: start)
-                path.addLine(to: base)
-            }
-            .stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-
-            Path { path in
-                path.move(to: end)
-                path.addLine(to: left)
-                path.addLine(to: right)
-                path.closeSubpath()
-            }
-            .fill(color)
-        }
-    }
-}
-
-struct Triangle: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.move(to: CGPoint(x: rect.midX, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
-        path.closeSubpath()
-        return path
-    }
-}
-
-struct ClockTickMarksView: View {
-    let radius: CGFloat
-    private let tickCount = 24
-
-    var body: some View {
-        ForEach(0..<tickCount, id: \.self) { index in
-            let angle = Double(index) * 15.0 - 90.0
-            let radians = angle * .pi / 180
-            let tipRadius = radius - 8
-            let baseRadius = radius - 20
-            let baseHalfWidth: CGFloat = 6
-
-            let tip = CGPoint(x: radius + Foundation.cos(radians) * tipRadius,
-                              y: radius + Foundation.sin(radians) * tipRadius)
-            let baseCenter = CGPoint(x: radius + Foundation.cos(radians) * baseRadius,
-                                     y: radius + Foundation.sin(radians) * baseRadius)
-            let perpendicular = radians + .pi / 2
-            let baseLeft = CGPoint(x: baseCenter.x + Foundation.cos(perpendicular) * baseHalfWidth,
-                                   y: baseCenter.y + Foundation.sin(perpendicular) * baseHalfWidth)
-            let baseRight = CGPoint(x: baseCenter.x - Foundation.cos(perpendicular) * baseHalfWidth,
-                                    y: baseCenter.y - Foundation.sin(perpendicular) * baseHalfWidth)
-
-            Path { path in
-                path.move(to: tip)
-                path.addLine(to: baseLeft)
-                path.addLine(to: baseRight)
-                path.closeSubpath()
-            }
-            .fill(Color.gray.opacity(0.25))
-        }
-        .frame(width: radius * 2, height: radius * 2)
-    }
-}
-
-struct MinuteTickMarksView: View {
-    let radius: CGFloat
-
-    var body: some View {
-        ForEach(0..<60, id: \.self) { minute in
-            let angle = Double(minute) * 6.0 - 90.0
-            let dotRadius: CGFloat = minute % 5 == 0 ? 3 : 2
-            Circle()
-                .fill(Color.gray.opacity(0.3))
-                .frame(width: dotRadius, height: dotRadius)
-                .offset(x: Foundation.cos(angle * .pi / 180) * (radius - 30),
-                        y: Foundation.sin(angle * .pi / 180) * (radius - 30))
-        }
-        .frame(width: radius * 2, height: radius * 2)
-    }
-}
-
-struct MinuteLabelsView: View {
-    let radius: CGFloat
-
-    var body: some View {
-        ForEach(0..<12, id: \.self) { index in
-            let minute = index * 5
-            let angle = Double(minute) * 6.0 - 90.0
-            Text("\(minute)")
-                .font(.system(size: 10, weight: .medium))
-                .foregroundColor(.gray)
-                .offset(x: Foundation.cos(angle * .pi / 180) * (radius - 34),
-                        y: Foundation.sin(angle * .pi / 180) * (radius - 34))
-        }
-        .frame(width: radius * 2, height: radius * 2)
-    }
-}
-
-struct LegendItem: View {
-    let color: Color
-    let label: String
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Circle()
-                .fill(color)
-                .frame(width: 8, height: 8)
-            Text(label)
-                .foregroundColor(.secondary)
-        }
-    }
-}
-
-struct SelectedHourDetailView: View {
-    let slot: EnergyTimeSlot
-
-    var body: some View {
-        VStack(spacing: 8) {
-            HStack {
-                Image(systemName: slot.icon)
-                    .foregroundColor(.primaryRed)
-                    .font(.title3)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("\(slot.hour):00 - \(slot.activity)")
-                        .font(.headline)
-                        .foregroundColor(.primary)
-
-                    Text("\(slot.level) Energy • \(slot.tcmPhase)")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-
-                Spacer()
-            }
-
-            Text(slot.description)
-                .font(.caption)
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .background(Color.gray.opacity(0.05))
-        .cornerRadius(12)
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(Color.primaryRed.opacity(0.2), lineWidth: 1)
-        )
-    }
-}
-
 // MARK: - Enhanced Energy-Schedule Interface
 struct EnhancedEnergyScheduleView: View {
     let timeSlots: [EnergyTimeSlot]
     let focusBlocks: [FocusBlockManager.FocusBlock]
     let currentTime: Date
     @State private var selectedHour: Int? = nil
-    @State private var showingSchedulingMode = false
-    @State private var potentialActivityType: ActivityType = .deepWork
     @State private var showingPerformanceImpact = false
 
     var body: some View {
@@ -8543,15 +8181,6 @@ struct EnhancedEnergyScheduleView: View {
                     }
 
                     Spacer()
-
-                    Button(action: {
-                        showingSchedulingMode.toggle()
-                        HapticManager.shared.impact(style: .light)
-                    }) {
-                        Image(systemName: showingSchedulingMode ? "xmark.circle.fill" : "plus.circle.fill")
-                            .foregroundColor(.primaryRed)
-                            .font(.title2)
-                    }
                 }
 
                 ZStack {
@@ -8572,37 +8201,21 @@ struct EnhancedEnergyScheduleView: View {
                             focusBlocks: focusBlocks,
                             currentTime: currentTime,
                             selectedHour: selectedHour,
-                            schedulingMode: showingSchedulingMode,
-                            potentialActivity: potentialActivityType
+                            schedulingMode: false,
+                            potentialActivity: .deepWork
                         )
                         .onTapGesture {
-                            if showingSchedulingMode {
-                                showPerformanceImpactForHour(hour)
-                            } else {
                                 selectedHour = selectedHour == hour ? nil : hour
-                            }
+                            showPerformanceImpactForHour(hour)
                         }
                     }
 
                     // Current time indicator with enhanced styling
                     RealTimeClockPointer(currentTime: currentTime, clockRadius: 160)
 
-                    // Scheduling mode overlay
-                    if showingSchedulingMode {
-                        SchedulingAssistantOverlay(
-                            activityType: $potentialActivityType,
-                            timeSlots: timeSlots,
-                            focusBlocks: focusBlocks
-                        )
-                    }
                 }
                 .frame(width: 320, height: 320)
 
-                // Activity type selector (when in scheduling mode)
-                if showingSchedulingMode {
-                    ActivityTypeSelector(selectedType: $potentialActivityType)
-                        .transition(.opacity)
-                }
 
                 // Performance legend with optimization indicators
                 EnhancedPerformanceLegend()
@@ -8613,8 +8226,8 @@ struct EnhancedEnergyScheduleView: View {
                     EnhancedHourDetailView(
                         slot: slot,
                         focusBlocks: focusBlocks,
-                        potentialActivity: potentialActivityType,
-                        schedulingMode: showingSchedulingMode
+                        potentialActivity: .deepWork,
+                        schedulingMode: false
                     )
                     .transition(.opacity)
                     .animation(.easeInOut(duration: 0.3), value: selectedHour)
@@ -8645,7 +8258,6 @@ struct EnhancedHourView: View {
         let radius: CGFloat = 140
         let isCurrentHour = Calendar.current.component(.hour, from: currentTime) == hour
         let isSelected = selectedHour == hour
-        let energyColor = getEnergyColor(for: hour)
         let hasScheduledBlock = focusBlocks.contains { block in
             Calendar.current.component(.hour, from: block.startTime) == hour
         }
@@ -8760,39 +8372,6 @@ struct EnhancedHourView: View {
         case .meal: return 3.0  // Requires medium-low energy
         case .sleep: return 1.0  // Requires very low energy
         }
-    }
-}
-// MARK: - Activity Type Selector for Scheduling Mode
-struct ActivityTypeSelector: View {
-    @Binding var selectedType: ActivityType
-
-    private let activityTypes: [ActivityType] = [
-        .deepWork, .administrative, .physical, .social, .learning, .recovery
-    ]
-
-    var body: some View {
-        VStack(spacing: 8) {
-            Text("What would you like to schedule?")
-                .font(.subheadline)
-                .fontWeight(.medium)
-                .foregroundColor(.primary)
-
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3), spacing: 8) {
-                ForEach(activityTypes, id: \.self) { activityType in
-                    ActivityTypeButton(
-                        activityType: activityType,
-                        isSelected: selectedType == activityType
-                    ) {
-                        selectedType = activityType
-                        HapticManager.shared.impact(style: .light)
-                    }
-                }
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .background(Color.gray.opacity(0.05))
-        .cornerRadius(12)
     }
 }
 struct ActivityTypeButton: View {
@@ -9038,7 +8617,6 @@ struct PerformanceScoreIndicator: View {
         return .red
     }
 }
-
 // MARK: - Scheduling Analysis View
 struct SchedulingAnalysisView: View {
     let slot: EnergyTimeSlot
@@ -9183,49 +8761,6 @@ struct SchedulingAnalysisView: View {
     }
 }
 
-// MARK: - Scheduling Assistant Overlay
-struct SchedulingAssistantOverlay: View {
-    @Binding var activityType: ActivityType
-    let timeSlots: [EnergyTimeSlot]
-    let focusBlocks: [FocusBlockManager.FocusBlock]
-
-    var body: some View {
-        VStack {
-            Spacer()
-
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Scheduling Assistant")
-                        .font(.caption)
-                        .fontWeight(.bold)
-                        .foregroundColor(.primaryRed)
-
-                    Text("Tap hours to see performance impact")
-                        .font(.system(size: 10))
-                        .foregroundColor(.secondary)
-                }
-
-                Spacer()
-
-                Button("Optimal Times") {
-                    // Show optimal times for selected activity
-                }
-                .font(.caption)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(Color.primaryRed)
-                .foregroundColor(.white)
-                .cornerRadius(6)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(Color.white.opacity(0.95))
-            .cornerRadius(12)
-            .shadow(color: .black.opacity(0.1), radius: 4)
-        }
-        .frame(width: 280, height: 280)
-    }
-}
 
 extension ActivityType {
     var displayName: String {
@@ -9241,7 +8776,6 @@ extension ActivityType {
         }
     }
 }
-
 // MARK: - Energy Feedback Views
 
 struct EnergyFeedbackSheet: View {
@@ -9330,7 +8864,7 @@ struct EnergyFeedbackSheet: View {
                     }
                 }
 
-                Spacer()
+            Spacer()
 
                 // Action Buttons
                 HStack(spacing: 12) {
@@ -9432,31 +8966,31 @@ struct EnergyInsightCard: View {
     var body: some View {
         CardView {
             VStack(alignment: .leading, spacing: 12) {
-                HStack {
+            HStack {
                     Image(systemName: insight.type.icon)
                         .font(.title2)
                         .foregroundColor(insight.type.color)
                         .frame(width: 32)
 
-                    VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 4) {
                         Text(insight.title)
                             .font(.headline)
                             .foregroundColor(.primary)
 
                         HStack {
                             Text("\(Int(insight.confidence * 100))% confidence")
-                                .font(.caption)
+                        .font(.caption)
                                 .foregroundColor(.secondary)
 
                             Spacer()
 
                             Text(insight.createdAt, style: .relative)
                                 .font(.caption)
-                                .foregroundColor(.secondary)
+                        .foregroundColor(.secondary)
                         }
-                    }
+                }
 
-                    Spacer()
+                Spacer()
                 }
 
                 Text(insight.message)
@@ -9489,7 +9023,7 @@ struct EnergyInsightCard: View {
                 if !insight.relevantHours.isEmpty {
                     HStack {
                         Text("Peak times:")
-                            .font(.caption)
+                .font(.caption)
                             .foregroundColor(.secondary)
 
                         ForEach(insight.relevantHours, id: \.self) { hour in
@@ -9499,8 +9033,8 @@ struct EnergyInsightCard: View {
                                 .padding(.vertical, 2)
                                 .background(Color.blue.opacity(0.2))
                                 .foregroundColor(.blue)
-                                .cornerRadius(6)
-                        }
+                .cornerRadius(6)
+            }
                     }
                 }
             }
@@ -9537,4 +9071,5 @@ struct EmptyInsightsView: View {
 //             ContentView()
 //         }
 //     }
+// }
 // }

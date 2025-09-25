@@ -1,0 +1,1202 @@
+import SwiftUI
+import EventKit
+
+// MARK: - Configuration & Models
+
+struct SmartFocusBlockCreatorConfig {
+    let preselectedType: FocusBlockManager.FocusBlockType?
+    let preferredStartTime: Date?
+    let source: CreationSource
+
+    enum CreationSource {
+        case user
+        case suggestion(SuggestedFocusBlock)
+        case energyClock(hour: Int)
+    }
+
+    static let `default` = SmartFocusBlockCreatorConfig(
+        preselectedType: nil,
+        preferredStartTime: nil,
+        source: .user
+    )
+}
+
+struct TimeRecommendation: Identifiable, Equatable {
+    let id = UUID()
+    let startTime: Date
+    let score: Double
+    let energyLevel: String
+    let reason: RecommendationReason
+    let conflict: ConflictEvaluation
+    let alternativeSlots: [AlternativeSlot]
+
+    struct RecommendationReason {
+        let summary: String
+        let details: [String]
+    }
+
+    struct AlternativeSlot: Identifiable {
+        let id = UUID()
+        let label: String
+        let startTime: Date
+        let score: Double
+    }
+}
+
+extension TimeRecommendation {
+    static func == (lhs: TimeRecommendation, rhs: TimeRecommendation) -> Bool {
+        lhs.id == rhs.id
+    }
+}
+
+struct ConflictEvaluation: Equatable {
+    let hasFocusBlockConflict: Bool
+    let hasCalendarConflict: Bool
+
+    var isBlocking: Bool { hasFocusBlockConflict || hasCalendarConflict }
+
+    var description: String {
+        switch (hasFocusBlockConflict, hasCalendarConflict) {
+        case (false, false):
+            return "No conflicts"
+        case (true, false):
+            return "Overlaps an existing focus block"
+        case (false, true):
+            return "Conflicts with a calendar event"
+        case (true, true):
+            return "Conflicts with schedule and calendar"
+        }
+    }
+}
+
+// MARK: - Smart Focus Block Creator
+
+struct SmartFocusBlockCreator: View {
+    @Environment(\.dismiss) private var dismiss
+
+    @ObservedObject var focusBlockManager: FocusBlockManager
+    let calendarManager: CalendarManager
+    let config: SmartFocusBlockCreatorConfig
+
+    @State private var step: Step = .activity
+    @State private var selectedType: FocusBlockManager.FocusBlockType
+    @State private var recommendations: [TimeRecommendation] = []
+    @State private var selectedRecommendation: TimeRecommendation?
+    @State private var customStartDate: Date
+    @State private var durationMinutes: Int
+    @State private var showManualPicker = false
+    @State private var expandedReasonIds: Set<UUID> = []
+
+    private let durationOptions = Array(stride(from: 15, through: 180, by: 15))
+    private let now: Date
+
+    init(
+        focusBlockManager: FocusBlockManager,
+        calendarManager: CalendarManager,
+        config: SmartFocusBlockCreatorConfig = .default,
+        now: Date = Date()
+    ) {
+        self.focusBlockManager = focusBlockManager
+        self.calendarManager = calendarManager
+        self.config = config
+        self.now = now
+
+        let initialType = config.preselectedType ?? .deepWork
+        _selectedType = State(initialValue: initialType)
+
+        let defaultStart = config.preferredStartTime ?? SmartFocusBlockCreator.defaultStartDate(now: now)
+        _customStartDate = State(initialValue: defaultStart)
+
+        _durationMinutes = State(initialValue: SmartFocusBlockCreator.defaultDuration(for: initialType))
+    }
+
+    var body: some View {
+        NavigationView {
+            VStack(spacing: 0) {
+                StepIndicator(step: step)
+                    .padding(.top, 12)
+
+                Divider().padding(.top, 8)
+
+                content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                Divider()
+
+                bottomBar
+                    .padding(.horizontal)
+                    .padding(.vertical, 12)
+            }
+            .navigationTitle("Plan Focus Block")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+        }
+        .onAppear { refreshRecommendations() }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch step {
+        case .activity:
+            ActivitySelectionView(selectedType: $selectedType, onSelect: handleActivitySelection)
+                .padding()
+        case .time:
+            TimeSelectionView(
+                selectedType: selectedType,
+                recommendations: recommendations,
+                selectedRecommendation: $selectedRecommendation,
+                showManualPicker: $showManualPicker,
+                customStartDate: $customStartDate,
+                expandedReasonIds: $expandedReasonIds,
+                defaultDurationMinutes: SmartFocusBlockCreator.defaultDuration(for: selectedType),
+                focusBlockManager: focusBlockManager,
+                calendarManager: calendarManager,
+                onRefresh: refreshRecommendations
+            )
+            .padding(.horizontal)
+        case .duration:
+            DurationSelectionView(
+                selectedType: selectedType,
+                durationMinutes: $durationMinutes,
+                durationOptions: durationOptions
+            )
+            .padding()
+        case .summary:
+            ConfirmationSummary(
+                selectedType: selectedType,
+                startDate: customStartDate,
+                durationMinutes: durationMinutes,
+                recommendation: selectedRecommendation,
+                conflict: currentConflictEvaluation,
+                focusBlockManager: focusBlockManager,
+                calendarManager: calendarManager
+            )
+            .padding()
+        }
+    }
+
+    private var bottomBar: some View {
+        HStack(spacing: 12) {
+            if step != .activity {
+                Button("Back") {
+                    step = step.previous
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Color.gray.opacity(0.15))
+                .cornerRadius(10)
+            }
+
+            Spacer()
+
+            Button(step == .summary ? "Add Focus Block" : "Next") {
+                handlePrimaryAction()
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(canProceed ? Color.primaryRed : Color.gray.opacity(0.4))
+            .foregroundColor(.white)
+            .cornerRadius(12)
+            .disabled(!canProceed)
+        }
+    }
+
+    private var canProceed: Bool {
+        switch step {
+        case .activity:
+            return true
+        case .time:
+            return selectedRecommendation != nil || showManualPicker
+        case .duration:
+            return durationMinutes > 0
+        case .summary:
+            return !currentConflictEvaluation.isBlocking
+        }
+    }
+
+    private var currentConflictEvaluation: ConflictEvaluation {
+        ConflictEvaluator.evaluate(
+            start: customStartDate,
+            duration: TimeInterval(durationMinutes * 60),
+            focusBlockManager: focusBlockManager,
+            calendarManager: calendarManager
+        )
+    }
+
+    private func handleActivitySelection(_ newType: FocusBlockManager.FocusBlockType) {
+        selectedType = newType
+        durationMinutes = SmartFocusBlockCreator.defaultDuration(for: newType)
+        refreshRecommendations()
+    }
+
+    private func handlePrimaryAction() {
+        switch step {
+        case .activity:
+            step = .time
+        case .time:
+            if let selection = selectedRecommendation {
+                customStartDate = selection.startTime
+            }
+            step = .duration
+        case .duration:
+            step = .summary
+        case .summary:
+            saveFocusBlock()
+        }
+    }
+
+    private func saveFocusBlock() {
+        let durationSeconds = TimeInterval(durationMinutes * 60)
+        let tcmPhase = focusBlockManager.getTCMRecommendation(for: customStartDate)
+
+        let block = FocusBlockManager.FocusBlock(
+            title: selectedType.rawValue,
+            startTime: customStartDate,
+            duration: durationSeconds,
+            tcmPhase: tcmPhase,
+            type: selectedType,
+            eventIdentifier: nil,
+            reminderOffsetMinutes: nil
+        )
+
+        focusBlockManager.addFocusBlock(block)
+        HapticManager.shared.notification(type: .success)
+        dismiss()
+    }
+
+    private func refreshRecommendations() {
+        let engine = SmartRecommendationEngine(
+            focusBlockManager: focusBlockManager,
+            calendarManager: calendarManager,
+            now: now
+        )
+
+        recommendations = engine.getSmartTimeRecommendations(
+            for: selectedType,
+            expectedDurationMinutes: durationMinutes,
+            config: config
+        )
+
+        if let preferredTime = config.preferredStartTime {
+            selectedRecommendation = recommendations.first { recommendation in
+                abs(recommendation.startTime.timeIntervalSince(preferredTime)) < 60
+            }
+        } else {
+            selectedRecommendation = recommendations.first
+        }
+    }
+
+    private static func defaultStartDate(now: Date) -> Date {
+        let calendar = Calendar.current
+        let rounded = calendar.date(bySettingHour: calendar.component(.hour, from: now), minute: 0, second: 0, of: now) ?? now
+        return calendar.date(byAdding: .hour, value: 1, to: rounded) ?? now
+    }
+
+    private static func defaultDuration(for type: FocusBlockManager.FocusBlockType) -> Int {
+        switch type {
+        case .deepWork, .creative:
+            return 90
+        case .admin, .learning:
+            return 60
+        case .meeting:
+            return 45
+        case .exercise:
+            return 45
+        }
+    }
+}
+
+// MARK: - Step Enum
+
+extension SmartFocusBlockCreator {
+    enum Step: CaseIterable {
+        case activity
+        case time
+        case duration
+        case summary
+
+        var title: String {
+            switch self {
+            case .activity: return "Activity"
+            case .time: return "Time"
+            case .duration: return "Duration"
+            case .summary: return "Confirm"
+            }
+        }
+
+        var previous: Step {
+            switch self {
+            case .activity: return .activity
+            case .time: return .activity
+            case .duration: return .time
+            case .summary: return .duration
+            }
+        }
+    }
+}
+
+// MARK: - Step Indicator
+
+private struct StepIndicator: View {
+    let step: SmartFocusBlockCreator.Step
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 16) {
+            ForEach(Array(SmartFocusBlockCreator.Step.allCases.enumerated()), id: \.offset) { index, item in
+                VStack(spacing: 6) {
+                    ZStack {
+                        Circle()
+                            .fill(index <= stepIndex ? Color.primaryRed.opacity(0.15) : Color.gray.opacity(0.1))
+                            .frame(width: 32, height: 32)
+
+                        Text("\(index + 1)")
+                            .font(.footnote)
+                            .fontWeight(step == item ? .bold : .regular)
+                            .foregroundColor(index <= stepIndex ? .primaryRed : .secondary)
+                    }
+
+                    Text(item.title)
+                        .font(.caption2)
+                        .foregroundColor(index <= stepIndex ? .primaryRed : .secondary)
+                }
+            }
+        }
+    }
+
+    private var stepIndex: Int {
+        SmartFocusBlockCreator.Step.allCases.firstIndex(of: step) ?? 0
+    }
+}
+
+// MARK: - Activity Selection
+
+private struct ActivitySelectionView: View {
+    @Binding var selectedType: FocusBlockManager.FocusBlockType
+    let onSelect: (FocusBlockManager.FocusBlockType) -> Void
+
+    private let columns = [GridItem(.flexible()), GridItem(.flexible())]
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Choose what you want to focus on")
+                    .font(.headline)
+
+                LazyVGrid(columns: columns, spacing: 12) {
+                    ForEach(FocusBlockManager.FocusBlockType.allCases, id: \.self) { type in
+                        Button {
+                            selectedType = type
+                            onSelect(type)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 10) {
+                                HStack {
+                                    Image(systemName: type.icon)
+                                        .font(.title3)
+                                        .foregroundColor(type.color)
+
+                                    Spacer()
+
+                                    if selectedType == type {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .foregroundColor(.green)
+                                    }
+                                }
+
+                                Text(type.rawValue)
+                                    .font(.subheadline)
+                                    .foregroundColor(.primary)
+
+                                Text(type.energyRequirementDescription)
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                            .padding()
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(selectedType == type ? Color.primaryRed.opacity(0.08) : Color.gray.opacity(0.08))
+                            .cornerRadius(12)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private extension FocusBlockManager.FocusBlockType {
+    var energyRequirementDescription: String {
+        switch self {
+        case .deepWork, .creative:
+            return "Needs high energy focus"
+        case .admin:
+            return "Best with steady energy"
+        case .learning:
+            return "Needs sustained attention"
+        case .meeting:
+            return "Requires social energy"
+        case .exercise:
+            return "Needs physical peak"
+        }
+    }
+}
+
+// MARK: - Time Selection
+
+private struct TimeSelectionView: View {
+    let selectedType: FocusBlockManager.FocusBlockType
+    let recommendations: [TimeRecommendation]
+    @Binding var selectedRecommendation: TimeRecommendation?
+    @Binding var showManualPicker: Bool
+    @Binding var customStartDate: Date
+    @Binding var expandedReasonIds: Set<UUID>
+
+    let defaultDurationMinutes: Int
+    let focusBlockManager: FocusBlockManager
+    let calendarManager: CalendarManager
+    let onRefresh: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                header
+
+                ForEach(recommendations) { recommendation in
+                    RecommendationCard(
+                        recommendation: recommendation,
+                        isSelected: recommendation == selectedRecommendation,
+                        expandedReasonIds: $expandedReasonIds
+                    ) {
+                        selectedRecommendation = recommendation
+                        customStartDate = recommendation.startTime
+                        showManualPicker = false
+                    }
+                }
+
+                manualOverride
+            }
+            .padding(.vertical, 16)
+            .padding(.bottom, 100) // Extra padding to ensure button is accessible
+        }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Smart recommendations")
+                    .font(.headline)
+                Spacer()
+                Button("Refresh") { onRefresh() }
+                    .font(.caption)
+            }
+
+            Text("Best times based on your energy, schedule, and TCM rhythms")
+                .font(.caption)
+                .foregroundColor(.secondary)
+        }
+    }
+
+    private var manualOverride: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button {
+                print("Custom time button tapped")
+                showManualPicker.toggle()
+                if showManualPicker {
+                    selectedRecommendation = nil
+                }
+            } label: {
+                HStack {
+                    Image(systemName: "clock.badge.checkmark")
+                        .foregroundColor(.blue)
+                    Text("Pick a custom time")
+                        .foregroundColor(.blue)
+                    Spacer()
+                    if showManualPicker {
+                        Image(systemName: "chevron.up")
+                            .foregroundColor(.blue)
+                    } else {
+                        Image(systemName: "chevron.down")
+                            .foregroundColor(.blue)
+                    }
+                }
+                .font(.subheadline)
+                .padding(.vertical, 12)
+                .padding(.horizontal, 16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .buttonStyle(.plain)
+
+            if showManualPicker {
+                VStack(alignment: .leading, spacing: 12) {
+                    DatePicker(
+                        "Start",
+                        selection: $customStartDate,
+                        displayedComponents: [.date, .hourAndMinute]
+                    )
+                    .datePickerStyle(.compact)
+                    .labelsHidden()
+
+                    let preview = PerformancePreview(
+                        startDate: customStartDate,
+                        type: selectedType,
+                        focusBlockManager: focusBlockManager,
+                        calendarManager: calendarManager,
+                        durationMinutes: defaultDurationMinutes
+                    )
+
+                    preview
+                }
+                .padding(16)
+                .background(Color.gray.opacity(0.08))
+                .cornerRadius(12)
+                .animation(.easeInOut(duration: 0.2), value: showManualPicker)
+            }
+        }
+    }
+}
+
+private struct RecommendationCard: View {
+    let recommendation: TimeRecommendation
+    let isSelected: Bool
+    @Binding var expandedReasonIds: Set<UUID>
+    let onSelect: () -> Void
+
+    var body: some View {
+        Button(action: onSelect) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(recommendation.startTime, style: .time)
+                            .font(.title3)
+                            .fontWeight(.semibold)
+
+                        Text(recommendation.startTime, formatter: DateFormatter.shortDateFormatter)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+
+                    Spacer()
+
+                    PerformanceBadge(score: recommendation.score)
+                }
+
+                HStack(spacing: 6) {
+                    Label(recommendation.energyLevel, systemImage: "bolt.fill")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+
+                    Text(recommendation.reason.summary)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+
+                if recommendation.conflict.isBlocking {
+                    ConflictLabel(description: recommendation.conflict.description)
+                }
+
+                if expandedReasonIds.contains(recommendation.id) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(recommendation.reason.details, id: \.self) { detail in
+                            HStack(alignment: .top, spacing: 6) {
+                                Image(systemName: "info.circle")
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary)
+                                Text(detail)
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+
+                        if !recommendation.alternativeSlots.isEmpty {
+                            Divider()
+                            Text("Alternatives")
+                                .font(.caption)
+                                .fontWeight(.semibold)
+                            ForEach(recommendation.alternativeSlots) { alternative in
+                                HStack {
+                                    Text(alternative.label)
+                                        .font(.caption)
+                                    Spacer()
+                                    PerformanceBadge(score: alternative.score)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Button {
+                    if expandedReasonIds.contains(recommendation.id) {
+                        expandedReasonIds.remove(recommendation.id)
+                    } else {
+                        expandedReasonIds.insert(recommendation.id)
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(expandedReasonIds.contains(recommendation.id) ? "Hide details" : "Why this time?")
+                        Image(systemName: expandedReasonIds.contains(recommendation.id) ? "chevron.up" : "chevron.down")
+                    }
+                    .font(.caption)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(isSelected ? Color.primaryRed.opacity(0.12) : Color.gray.opacity(0.08))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(isSelected ? Color.primaryRed : Color.clear, lineWidth: 2)
+            )
+            .cornerRadius(12)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Duration Selection
+
+struct DurationSelectionView: View {
+    let selectedType: FocusBlockManager.FocusBlockType
+    @Binding var durationMinutes: Int
+    let durationOptions: [Int]
+
+    private var recommendedDurations: [Int] {
+        DurationSelectionView.durationPresets[selectedType] ?? [durationMinutes]
+    }
+
+    static let durationPresets: [FocusBlockManager.FocusBlockType: [Int]] = [
+        .deepWork: [60, 90, 120],
+        .creative: [60, 90],
+        .admin: [30, 45, 60],
+        .learning: [45, 60, 75],
+        .meeting: [30, 45, 60],
+        .exercise: [30, 45, 60]
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            Text("How long do you plan to focus?")
+                .font(.headline)
+
+            HStack {
+                ForEach(recommendedDurations, id: \.self) { option in
+                    Button("\(option) min") {
+                        durationMinutes = option
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(option == durationMinutes ? Color.primaryRed.opacity(0.2) : Color.gray.opacity(0.12))
+                    .foregroundColor(option == durationMinutes ? .primaryRed : .primary)
+                    .cornerRadius(10)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                Slider(
+                    value: Binding(
+                        get: { Double(durationMinutes) },
+                        set: { durationMinutes = Int($0) }
+                    ),
+                    in: Double(durationOptions.first ?? 15)...Double(durationOptions.last ?? 180),
+                    step: 15
+                )
+
+                Text("Selected: \(durationMinutes) minutes")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+
+            Text(selectedType.durationHint)
+                .font(.caption)
+                .foregroundColor(.secondary)
+        }
+    }
+}
+
+private extension FocusBlockManager.FocusBlockType {
+    var durationHint: String {
+        switch self {
+        case .deepWork:
+            return "Deep work benefits from 60-120 minute sessions to reach flow."
+        case .creative:
+            return "Creative work thrives in 60-90 minute explorations."
+        case .admin:
+            return "Administrative tasks stay sharp in 30-60 minute bursts."
+        case .learning:
+            return "Learning sticks best with 45-75 minute focused sessions."
+        case .meeting:
+            return "Keep collaborative meetings within 45 minutes where possible."
+        case .exercise:
+            return "Exercise blocks are optimized at 30-60 minutes."
+        }
+    }
+}
+
+// MARK: - Confirmation Summary
+
+private struct ConfirmationSummary: View {
+    let selectedType: FocusBlockManager.FocusBlockType
+    let startDate: Date
+    let durationMinutes: Int
+    let recommendation: TimeRecommendation?
+    let conflict: ConflictEvaluation
+    let focusBlockManager: FocusBlockManager
+    let calendarManager: CalendarManager
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                summaryCard
+
+                if conflict.isBlocking {
+                    ConflictLabel(description: conflict.description)
+                }
+
+                insights
+            }
+        }
+    }
+
+    private var summaryCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: selectedType.icon)
+                    .foregroundColor(selectedType.color)
+                Text(selectedType.rawValue)
+                    .font(.headline)
+                Spacer()
+            }
+
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Start")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    Text(startDate, style: .time)
+                        .font(.title3)
+                        .fontWeight(.semibold)
+                    Text(startDate, formatter: DateFormatter.shortDateFormatter)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+
+                Spacer()
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Duration")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    Text("\(durationMinutes) min")
+                        .font(.title3)
+                        .fontWeight(.semibold)
+                }
+            }
+
+            PerformancePreview(
+                startDate: startDate,
+                type: selectedType,
+                focusBlockManager: focusBlockManager,
+                calendarManager: calendarManager,
+                durationMinutes: durationMinutes
+            )
+        }
+        .padding()
+        .background(Color.gray.opacity(0.08))
+        .cornerRadius(12)
+    }
+
+    private var insights: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Why this works")
+                .font(.subheadline)
+                .fontWeight(.semibold)
+
+            if let recommendation {
+                ForEach(recommendation.reason.details, id: \.self) { detail in
+                    HStack(alignment: .top, spacing: 6) {
+                        Image(systemName: "checkmark.circle")
+                            .font(.caption)
+                            .foregroundColor(.green)
+                        Text(detail)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
+            } else {
+                Text("Custom time chosen manually. We'll still track energy alignment after the session.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+        }
+    }
+}
+
+// MARK: - Shared Components
+
+private struct PerformancePreview: View {
+    let startDate: Date
+    let type: FocusBlockManager.FocusBlockType
+    let focusBlockManager: FocusBlockManager
+    let calendarManager: CalendarManager
+    let durationMinutes: Int
+
+    private var hour: Int {
+        Calendar.current.component(.hour, from: startDate)
+    }
+
+    private var activityType: ActivityType {
+        ActivityTypeMapper.activityType(for: type)
+    }
+
+    private var energyLevel: String {
+        SmartRecommendationEngine.getEnergyLevelForHour(hour)
+    }
+
+    private var energyScore: Double {
+        // Use personalized energy score for accurate performance calculation
+        focusBlockManager.getActivitySpecificEnergyScore(for: type, hour: hour)
+    }
+
+    private var performancePercent: Double {
+        let requirement = ScheduleView.getActivityEnergyRequirementStatic(activityType)
+        let compatibility = max(0.0, 1.0 - abs(energyScore - requirement) / 5.0)
+        return compatibility * 100
+    }
+
+    private var conflict: ConflictEvaluation {
+        ConflictEvaluator.evaluate(
+            start: startDate,
+            duration: TimeInterval(durationMinutes * 60),
+            focusBlockManager: focusBlockManager,
+            calendarManager: calendarManager
+        )
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label(energyLevel, systemImage: "bolt.fill")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+
+                Spacer()
+
+                PerformanceBadge(score: performancePercent)
+            }
+
+            if conflict.isBlocking {
+                ConflictLabel(description: conflict.description)
+            }
+
+            HStack {
+                Text(focusBlockManager.getTCMRecommendation(for: startDate))
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                Spacer()
+            }
+        }
+        .padding(12)
+        .background(Color.white.opacity(0.6))
+        .cornerRadius(10)
+    }
+}
+
+struct PerformanceBadge: View {
+    let score: Double
+
+    var body: some View {
+        Text("\(Int(round(score)))%")
+            .font(.caption)
+            .fontWeight(.semibold)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(color.opacity(0.15))
+            .foregroundColor(color)
+            .cornerRadius(6)
+    }
+
+    private var color: Color {
+        if score >= 80 { return .green }
+        if score >= 60 { return .orange }
+        return .red
+    }
+}
+
+struct ConflictLabel: View {
+    let description: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "exclamationmark.triangle.fill")
+            Text(description)
+        }
+        .font(.caption)
+        .foregroundColor(.orange)
+        .padding(8)
+        .background(Color.orange.opacity(0.15))
+        .cornerRadius(8)
+    }
+}
+
+// MARK: - Recommendation Engine
+
+struct SmartRecommendationEngine {
+    let focusBlockManager: FocusBlockManager
+    let calendarManager: CalendarManager
+    let now: Date
+
+    func getSmartTimeRecommendations(
+        for type: FocusBlockManager.FocusBlockType,
+        expectedDurationMinutes: Int,
+        config: SmartFocusBlockCreatorConfig
+    ) -> [TimeRecommendation] {
+        let expectedDuration = TimeInterval(expectedDurationMinutes * 60)
+        let activityType = ActivityTypeMapper.activityType(for: type)
+
+        let candidateTimes = generateCandidateTimes(config: config)
+
+        let recommendations: [TimeRecommendation] = candidateTimes.compactMap { candidate in
+            let hour = Calendar.current.component(.hour, from: candidate)
+            let energyLevel = SmartRecommendationEngine.getEnergyLevelForHour(hour)
+            // Use personalized energy score but convert to static energy level for display consistency
+            let personalizedEnergyScore = focusBlockManager.getActivitySpecificEnergyScore(for: type, hour: hour)
+            let requirement = ScheduleView.getActivityEnergyRequirementStatic(activityType)
+            let compatibility = max(0.0, 1.0 - abs(personalizedEnergyScore - requirement) / 5.0)
+            let performancePercent = compatibility * 100
+
+            let conflict = ConflictEvaluator.evaluate(
+                start: candidate,
+                duration: expectedDuration,
+                focusBlockManager: focusBlockManager,
+                calendarManager: calendarManager
+            )
+
+            let reasons = buildReasons(
+                energyLevel: energyLevel,
+                type: type,
+                tcm: focusBlockManager.getTCMRecommendation(for: candidate),
+                compatibility: performancePercent,
+                conflict: conflict
+            )
+
+            return TimeRecommendation(
+                startTime: candidate,
+                score: performancePercent,
+                energyLevel: energyLevel,
+                reason: reasons,
+                conflict: conflict,
+                alternativeSlots: alternativeSlots(for: candidate, type: type, expectedDuration: expectedDuration)
+            )
+        }
+
+        return recommendations
+            .sorted { lhs, rhs in
+                if lhs.conflict.isBlocking == rhs.conflict.isBlocking {
+                    return lhs.score > rhs.score
+                }
+                return rhs.conflict.isBlocking && !lhs.conflict.isBlocking
+            }
+            .prefix(6)
+            .map { $0 }
+    }
+
+    private func generateCandidateTimes(config: SmartFocusBlockCreatorConfig) -> [Date] {
+        let calendar = Calendar.current
+        var times: Set<Date> = []
+
+        let baseStart = calendar.date(bySettingHour: calendar.component(.hour, from: now), minute: 0, second: 0, of: now) ?? now
+
+        for offset in 0..<24 {
+            if let candidate = calendar.date(byAdding: .hour, value: offset, to: baseStart) {
+                times.insert(candidate)
+            }
+        }
+
+        if let preferred = config.preferredStartTime {
+            let roundedPreferred = calendar.date(
+                bySettingHour: calendar.component(.hour, from: preferred),
+                minute: calendar.component(.minute, from: preferred),
+                second: 0,
+                of: preferred
+            ) ?? preferred
+            times.insert(roundedPreferred)
+        }
+
+        return Array(times)
+    }
+
+    private func buildReasons(
+        energyLevel: String,
+        type: FocusBlockManager.FocusBlockType,
+        tcm: String,
+        compatibility: Double,
+        conflict: ConflictEvaluation
+    ) -> TimeRecommendation.RecommendationReason {
+        var details: [String] = []
+        details.append("Energy level is \(energyLevel), matching \(type.rawValue.lowercased()).")
+        details.append(tcm)
+        details.append("Performance forecast around \(Int(compatibility))% based on your energy data.")
+
+        if conflict.hasFocusBlockConflict {
+            details.append("This slot overlaps an existing focus block.")
+        }
+
+        if conflict.hasCalendarConflict {
+            details.append("Calendar event overlap detected — consider alternative times.")
+        }
+
+        let summary = conflict.isBlocking ? "Needs adjustment due to conflict" : "Aligned with your energy rhythm"
+
+        return TimeRecommendation.RecommendationReason(summary: summary, details: details)
+    }
+
+    private func alternativeSlots(
+        for date: Date,
+        type: FocusBlockManager.FocusBlockType,
+        expectedDuration: TimeInterval
+    ) -> [TimeRecommendation.AlternativeSlot] {
+        let calendar = Calendar.current
+        let offsets = [-2, 2, 3]
+
+        return offsets.compactMap { offset -> TimeRecommendation.AlternativeSlot? in
+            guard let alternative = calendar.date(byAdding: .hour, value: offset, to: date) else { return nil }
+            let score = SmartRecommendationEngine.performanceScore(
+                for: alternative,
+                focusType: type,
+                focusBlockManager: focusBlockManager
+            )
+
+            let label = alternativeFormatter.string(from: alternative)
+            return TimeRecommendation.AlternativeSlot(label: label, startTime: alternative, score: score)
+        }
+    }
+
+    private var alternativeFormatter: DateFormatter {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "E HH:mm"
+        return formatter
+    }
+
+    static func performanceScore(for date: Date, focusType: FocusBlockManager.FocusBlockType, focusBlockManager: FocusBlockManager) -> Double {
+        let hour = Calendar.current.component(.hour, from: date)
+        return performanceScore(for: hour, focusType: focusType, focusBlockManager: focusBlockManager)
+    }
+
+    static func performanceScore(for hour: Int, focusType: FocusBlockManager.FocusBlockType, focusBlockManager: FocusBlockManager) -> Double {
+        let activity = ActivityTypeMapper.activityType(for: focusType)
+        // Use personalized energy score for accurate performance calculation
+        let personalizedEnergyScore = focusBlockManager.getActivitySpecificEnergyScore(for: focusType, hour: hour)
+        let requirement = ScheduleView.getActivityEnergyRequirementStatic(activity)
+        let compatibility = max(0.0, 1.0 - abs(personalizedEnergyScore - requirement) / 5.0)
+        return compatibility * 100
+    }
+    
+    static func getEnergyLevelForHour(_ hour: Int) -> String {
+        switch hour {
+        case 0...5: return "Very Low"
+        case 6...7: return "Medium-Low"
+        case 8: return "Medium"
+        case 9...11: return "High"
+        case 12: return "Medium-High"
+        case 13: return "Medium-Low"
+        case 14: return "Medium"
+        case 15...16: return "High"
+        case 17: return "Medium-High"
+        case 18: return "Medium"
+        case 19...20: return "Medium-Low"
+        case 21: return "Low"
+        case 22...23: return "Very Low"
+        default: return "Medium"
+        }
+    }
+
+    static func energyScore(for level: String) -> Double {
+        switch level {
+        case "Very Low": return 1.0
+        case "Low": return 2.0
+        case "Medium-Low": return 3.0
+        case "Medium": return 4.0
+        case "Medium-High": return 5.0
+        case "High": return 6.0
+        default: return 3.0
+        }
+    }
+
+    static func energyRequirement(for activity: ActivityType) -> Double {
+        switch activity {
+        case .deepWork: return 6.0
+        case .physical: return 6.0
+        case .learning: return 5.0
+        case .administrative: return 4.0
+        case .social: return 4.0
+        case .recovery: return 2.0
+        case .meal: return 3.0
+        case .sleep: return 1.0
+        }
+    }
+}
+
+// MARK: - Conflict Evaluator
+
+enum ConflictEvaluator {
+    static func evaluate(
+        start: Date,
+        duration: TimeInterval,
+        focusBlockManager: FocusBlockManager,
+        calendarManager: CalendarManager
+    ) -> ConflictEvaluation {
+        let hasFocusBlockConflict = focusBlockManager.hasConflict(startTime: start, duration: duration)
+        let hasCalendarConflict = calendarManager.hasCalendarConflict(startTime: start, duration: duration)
+        return ConflictEvaluation(hasFocusBlockConflict: hasFocusBlockConflict, hasCalendarConflict: hasCalendarConflict)
+    }
+}
+
+// MARK: - Activity Mapper
+
+enum ActivityTypeMapper {
+    static func activityType(for focusType: FocusBlockManager.FocusBlockType) -> ActivityType {
+        switch focusType {
+        case .deepWork: return .deepWork
+        case .creative: return .deepWork
+        case .admin: return .administrative
+        case .learning: return .learning
+        case .meeting: return .social
+        case .exercise: return .physical
+        }
+    }
+
+    static func focusType(for activityType: ActivityType) -> FocusBlockManager.FocusBlockType {
+        switch activityType {
+        case .deepWork: return .deepWork
+        case .administrative: return .admin
+        case .physical: return .exercise
+        case .social: return .meeting
+        case .learning: return .learning
+        case .recovery: return .creative
+        case .meal: return .admin
+        case .sleep: return .creative
+        }
+    }
+}
+
+// MARK: - Date Formatter Helpers
+
+private extension DateFormatter {
+    static let shortDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "d MMM"
+        return formatter
+    }()
+
+    static let shortTimeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.timeStyle = .short
+        return formatter
+    }()
+}
+
+

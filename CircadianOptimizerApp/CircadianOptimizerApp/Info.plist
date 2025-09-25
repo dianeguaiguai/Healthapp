@@ -8,5 +8,7 @@
 	<string>Circadian Optimizer needs calendar access to sync your focus blocks with your calendar and detect scheduling conflicts.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Circadian Optimizer needs full calendar access to create, read, and manage focus block events in your calendar.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Circadian Optimizer needs location access to calculate sunrise and sunset times for your location, which helps optimize your daily energy schedule.</string>
 </dict>
 </plist>
