@@ -39,12 +39,12 @@ struct FocusBlockSuggestionCard: View {
 
     private var energyColor: Color {
         switch energyLevelLabel {
-        case "High": return .green
-        case "Medium-High": return Color(red: 0.0, green: 0.8, blue: 0.4)
-        case "Medium": return .orange
-        case "Medium-Low": return .yellow
-        case "Low": return .blue
-        case "Very Low": return .purple
+        case "High": return .red                    // Peak Energy (75-100%)
+        case "Medium-High": return .orange          // High Energy (50-75%)
+        case "Medium": return .green                // Moderate (25-50%)
+        case "Medium-Low": return .blue             // Low Energy (0-25%)
+        case "Low": return .blue                    // Low Energy (0-25%)
+        case "Very Low": return .blue.opacity(0.7)  // Low Energy (0-25%)
         default: return .secondary
         }
     }

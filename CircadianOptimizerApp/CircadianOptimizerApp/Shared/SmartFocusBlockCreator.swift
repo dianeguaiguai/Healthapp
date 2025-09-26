@@ -920,9 +920,9 @@ struct PerformanceBadge: View {
     }
 
     private var color: Color {
-        if score >= 80 { return .green }
-        if score >= 60 { return .orange }
-        return .red
+        if score >= 80 { return .red }      // Peak Energy (75-100%)
+        if score >= 60 { return .orange }   // High Energy (50-75%)
+        return .blue                        // Low Energy (0-25%)
     }
 }
 
@@ -1131,7 +1131,7 @@ struct SmartRecommendationEngine {
         case .deepWork: return 6.0
         case .physical: return 6.0
         case .learning: return 5.0
-        case .administrative: return 4.0
+        case .administrative: return 3.5
         case .social: return 4.0
         case .recovery: return 2.0
         case .meal: return 3.0
@@ -1150,7 +1150,18 @@ enum ConflictEvaluator {
         calendarManager: CalendarManager
     ) -> ConflictEvaluation {
         let hasFocusBlockConflict = focusBlockManager.hasConflict(startTime: start, duration: duration)
-        let hasCalendarConflict = calendarManager.hasCalendarConflict(startTime: start, duration: duration)
+        
+        // FIXED: Only check calendar conflicts for today's suggestions, not for tomorrow's
+        let hasCalendarConflict: Bool
+        let isToday = Calendar.current.isDateInToday(start)
+        if isToday {
+            hasCalendarConflict = calendarManager.hasCalendarConflict(startTime: start, duration: duration)
+        } else {
+            // For tomorrow's suggestions, we don't have access to tomorrow's calendar events yet
+            // So we skip calendar conflict checking for tomorrow
+            hasCalendarConflict = false
+        }
+        
         return ConflictEvaluation(hasFocusBlockConflict: hasFocusBlockConflict, hasCalendarConflict: hasCalendarConflict)
     }
 }
