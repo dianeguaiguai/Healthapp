@@ -3719,7 +3719,7 @@ struct ScheduleView: View {
             // FIXED: Only check today's events for today's suggestions, not for tomorrow's
             let isToday = calendar.isDateInToday(start)
             if isToday {
-                let dayEvents = calendarManager.todayEvents.filter { event in
+                let dayEvents = getTimeSpecificEvents().filter { event in
                     calendar.isDate(event.startDate, inSameDayAs: start)
                 }
 
@@ -3852,7 +3852,7 @@ struct ScheduleView: View {
             // FIXED: Only check calendar events for today's suggestions
             let isToday = calendar.isDateInToday(start)
             if isToday {
-                for event in calendarManager.todayEvents {
+                for event in getTimeSpecificEvents() {
                     if isOverlapping(start, end, event.startDate, event.endDate) { return true }
                 }
             }
@@ -3884,7 +3884,7 @@ struct ScheduleView: View {
             // FIXED: Only check calendar conflicts for today's suggestions
             let isToday = calendar.isDateInToday(start)
             if isToday {
-                for event in calendarManager.todayEvents {
+                for event in getTimeSpecificEvents() {
                     if isOverlapping(start, end, event.startDate, event.endDate) {
                         return .notAvailable
                     }
@@ -3998,13 +3998,33 @@ struct ScheduleView: View {
             !event.title.hasPrefix("🎯")
         }
     }
+    
+    // Filter out all-day events from conflict detection
+    private func getTimeSpecificEvents() -> [EKEvent] {
+        let allEvents = getNonFocusBlockEvents()
+        let timeSpecificEvents = allEvents.filter { event in
+            // Exclude all-day events from conflict detection
+            !event.isAllDay
+        }
+        
+        // Debug logging
+        let allDayEvents = allEvents.filter { $0.isAllDay }
+        if !allDayEvents.isEmpty {
+            print("📅 Found \(allDayEvents.count) all-day events (excluded from conflicts): \(allDayEvents.map { $0.title ?? "Unknown" })")
+        }
+        if !timeSpecificEvents.isEmpty {
+            print("📅 Found \(timeSpecificEvents.count) time-specific events (included in conflicts): \(timeSpecificEvents.map { $0.title ?? "Unknown" })")
+        }
+        
+        return timeSpecificEvents
+    }
 
     // Unified schedule combining calendar events and focus blocks
     private func getUnifiedSchedule() -> [ScheduleItem] {
         var items: [ScheduleItem] = []
 
-        // Add calendar events (excluding focus blocks)
-        for event in getNonFocusBlockEvents() {
+        // Add calendar events (excluding focus blocks and all-day events for conflict detection)
+        for event in getTimeSpecificEvents() {
             items.append(ScheduleItem(
                 id: event.eventIdentifier ?? UUID().uuidString,
                 title: event.title,
@@ -4013,6 +4033,19 @@ struct ScheduleView: View {
                 type: .calendarEvent,
                 icon: "calendar",
                 isActive: currentTime >= event.startDate && currentTime <= event.endDate
+            ))
+        }
+        
+        // Add all-day events separately (for display only, not conflict detection)
+        for event in getNonFocusBlockEvents().filter({ $0.isAllDay }) {
+            items.append(ScheduleItem(
+                id: event.eventIdentifier ?? UUID().uuidString,
+                title: event.title,
+                startTime: event.startDate,
+                endTime: event.endDate,
+                type: .calendarEvent,
+                icon: "calendar",
+                isActive: false // All-day events are never "active" in the traditional sense
             ))
         }
 
@@ -4070,10 +4103,53 @@ struct ScheduleView: View {
         // Sort by start time
         return items.sorted { $0.startTime < $1.startTime }
     }
+    // Get time-specific schedule items for conflict detection (excludes all-day events)
+    private func getTimeSpecificScheduleItems() -> [ScheduleItem] {
+        var items: [ScheduleItem] = []
+
+        // Add only time-specific calendar events (exclude all-day events)
+        for event in getTimeSpecificEvents() {
+            items.append(ScheduleItem(
+                id: event.eventIdentifier ?? UUID().uuidString,
+                title: event.title,
+                startTime: event.startDate,
+                endTime: event.endDate,
+                type: .calendarEvent,
+                icon: "calendar",
+                isActive: currentTime >= event.startDate && currentTime <= event.endDate
+            ))
+        }
+
+        // Add today's scheduled focus blocks
+        let todaysFocusBlocks = focusBlockManager.focusBlocks.filter { block in
+            Calendar.current.isDate(block.startTime, inSameDayAs: currentTime)
+        }
+
+        for block in todaysFocusBlocks {
+            let endTime = block.actualEndTime
+            let isActive = currentTime >= block.startTime && currentTime <= endTime && !block.wasStoppedEarly
+
+            items.append(ScheduleItem(
+                id: block.id.uuidString,
+                title: block.title,
+                startTime: block.startTime,
+                endTime: endTime,
+                type: .focusBlock,
+                icon: getIconForFocusBlockType(block.type),
+                isActive: isActive
+            ))
+        }
+
+        // Sort by start time
+        return items.sorted { $0.startTime < $1.startTime }
+    }
+
     // Conflict Detection System
     private func detectScheduleConflicts() -> [ScheduleConflict] {
         var conflicts: [ScheduleConflict] = []
-        let todaysItems = getUnifiedSchedule()
+        
+        // Get only time-specific items for conflict detection (exclude all-day events)
+        let todaysItems = getTimeSpecificScheduleItems()
 
         // Check for time overlaps
         for i in 0..<todaysItems.count {
@@ -7470,12 +7546,19 @@ struct EnergyPerformanceChart: View {
     
     private let performanceColor = Color(hex: "#8B5CF6") // Purple
     
-    // Energy zone colors
-    private let zoneColors = [
-        Color(hex: "#3B82F6").opacity(0.05), // Low - very light blue
-        Color(hex: "#10B981").opacity(0.05), // Moderate - very light green
-        Color(hex: "#F59E0B").opacity(0.05), // High - very light orange
-        Color(hex: "#EF4444").opacity(0.05)  // Peak - very light red
+    // TCM Energy zone colors with transparency
+    private let tcmZoneColors = [
+        Color.blue.opacity(0.15),      // Low Energy (0-25%) - Blue
+        Color.green.opacity(0.15),     // Moderate (25-50%) - Green  
+        Color.orange.opacity(0.15),    // High Energy (50-75%) - Orange
+        Color.red.opacity(0.15)        // Peak Energy (75-100%) - Red
+    ]
+    
+    private let energyZoneColors = [
+        Color(hex: "#3b82f6").opacity(0.1),      // Low Energy (0-25%) - Blue
+        Color(hex: "#10b981").opacity(0.1),      // Moderate (25-50%) - Green  
+        Color(hex: "#f59e0b").opacity(0.1),      // High Energy (50-75%) - Orange
+        Color(hex: "#ef4444").opacity(0.1)       // Peak Energy (75-100%) - Red
     ]
     
     private var chartData: [(hour: Int, energyLevel: String, energyScore: Double, performanceScore: Double)] {
@@ -7547,338 +7630,573 @@ struct EnergyPerformanceChart: View {
     
     var body: some View {
         VStack(spacing: 0) {
-            // Professional Typography - SF Pro Display/Text
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Energy Level Analysis")
-                    .font(.system(size: 28, weight: .semibold, design: .default))
-                    .foregroundColor(primaryTextColor)
+            // Enhanced Header with gradient background
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Energy Schedule")
+                            .font(.system(size: 24, weight: .bold, design: .default))
+                            .foregroundColor(.white)
+                        
+                        Text("Your personalized energy pattern for today")
+                            .font(.system(size: 14, weight: .medium, design: .default))
+                            .foregroundColor(.white.opacity(0.9))
+                    }
+                    
+                    Spacer()
+                    
+                    // Energy status indicator
+                    VStack(spacing: 3) {
+                        Circle()
+                            .fill(getCurrentEnergyColor())
+                            .frame(width: 10, height: 10)
+                        Text("Now")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundColor(.white.opacity(0.8))
+                    }
+                }
                 
-                Text("Energy & Performance Timeline")
-                    .font(.system(size: 16, weight: .regular, design: .default))
-                    .foregroundColor(secondaryTextColor)
+                // Quick stats row
+                HStack(spacing: 16) {
+                    QuickStatView(
+                        title: "Peak",
+                        value: getPeakEnergyTime(),
+                        color: .red
+                    )
+                    QuickStatView(
+                        title: "Current",
+                        value: "\(Int(getCurrentEnergyPercentage()))%",
+                        color: getCurrentEnergyColor()
+                    )
+                    QuickStatView(
+                        title: "Trend",
+                        value: getEnergyTrend(),
+                        color: getTrendColor()
+                    )
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 24)
-            .padding(.bottom, 32)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
+            .background(
+                LinearGradient(
+                    gradient: Gradient(colors: [
+                        Color(hex: "#667eea"),
+                        Color(hex: "#764ba2")
+                    ]),
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            )
+            .cornerRadius(20, corners: [.topLeft, .topRight])
             
-            // Professional Chart Container
+            // Enhanced Chart Container with modern design
             VStack(spacing: 0) {
                 GeometryReader { geometry in
                     let chartWidth = geometry.size.width
                     let chartHeight = geometry.size.height
-                    let padding: CGFloat = 24
+                    let padding: CGFloat = 40
                     let plotWidth = chartWidth - (padding * 2)
                     let plotHeight = chartHeight - (padding * 2)
                     
                     ZStack {
-                        // Energy zone backgrounds with subtle colors
-                        ForEach([(0, 25, zoneColors[0], "Low"), 
-                                 (25, 50, zoneColors[1], "Moderate"), 
-                                 (50, 75, zoneColors[2], "High"), 
-                                 (75, 100, zoneColors[3], "Peak")], 
-                                id: \.0) { zone in
-                            let y1 = padding + (1.0 - CGFloat(zone.1) / 100.0) * plotHeight
-                            let y2 = padding + (1.0 - CGFloat(zone.0) / 100.0) * plotHeight
-                            
-                            Rectangle()
-                                .fill(zone.2)
-                                .frame(width: plotWidth, height: y2 - y1)
-                                .position(x: chartWidth / 2, y: (y1 + y2) / 2)
-                            
-                            // Zone labels on the right with proper spacing
-                            Text(zone.3)
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundColor(secondaryTextColor)
-                                .position(x: chartWidth - 12, y: (y1 + y2) / 2)
-                        }
+                        // Modern background with subtle gradient
+                        RoundedRectangle(cornerRadius: 16)
+                            .fill(
+                                LinearGradient(
+                                    gradient: Gradient(colors: [
+                                        Color.white,
+                                        Color(hex: "#f8fafc")
+                                    ]),
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
                         
-                        // Subtle horizontal grid lines
-                        ForEach([25, 50, 75], id: \.self) { percentage in
-                            let y = padding + (1.0 - CGFloat(percentage) / 100.0) * plotHeight
+                        // Background energy zones removed for cleaner look
+                        
+                        // Enhanced grid lines with better styling
+                        ForEach([0, 6, 12, 18, 23], id: \.self) { hour in
+                            let y = padding + (CGFloat(hour) / 23.0) * plotHeight
                             
                             Path { path in
                                 path.move(to: CGPoint(x: padding, y: y))
                                 path.addLine(to: CGPoint(x: chartWidth - padding, y: y))
                             }
-                            .stroke(gridLineColor, lineWidth: 1)
-                        }
-                        
-                        // Subtle vertical grid lines at major time intervals
-                        ForEach([0, 6, 12, 18], id: \.self) { hour in
-                            let x = padding + (CGFloat(hour) / 23.0) * plotWidth
-                            
-                            Path { path in
-                                path.move(to: CGPoint(x: x, y: padding))
-                                path.addLine(to: CGPoint(x: x, y: chartHeight - padding))
-                            }
-                            .stroke(gridLineColor, lineWidth: 0.5)
-                        }
-                        
-                        // Smooth Energy Wave with subtle gradient background
-                        Path { path in
-                            let data = chartData
-                            var points: [CGPoint] = []
-                            
-                            for (index, dataPoint) in data.enumerated() {
-                                let x = padding + (CGFloat(index) / 23.0) * plotWidth
-                                let y = padding + (1.0 - CGFloat(dataPoint.energyScore) / 5.0) * plotHeight
-                                points.append(CGPoint(x: x, y: y))
-                            }
-                            
-                            // Create smooth bezier curves (not jagged mountain peaks)
-                            if !points.isEmpty {
-                                path.move(to: points[0])
-                                
-                                for i in 1..<points.count {
-                                    let previousPoint = points[i-1]
-                                    let currentPoint = points[i]
-                                    
-                                    // Smooth control points for flowing curves
-                                    let controlPoint1 = CGPoint(
-                                        x: previousPoint.x + (currentPoint.x - previousPoint.x) * 0.4,
-                                        y: previousPoint.y
-                                    )
-                                    let controlPoint2 = CGPoint(
-                                        x: previousPoint.x + (currentPoint.x - previousPoint.x) * 0.6,
-                                        y: currentPoint.y
-                                    )
-                                    
-                                    path.addCurve(to: currentPoint, control1: controlPoint1, control2: controlPoint2)
-                                }
-                                
-                                // Close path for subtle gradient fill
-                                path.addLine(to: CGPoint(x: chartWidth - padding, y: padding + plotHeight))
-                                path.addLine(to: CGPoint(x: padding, y: padding + plotHeight))
-                                path.closeSubpath()
-                            }
-                        }
-                        .fill(
-                            LinearGradient(
-                                colors: energyGradientColors.map { $0.opacity(0.1) },
-                                startPoint: .bottom,
-                                endPoint: .top
+                            .stroke(
+                                Color(hex: "#e2e8f0"),
+                                style: StrokeStyle(lineWidth: 1, dash: [4, 4])
                             )
-                        )
-                        .scaleEffect(y: animationProgress)
-                        .animation(.easeInOut(duration: 0.8), value: animationProgress)
+                        }
                         
-                        // Clean Energy Wave Line (no harsh edges)
+                        // Enhanced Energy Line with gradient and glow effect
                         Path { path in
                             let data = chartData
                             var points: [CGPoint] = []
                             
                             for (index, dataPoint) in data.enumerated() {
-                                let x = padding + (CGFloat(index) / 23.0) * plotWidth
-                                let y = padding + (1.0 - CGFloat(dataPoint.energyScore) / 5.0) * plotHeight
+                                let energyPercentage = (dataPoint.energyScore / 5.0) * 100.0
+                                let x = padding + (CGFloat(energyPercentage) / 100.0) * plotWidth
+                                let y = padding + (CGFloat(index) / 23.0) * plotHeight
                                 points.append(CGPoint(x: x, y: y))
                             }
                             
                             if !points.isEmpty {
                                 path.move(to: points[0])
-                                
                                 for i in 1..<points.count {
                                     let previousPoint = points[i-1]
                                     let currentPoint = points[i]
-                                    
                                     let controlPoint1 = CGPoint(
-                                        x: previousPoint.x + (currentPoint.x - previousPoint.x) * 0.4,
-                                        y: previousPoint.y
+                                        x: previousPoint.x,
+                                        y: previousPoint.y + (currentPoint.y - previousPoint.y) * 0.3
                                     )
                                     let controlPoint2 = CGPoint(
-                                        x: previousPoint.x + (currentPoint.x - previousPoint.x) * 0.6,
-                                        y: currentPoint.y
+                                        x: currentPoint.x,
+                                        y: previousPoint.y + (currentPoint.y - previousPoint.y) * 0.7
                                     )
-                                    
                                     path.addCurve(to: currentPoint, control1: controlPoint1, control2: controlPoint2)
                                 }
                             }
                         }
                         .stroke(
                             LinearGradient(
-                                colors: energyGradientColors,
+                                gradient: Gradient(colors: [
+                                    Color.blue,      // Low energy
+                                    Color.green,     // Medium energy  
+                                    Color.orange,    // High energy
+                                    Color.red        // Peak energy
+                                ]),
                                 startPoint: .leading,
                                 endPoint: .trailing
                             ),
-                            style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round)
+                            style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round)
                         )
-                        .scaleEffect(y: animationProgress)
-                        .animation(.easeInOut(duration: 0.8), value: animationProgress)
+                        .scaleEffect(x: animationProgress)
+                        .animation(.easeInOut(duration: 1.5), value: animationProgress)
+                        .shadow(color: Color.red.opacity(0.3), radius: 8, x: 0, y: 2)
                         
-                        // Professional Performance Dots with enhanced visibility
-                        ForEach(0..<24, id: \.self) { index in
-                            let dataPoint = chartData[index]
-                            let x = padding + (CGFloat(index) / 23.0) * plotWidth
-                            let y = padding + (1.0 - CGFloat(dataPoint.performanceScore) / 100.0) * plotHeight
-                            let isSelected = selectedHour == index
+                        // Enhanced Performance Line with modern styling
+                        Path { path in
+                            let data = chartData
+                            var points: [CGPoint] = []
+                            
+                            for (index, dataPoint) in data.enumerated() {
+                                let x = padding + (CGFloat(dataPoint.performanceScore) / 100.0) * plotWidth
+                                let y = padding + (CGFloat(index) / 23.0) * plotHeight
+                                points.append(CGPoint(x: x, y: y))
+                            }
+                            
+                            if !points.isEmpty {
+                                path.move(to: points[0])
+                                for i in 1..<points.count {
+                                    let previousPoint = points[i-1]
+                                    let currentPoint = points[i]
+                                    let controlPoint1 = CGPoint(
+                                        x: previousPoint.x,
+                                        y: previousPoint.y + (currentPoint.y - previousPoint.y) * 0.3
+                                    )
+                                    let controlPoint2 = CGPoint(
+                                        x: currentPoint.x,
+                                        y: previousPoint.y + (currentPoint.y - previousPoint.y) * 0.7
+                                    )
+                                    path.addCurve(to: currentPoint, control1: controlPoint1, control2: controlPoint2)
+                                }
+                            }
+                        }
+                        .stroke(
+                            LinearGradient(
+                                gradient: Gradient(colors: [
+                                    Color(hex: "#9c27b0"),
+                                    Color(hex: "#673ab7")
+                                ]),
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            ),
+                            style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round, dash: [12, 6])
+                        )
+                        .scaleEffect(x: animationProgress)
+                        .animation(.easeInOut(duration: 1.5), value: animationProgress)
+                        .shadow(color: Color(hex: "#9c27b0").opacity(0.3), radius: 8, x: 0, y: 2)
+                        
+                        // Interactive data points with hover tooltips
+                        ForEach(Array(chartData.enumerated()), id: \.offset) { index, dataPoint in
+                            let energyPercentage = (dataPoint.energyScore / 5.0) * 100.0
+                            let x = padding + (CGFloat(energyPercentage) / 100.0) * plotWidth
+                            let y = padding + (CGFloat(index) / 23.0) * plotHeight
                             
                             Circle()
-                                .fill(performanceColor)
-                                .frame(width: 10, height: 10)
+                                .fill(Color.white)
+                                .frame(width: 8, height: 8)
                                 .overlay(
                                     Circle()
-                                        .stroke(Color.white, lineWidth: 3)
-                                        .frame(width: 16, height: 16)
+                                        .stroke(getTCMEnergyColorForScore(dataPoint.energyScore), lineWidth: 2)
                                 )
-                                .shadow(color: performanceColor.opacity(0.3), radius: 3, x: 0, y: 2)
                                 .position(x: x, y: y)
-                                .scaleEffect(isSelected ? 1.3 : 1.0)
-                                .animation(.spring(response: 0.3, dampingFraction: 0.6), value: isSelected)
+                                .scaleEffect(animationProgress)
+                                .animation(.easeInOut(duration: 1.5).delay(Double(index) * 0.05), value: animationProgress)
                                 .onTapGesture {
-                                    selectedHour = isSelected ? nil : index
-                                    showTooltip = !isSelected
-                                    if !isSelected {
-                                        tooltipPosition = CGPoint(x: x, y: y - 40)
-                                    }
+                                    selectedHour = index
+                                    tooltipPosition = CGPoint(x: x, y: y - 60)
+                                    showTooltip = true
                                 }
                         }
                         
-                        // Clean Time Labels with better spacing
+                        // Enhanced Time Labels with better typography
                         ForEach([0, 6, 12, 18, 23], id: \.self) { hour in
-                            let x = padding + (CGFloat(hour) / 23.0) * plotWidth
+                            let y = padding + (CGFloat(hour) / 23.0) * plotHeight
                             let timeText = hour == 0 ? "12 AM" : 
                                           hour == 6 ? "6 AM" : 
                                           hour == 12 ? "12 PM" : 
                                           hour == 18 ? "6 PM" : "11 PM"
                             
                             Text(timeText)
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundColor(secondaryTextColor)
-                                .position(x: x, y: chartHeight - 16)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(Color(hex: "#475569"))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 3)
+                                .background(
+                                    Capsule()
+                                        .fill(Color.white.opacity(0.9))
+                                        .shadow(color: .black.opacity(0.1), radius: 2, x: 0, y: 1)
+                                )
+                                .position(x: 18, y: y)
                         }
                         
-                        // Current time indicator
-                        let currentHour = Calendar.current.component(.hour, from: Date())
-                        let currentX = padding + (CGFloat(currentHour) / 23.0) * plotWidth
-                        
-                        Path { path in
-                            path.move(to: CGPoint(x: currentX, y: padding))
-                            path.addLine(to: CGPoint(x: currentX, y: chartHeight - padding))
-                        }
-                        .stroke(Color.red.opacity(0.6), lineWidth: 2)
-                        
-                        // Professional Legend - Top Right (moved to avoid overlay)
-                        VStack(alignment: .trailing, spacing: 10) {
-                            HStack(spacing: 8) {
-                                Circle()
-                                    .fill(
-                                        LinearGradient(
-                                            colors: energyGradientColors,
-                                            startPoint: .leading,
-                                            endPoint: .trailing
-                                        )
-                                    )
-                                    .frame(width: 10, height: 10)
-                                Text("Natural Energy (TCM + Huberman)")
-                                    .font(.system(size: 13, weight: .medium))
-                                    .foregroundColor(primaryTextColor)
-                            }
+                        // Enhanced Energy Level Labels - aligned with TCM colors
+                        ForEach([(20, "Low", Color.blue), 
+                                 (40, "Medium", Color.green), 
+                                 (60, "High", Color.orange), 
+                                 (80, "Peak", Color.red)], 
+                                id: \.0) { level in
+                            let x = padding + (CGFloat(level.0) / 100.0) * plotWidth
                             
-                            HStack(spacing: 8) {
+                            VStack(spacing: 3) {
                                 Circle()
-                                    .fill(performanceColor)
-                                    .frame(width: 10, height: 10)
-                                    .overlay(
-                                        Circle()
-                                            .stroke(Color.white, lineWidth: 2)
-                                            .frame(width: 14, height: 14)
-                                    )
-                                Text("Your Performance Score")
-                                    .font(.system(size: 13, weight: .medium))
-                                    .foregroundColor(primaryTextColor)
+                                    .fill(level.2)
+                                    .frame(width: 6, height: 6)
+                                Text(level.1)
+                                    .font(.system(size: 10, weight: .medium))
+                                    .foregroundColor(Color(hex: "#475569"))
                             }
+                            .position(x: x, y: chartHeight - 16)
                         }
-                        .padding(14)
-                        .background(
-                            RoundedRectangle(cornerRadius: 10)
-                                .fill(Color.white.opacity(0.95))
-                                .shadow(color: .black.opacity(0.15), radius: 6, x: 0, y: 3)
-                        )
-                        .position(x: chartWidth - 120, y: 60)
                         
-                        // Professional Tooltip
+                        // Enhanced current time indicator with modern design
+                        let currentHour = Calendar.current.component(.hour, from: Date())
+                        let currentY = padding + (CGFloat(currentHour) / 23.0) * plotHeight
+                        
+                        VStack(spacing: 0) {
+                            Path { path in
+                                path.move(to: CGPoint(x: padding, y: currentY))
+                                path.addLine(to: CGPoint(x: chartWidth - padding, y: currentY))
+                            }
+                            .stroke(
+                                LinearGradient(
+                                    gradient: Gradient(colors: [
+                                        Color(hex: "#ef4444"),
+                                        Color(hex: "#dc2626")
+                                    ]),
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                ),
+                                style: StrokeStyle(lineWidth: 3, lineCap: .round)
+                            )
+                            .shadow(color: Color(hex: "#ef4444").opacity(0.5), radius: 4, x: 0, y: 0)
+                            
+                            // Current time label
+                            Text("NOW")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(
+                                    Capsule()
+                                        .fill(Color(hex: "#ef4444"))
+                                )
+                                .position(x: chartWidth - 30, y: currentY)
+                        }
+                        
+                        // Enhanced Tooltip with detailed information
                         if showTooltip, let hour = selectedHour {
                             let dataPoint = chartData[hour]
                             let timeText = hour == 0 ? "12:00 AM" : 
                                           hour < 12 ? "\(hour):00 AM" : 
                                           hour == 12 ? "12:00 PM" : "\(hour - 12):00 PM"
                             
-                            VStack(spacing: 4) {
-                                Text("Time: \(timeText)")
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundColor(primaryTextColor)
-                                Text("Energy: \(Int(dataPoint.energyScore * 20))%")
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundColor(secondaryTextColor)
-                                Text("Performance: \(Int(dataPoint.performanceScore))%")
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundColor(secondaryTextColor)
+                            VStack(spacing: 10) {
+                                // Header
+                                HStack {
+                                    Text("Time: \(timeText)")
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundColor(Color(hex: "#1e293b"))
+                                    Spacer()
+                                    Button(action: { showTooltip = false }) {
+                                        Image(systemName: "xmark.circle.fill")
+                                            .foregroundColor(Color(hex: "#94a3b8"))
+                                    }
+                                }
+                                
+                                Divider()
+                                
+                                // Energy Level
+                                HStack {
+                                    Circle()
+                                        .fill(getTCMEnergyColorForScore(dataPoint.energyScore))
+                                        .frame(width: 10, height: 10)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Natural Energy")
+                                            .font(.system(size: 12, weight: .medium))
+                                            .foregroundColor(Color(hex: "#64748b"))
+                                        Text("\(Int(dataPoint.energyScore * 20))% - \(getEnergyLevelName(dataPoint.energyScore))")
+                                            .font(.system(size: 11, weight: .semibold))
+                                            .foregroundColor(Color(hex: "#1e293b"))
+                                    }
+                                    Spacer()
+                                }
+                                
+                                // Performance Score
+                                HStack {
+                                    Circle()
+                                        .fill(Color(hex: "#9c27b0"))
+                                        .frame(width: 10, height: 10)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Task Performance")
+                                            .font(.system(size: 12, weight: .medium))
+                                            .foregroundColor(Color(hex: "#64748b"))
+                                        Text("\(Int(dataPoint.performanceScore))% - \(getPerformanceDescription(dataPoint.performanceScore))")
+                                            .font(.system(size: 11, weight: .semibold))
+                                            .foregroundColor(Color(hex: "#1e293b"))
+                                    }
+                                    Spacer()
+                                }
+                                
+                                // TCM Phase Info
+                                HStack {
+                                    Circle()
+                                        .fill(Color(hex: "#f59e0b"))
+                                        .frame(width: 10, height: 10)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("TCM Phase")
+                                            .font(.system(size: 12, weight: .medium))
+                                            .foregroundColor(Color(hex: "#64748b"))
+                                        Text(getTCMPhaseForHour(hour))
+                                            .font(.system(size: 11, weight: .semibold))
+                                            .foregroundColor(Color(hex: "#1e293b"))
+                                    }
+                                    Spacer()
+                                }
                             }
-                            .padding(12)
+                            .padding(16)
                             .background(
-                                RoundedRectangle(cornerRadius: 8)
+                                RoundedRectangle(cornerRadius: 12)
                                     .fill(Color.white)
-                                    .shadow(color: .black.opacity(0.15), radius: 8, x: 0, y: 4)
+                                    .shadow(color: .black.opacity(0.2), radius: 16, x: 0, y: 8)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12)
+                                    .stroke(Color(hex: "#e2e8f0"), lineWidth: 1)
                             )
                             .position(x: tooltipPosition.x, y: tooltipPosition.y)
                         }
                     }
                 }
-                .frame(height: 280)
+                .frame(height: 500) // Increased height for better proportions
             }
             .background(Color.white)
-            .cornerRadius(16)
-            .shadow(color: .black.opacity(0.1), radius: 3, x: 0, y: 1)
-            .padding(.horizontal, 16)
+            .cornerRadius(20)
+            .shadow(color: .black.opacity(0.1), radius: 12, x: 0, y: 6)
+            .padding(.horizontal, 12) // Reduced padding to make chart wider
             .onAppear {
-                animationProgress = 1.0
+                withAnimation(.easeInOut(duration: 1.5)) {
+                    animationProgress = 1.0
+                }
+            }
+            .onTapGesture {
+                showTooltip = false
             }
             
-            // Professional Insights Cards
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Energy Insights")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundColor(primaryTextColor)
-                    .padding(.horizontal, 24)
+            // Enhanced Legend with TCM colors and explanation
+            VStack(spacing: 12) {
+                HStack(spacing: 24) {
+                    HStack(spacing: 8) {
+                        Rectangle()
+                            .fill(
+                                LinearGradient(
+                                    gradient: Gradient(colors: [Color.blue, Color.green, Color.orange, Color.red]),
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                            )
+                            .frame(width: 20, height: 3)
+                            .cornerRadius(1.5)
+                        Text("Natural Energy (TCM)")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(Color(hex: "#64748B"))
+                    }
+                    
+                    HStack(spacing: 8) {
+                        Rectangle()
+                            .fill(Color(hex: "#9c27b0"))
+                            .frame(width: 20, height: 3)
+                            .cornerRadius(1.5)
+                            .overlay(
+                                Rectangle()
+                                    .fill(Color.clear)
+                                    .frame(width: 20, height: 3)
+                                    .background(
+                                        Path { path in
+                                            path.move(to: CGPoint(x: 0, y: 1.5))
+                                            path.addLine(to: CGPoint(x: 5, y: 1.5))
+                                            path.move(to: CGPoint(x: 7, y: 1.5))
+                                            path.addLine(to: CGPoint(x: 12, y: 1.5))
+                                            path.move(to: CGPoint(x: 14, y: 1.5))
+                                            path.addLine(to: CGPoint(x: 20, y: 1.5))
+                                        }
+                                        .stroke(Color(hex: "#9c27b0"), lineWidth: 3)
+                                    )
+                            )
+                        Text("Task Performance")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(Color(hex: "#64748B"))
+                    }
+                    
+                    Spacer()
+                }
                 
-                LazyVGrid(columns: [
-                    GridItem(.flexible()),
-                    GridItem(.flexible())
-                ], spacing: 12) {
-                    ProfessionalInsightCard(
-                        title: "Peak Energy",
-                        value: getPeakEnergyTime(),
-                        subtitle: "Best for deep work",
-                        icon: "⚡",
-                        color: Color(hex: "#EF4444")
-                    )
-                    
-                    ProfessionalInsightCard(
-                        title: "Energy Dip",
-                        value: getEnergyDipTime(),
-                        subtitle: "Schedule lighter tasks",
-                        icon: "😴",
-                        color: Color(hex: "#3B82F6")
-                    )
-                    
-                    ProfessionalInsightCard(
-                        title: "Performance Gap",
-                        value: getPerformanceGap(),
-                        subtitle: "vs optimal energy",
-                        icon: "📊",
-                        color: Color(hex: "#F59E0B")
-                    )
-                    
-                    ProfessionalInsightCard(
-                        title: "Optimal Window",
-                        value: getOptimalWindow(),
-                        subtitle: "High energy period",
-                        icon: "🎯",
-                        color: Color(hex: "#10B981")
+                // Explanation text
+                Text("Task Performance shows how well you can perform different activities based on your natural energy levels and focus blocks")
+                    .font(.system(size: 11, weight: .regular))
+                    .foregroundColor(Color(hex: "#94A3B8"))
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 20)
+            
+            // Bottom Color Legend - Shows TCM energy zones
+            HStack(spacing: 0) {
+                ForEach([(Color.blue, "Low Energy\n0-25%"), 
+                         (Color.green, "Medium\n25-50%"), 
+                         (Color.orange, "High Energy\n50-75%"), 
+                         (Color.red, "Peak Energy\n75-100%")], 
+                        id: \.1) { color, label in
+                    VStack(spacing: 6) {
+                        Circle()
+                            .fill(color)
+                            .frame(width: 10, height: 10)
+                        Text(label)
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundColor(Color(hex: "#64748B"))
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 12)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8)
+                            .fill(color.opacity(0.1))
                     )
                 }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 16)
+            
+            // Enhanced Insights Section with modern design
+            VStack(alignment: .leading, spacing: 24) {
+                HStack {
+                    Text("Key Insights")
+                        .font(.system(size: 22, weight: .bold))
+                        .foregroundColor(primaryTextColor)
+                    
+                    Spacer()
+                    
+                    // Insight type selector
+                    HStack(spacing: 8) {
+                        Text("Today")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(
+                                Capsule()
+                                    .fill(Color(hex: "#667eea"))
+                            )
+                        
+                        Text("Week")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(Color(hex: "#64748b"))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(
+                                Capsule()
+                                    .fill(Color(hex: "#f1f5f9"))
+                            )
+                    }
+                }
                 .padding(.horizontal, 24)
+                
+                // Enhanced insights grid
+                VStack(spacing: 16) {
+                    // Top row - Main insights
+                    HStack(spacing: 16) {
+                        EnhancedInsightCard(
+                            title: "Peak Performance",
+                            value: getPeakEnergyTime(),
+                            subtitle: "Best for deep work",
+                            color: Color(hex: "#ef4444"),
+                            icon: "arrow.up.circle.fill",
+                            trend: getPerformanceTrend()
+                        )
+                        
+                        EnhancedInsightCard(
+                            title: "Energy Dip",
+                            value: getEnergyDipTime(),
+                            subtitle: "Take a break",
+                            color: Color(hex: "#3b82f6"),
+                            icon: "arrow.down.circle.fill",
+                            trend: nil
+                        )
+                    }
+                    
+                    // Bottom row - Additional insights
+                    HStack(spacing: 16) {
+                        EnhancedInsightCard(
+                            title: "Optimal Window",
+                            value: getOptimalWindow(),
+                            subtitle: "High performance zone",
+                            color: Color(hex: "#10b981"),
+                            icon: "clock.fill",
+                            trend: nil
+                        )
+                        
+                        EnhancedInsightCard(
+                            title: "Current Status",
+                            value: "\(Int(getCurrentEnergyPercentage()))%",
+                            subtitle: getEnergyTrend(),
+                            color: getCurrentEnergyColor(),
+                            icon: "battery.100.bolt",
+                            trend: nil
+                        )
+                    }
+                }
+                .padding(.horizontal, 20)
             }
             .padding(.top, 32)
+        }
+    }
+    
+    // Helper function to get TCM color for performance score
+    private func getTCMColorForPerformance(_ score: Double) -> Color {
+        switch score {
+        case 80...100:
+            return Color.red      // Peak Performance
+        case 60..<80:
+            return Color.orange   // High Performance
+        case 40..<60:
+            return Color.green    // Moderate Performance
+        case 20..<40:
+            return Color.blue     // Low Performance
+        default:
+            return Color.blue.opacity(0.7)  // Very Low Performance
         }
     }
     
@@ -7886,13 +8204,13 @@ struct EnergyPerformanceChart: View {
     private func getEnergyLevelColor(for percentage: Int) -> Color {
         switch percentage {
         case 75...100:
-            return energyGradientColors[1]  // Red - Peak Energy
+            return Color.red      // Peak Energy
         case 50..<75:
-            return Color(hex: "#F59E0B")  // Amber - High Energy
+            return Color.orange   // High Energy
         case 25..<50:
-            return Color(hex: "#10B981")  // Emerald - Moderate
+            return Color.green    // Moderate Energy
         default:
-            return energyGradientColors[0]  // Blue - Low Energy
+            return Color.blue     // Low Energy
         }
     }
     
@@ -7954,6 +8272,134 @@ struct EnergyPerformanceChart: View {
         
         return "Variable"
     }
+    
+    // New helper functions for enhanced chart
+    private func getCurrentEnergyPercentage() -> Double {
+        let currentHour = Calendar.current.component(.hour, from: Date())
+        let data = chartData
+        if let currentData = data.first(where: { $0.hour == currentHour }) {
+            return currentData.energyScore * 20 // Convert to percentage
+        }
+        return 50.0 // Default
+    }
+    
+    private func getEnergyTrend() -> String {
+        let currentHour = Calendar.current.component(.hour, from: Date())
+        let data = chartData
+        
+        if currentHour > 0 && currentHour < 23 {
+            let currentEnergy = data.first(where: { $0.hour == currentHour })?.energyScore ?? 0
+            let nextEnergy = data.first(where: { $0.hour == currentHour + 1 })?.energyScore ?? 0
+            
+            if nextEnergy > currentEnergy + 0.5 {
+                return "↗️ Rising"
+            } else if nextEnergy < currentEnergy - 0.5 {
+                return "↘️ Falling"
+            } else {
+                return "→ Stable"
+            }
+        }
+        return "→ Stable"
+    }
+    
+    private func getTrendColor() -> Color {
+        let trend = getEnergyTrend()
+        if trend.contains("↗️") {
+            return .green
+        } else if trend.contains("↘️") {
+            return .red
+        } else {
+            return .blue
+        }
+    }
+    
+    private func getEnergyColorForScore(_ score: Double) -> Color {
+        switch score {
+        case 0..<1.5: return Color(hex: "#3b82f6")      // Low
+        case 1.5..<2.5: return Color(hex: "#10b981")    // Medium-Low
+        case 2.5..<3.5: return Color(hex: "#f59e0b")    // Medium
+        case 3.5..<4.5: return Color(hex: "#f97316")    // Medium-High
+        case 4.5...5.0: return Color(hex: "#ef4444")    // High
+        default: return Color(hex: "#6b7280")           // Default
+        }
+    }
+    
+    private func getTCMEnergyColorForScore(_ score: Double) -> Color {
+        switch score {
+        case 0..<1.5: return Color.blue                 // Low
+        case 1.5..<2.5: return Color.blue               // Medium-Low
+        case 2.5..<3.5: return Color.green              // Medium
+        case 3.5..<4.5: return Color.orange             // Medium-High
+        case 4.5...5.0: return Color.red                // High
+        default: return Color.gray                       // Default
+        }
+    }
+    
+    private func getPerformanceTrend() -> String? {
+        let data = chartData
+        let currentHour = Calendar.current.component(.hour, from: Date())
+        
+        if currentHour > 0 && currentHour < 23 {
+            let currentPerformance = data.first(where: { $0.hour == currentHour })?.performanceScore ?? 0
+            let nextPerformance = data.first(where: { $0.hour == currentHour + 1 })?.performanceScore ?? 0
+            
+            if nextPerformance > currentPerformance + 10 {
+                return "↗️ +\(Int(nextPerformance - currentPerformance))%"
+            } else if nextPerformance < currentPerformance - 10 {
+                return "↘️ -\(Int(currentPerformance - nextPerformance))%"
+            }
+        }
+        return nil
+    }
+    
+    private func getCurrentEnergyColor() -> Color {
+        let currentHour = Calendar.current.component(.hour, from: Date())
+        let data = chartData
+        if let currentData = data.first(where: { $0.hour == currentHour }) {
+            return getTCMEnergyColorForScore(currentData.energyScore)
+        }
+        return Color.gray // Default gray
+    }
+    
+    private func getEnergyLevelName(_ score: Double) -> String {
+        switch score {
+        case 0..<1.5: return "Low"
+        case 1.5..<2.5: return "Medium-Low"
+        case 2.5..<3.5: return "Medium"
+        case 3.5..<4.5: return "Medium-High"
+        case 4.5...5.0: return "High"
+        default: return "Unknown"
+        }
+    }
+    
+    private func getPerformanceDescription(_ score: Double) -> String {
+        switch score {
+        case 0..<20: return "Poor"
+        case 20..<40: return "Low"
+        case 40..<60: return "Fair"
+        case 60..<80: return "Good"
+        case 80...100: return "Excellent"
+        default: return "Unknown"
+        }
+    }
+    
+    private func getTCMPhaseForHour(_ hour: Int) -> String {
+        switch hour {
+        case 23, 0: return "Gallbladder (胆) - Decision making"
+        case 1..<3: return "Liver (肝) - Deep sleep"
+        case 3..<5: return "Lung (肺) - Breathing"
+        case 5..<7: return "Large Intestine (大肠) - Elimination"
+        case 7..<9: return "Stomach (胃) - Digestion"
+        case 9..<11: return "Spleen (脾) - Mental clarity"
+        case 11..<13: return "Heart (心) - Social energy"
+        case 13..<15: return "Small Intestine (小肠) - Processing"
+        case 15..<17: return "Bladder (膀胱) - Focus"
+        case 17..<19: return "Kidney (肾) - Willpower"
+        case 19..<21: return "Pericardium (心包) - Emotional"
+        case 21..<23: return "Triple Burner (三焦) - Preparation"
+        default: return "Transition Phase"
+        }
+    }
 }
 
 // Color extension for hex colors
@@ -7981,6 +8427,27 @@ extension Color {
             blue:  Double(b) / 255,
             opacity: Double(a) / 255
         )
+    }
+}
+
+// View extension for corner radius
+extension View {
+    func cornerRadius(_ radius: CGFloat, corners: UIRectCorner) -> some View {
+        clipShape(RoundedCorner(radius: radius, corners: corners))
+    }
+}
+
+struct RoundedCorner: Shape {
+    var radius: CGFloat = .infinity
+    var corners: UIRectCorner = .allCorners
+
+    func path(in rect: CGRect) -> Path {
+        let path = UIBezierPath(
+            roundedRect: rect,
+            byRoundingCorners: corners,
+            cornerRadii: CGSize(width: radius, height: radius)
+        )
+        return Path(path.cgPath)
     }
 }
 
@@ -8030,6 +8497,176 @@ struct ProfessionalInsightCard: View {
                     RoundedRectangle(cornerRadius: 12)
                         .stroke(Color(hex: "#E5E7EB"), lineWidth: 1)
                 )
+        )
+    }
+}
+
+// Improved Insight Card component with better layout
+struct ImprovedInsightCard: View {
+    let title: String
+    let value: String
+    let subtitle: String
+    let icon: String
+    let color: Color
+    
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            // Header with icon and title
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10)
+                        .fill(color.opacity(0.1))
+                        .frame(width: 44, height: 44)
+                    
+                    Text(icon)
+                        .font(.system(size: 22))
+                }
+                
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(Color(hex: "#1F2937"))
+                    
+                    Text(subtitle)
+                        .font(.system(size: 12, weight: .regular))
+                        .foregroundColor(Color(hex: "#6B7280"))
+                }
+                
+                Spacer()
+            }
+            
+            // Value with emphasis
+            Text(value)
+                .font(.system(size: 18, weight: .bold))
+                .foregroundColor(color)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(20)
+        .background(
+            RoundedRectangle(cornerRadius: 16)
+                .fill(Color.white)
+                .shadow(color: .black.opacity(0.08), radius: 8, x: 0, y: 4)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16)
+                        .stroke(Color(hex: "#F3F4F6"), lineWidth: 1)
+                )
+        )
+    }
+}
+
+// Rise-inspired Insight Card - Clean and minimal with wider layout
+struct RiseInsightCard: View {
+    let title: String
+    let value: String
+    let subtitle: String
+    let color: Color
+    
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundColor(Color(hex: "#64748B"))
+            
+            Text(value)
+                .font(.system(size: 18, weight: .bold))
+                .foregroundColor(color)
+            
+            Text(subtitle)
+                .font(.system(size: 12, weight: .regular))
+                .foregroundColor(Color(hex: "#94A3B8"))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(18)
+        .background(
+            RoundedRectangle(cornerRadius: 14)
+                .fill(Color(hex: "#F8FAFC"))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14)
+                        .stroke(Color(hex: "#E2E8F0"), lineWidth: 1)
+                )
+        )
+    }
+}
+
+// Enhanced Insight Card with modern design
+struct EnhancedInsightCard: View {
+    let title: String
+    let value: String
+    let subtitle: String
+    let color: Color
+    let icon: String
+    let trend: String?
+    
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: icon)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(color)
+                
+                Spacer()
+                
+                if let trend = trend {
+                    Text(trend)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(trend.contains("↗️") ? .green : .red)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(
+                            Capsule()
+                                .fill((trend.contains("↗️") ? Color.green : Color.red).opacity(0.1))
+                        )
+                }
+            }
+            
+            Text(title)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundColor(Color(hex: "#64748B"))
+            
+            Text(value)
+                .font(.system(size: 20, weight: .bold))
+                .foregroundColor(color)
+            
+            Text(subtitle)
+                .font(.system(size: 12, weight: .regular))
+                .foregroundColor(Color(hex: "#94A3B8"))
+                .lineLimit(2)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(18)
+        .background(
+            RoundedRectangle(cornerRadius: 16)
+                .fill(Color.white)
+                .shadow(color: .black.opacity(0.08), radius: 8, x: 0, y: 4)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .stroke(color.opacity(0.2), lineWidth: 1)
+        )
+    }
+}
+
+// Quick Stat View for header
+struct QuickStatView: View {
+    let title: String
+    let value: String
+    let color: Color
+    
+    var body: some View {
+        VStack(spacing: 3) {
+            Text(title)
+                .font(.system(size: 9, weight: .medium))
+                .foregroundColor(.white.opacity(0.8))
+            
+            Text(value)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundColor(.white)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(
+            Capsule()
+                .fill(color.opacity(0.2))
         )
     }
 }
@@ -9177,6 +9814,11 @@ class CalendarManager: ObservableObject {
             if let excludingEventId = excludingEventId, event.eventIdentifier == excludingEventId {
                 return false
             }
+            
+            // Skip all-day events from conflict detection
+            if event.isAllDay {
+                return false
+            }
 
             // Check for overlap
             let eventStart = event.startDate!
@@ -9193,6 +9835,11 @@ class CalendarManager: ObservableObject {
         return conflictingEvents.contains { event in
             // Skip any events in our exclusion list (focus block events)
             if let eventId = event.eventIdentifier, excludingEventIds.contains(eventId) {
+                return false
+            }
+            
+            // Skip all-day events from conflict detection
+            if event.isAllDay {
                 return false
             }
 
