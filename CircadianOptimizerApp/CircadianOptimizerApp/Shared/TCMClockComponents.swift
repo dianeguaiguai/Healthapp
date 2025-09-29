@@ -214,14 +214,21 @@ struct TCMHourView: View {
     let schedulingMode: Bool
     let sunrise: Date?
     let sunset: Date?
+    let showSmartEnergy: Bool
+    let focusBlockManager: FocusBlockManager
     
     var body: some View {
         let angle = Double(hour) * 15 - 90 // 360/24 = 15 degrees per hour, -90 to start at top
         let radius: CGFloat = 120
         let isCurrentHour = Calendar.current.component(.hour, from: currentTime) == hour
         let isSelected = selectedHour == hour
-        let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
-        let displayColor = getEnergyColor(for: energyLevel)
+        let energyLevel: String = showSmartEnergy ?
+            convertEnergyScoreToLevel(focusBlockManager.getUserEnergyScore(for: hour)) :
+            SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
+
+        let displayColor: Color = showSmartEnergy ?
+            getSmartEnergyColor(for: focusBlockManager.getUserEnergyScore(for: hour)) :
+            getEnergyColor(for: energyLevel)
         let tcmInfo = getTCMInfo(for: hour)
 
         VStack {
@@ -323,10 +330,32 @@ struct TCMHourDetailView: View {
     let currentTime: Date
     let potentialActivity: ActivityType
     let schedulingMode: Bool
+    let showSmartEnergy: Bool
+    let focusBlockManager: FocusBlockManager
 
     var body: some View {
         let tcmInfo = getTCMInfo(for: hour)
-        let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
+
+        let energyLevel: String = {
+            if showSmartEnergy {
+                let focusType = ActivityTypeMapper.focusType(for: potentialActivity)
+                let personalScore = focusBlockManager.getUserActivityEnergyScore(for: focusType, hour: hour)
+                return convertEnergyScoreToLevel(personalScore)
+            } else {
+                return SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
+            }
+        }()
+
+        let energyColor: Color = {
+            if showSmartEnergy {
+                let focusType = ActivityTypeMapper.focusType(for: potentialActivity)
+                let personalScore = focusBlockManager.getUserActivityEnergyScore(for: focusType, hour: hour)
+                return getSmartEnergyColor(for: personalScore)
+            } else {
+                return .primaryRed
+            }
+        }()
+
         let performanceScore = getPerformanceScore(for: hour, activity: potentialActivity)
         
         VStack(spacing: 16) {
@@ -335,21 +364,21 @@ struct TCMHourDetailView: View {
                 // Chinese character circle
                 ZStack {
                     Circle()
-                        .fill(Color.primaryRed)
+                        .fill(showSmartEnergy ? energyColor : Color.primaryRed)
                         .frame(width: 50, height: 50)
-                    
-                    Text(tcmInfo.character)
+
+                    Text(showSmartEnergy ? "S" : tcmInfo.character)
                         .font(.title2)
                         .fontWeight(.bold)
                         .foregroundColor(.white)
                 }
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("\(hour):00 - \(tcmInfo.organName)")
+                    Text(showSmartEnergy ? "\(hour):00 - Smart Energy" : "\(hour):00 - \(tcmInfo.organName)")
                         .font(.headline)
                         .foregroundColor(.primary)
 
-                    Text("\(tcmInfo.energyLevel) Energy • \(tcmInfo.phaseName)")
+                    Text(showSmartEnergy ? "\(energyLevel) Energy" : "\(tcmInfo.energyLevel) Energy • \(tcmInfo.phaseName)")
                         .font(.subheadline)
                         .foregroundColor(.secondary)
                 }
@@ -374,65 +403,91 @@ struct TCMHourDetailView: View {
                 }
             }
 
-            // TCM description
-            Text(tcmInfo.description)
-                .font(.subheadline)
-                .foregroundColor(.primary)
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            // Description section
+            if showSmartEnergy {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Image(systemName: "person.circle")
+                            .foregroundColor(energyColor)
+                            .font(.caption)
+                        Text("Smart Energy Analysis")
+                            .font(.caption)
+                            .fontWeight(.semibold)
+                            .foregroundColor(energyColor)
+                    }
 
-            // Huberman Context
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Image(systemName: "brain.head.profile")
-                        .foregroundColor(.blue)
-                        .font(.caption)
-                    Text("Neuroscience Context")
-                        .font(.caption)
-                        .fontWeight(.semibold)
-                        .foregroundColor(.blue)
+                    Text("Based on your smart energy analysis and activity history, your energy level at \(hour):00 is predicted to be \(energyLevel.lowercased()). This assessment uses AI to analyze your individual circadian rhythm and past performance data.")
+                        .font(.subheadline)
+                        .foregroundColor(.primary)
+                        .multilineTextAlignment(.leading)
                 }
-                
-                Text(tcmInfo.hubermanContext)
-                    .font(.caption)
-                    .foregroundColor(.secondary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(energyColor.opacity(0.05))
+                .cornerRadius(8)
+            } else {
+                Text(tcmInfo.description)
+                    .font(.subheadline)
+                    .foregroundColor(.primary)
                     .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(Color.blue.opacity(0.05))
-            .cornerRadius(8)
 
-            // Key Actions
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Image(systemName: "checkmark.circle")
-                        .foregroundColor(.green)
+            // TCM-specific sections (only show when not in smart energy mode)
+            if !showSmartEnergy {
+                // Huberman Context
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Image(systemName: "brain.head.profile")
+                            .foregroundColor(.blue)
+                            .font(.caption)
+                        Text("Neuroscience Context")
+                            .font(.caption)
+                            .fontWeight(.semibold)
+                            .foregroundColor(.blue)
+                    }
+
+                    Text(tcmInfo.hubermanContext)
                         .font(.caption)
-                    Text("Key Actions")
-                        .font(.caption)
-                        .fontWeight(.semibold)
-                        .foregroundColor(.green)
+                        .foregroundColor(.secondary)
+                        .multilineTextAlignment(.leading)
                 }
-                
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(tcmInfo.keyActions, id: \.self) { action in
-                        HStack(alignment: .top, spacing: 8) {
-                            Text("•")
-                                .foregroundColor(.green)
-                                .font(.caption)
-                            Text(action)
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                                .multilineTextAlignment(.leading)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Color.blue.opacity(0.05))
+                .cornerRadius(8)
+
+                // Key Actions
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Image(systemName: "checkmark.circle")
+                            .foregroundColor(.green)
+                            .font(.caption)
+                        Text("Key Actions")
+                            .font(.caption)
+                            .fontWeight(.semibold)
+                            .foregroundColor(.green)
+                    }
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(tcmInfo.keyActions, id: \.self) { action in
+                            HStack(alignment: .top, spacing: 8) {
+                                Text("•")
+                                    .foregroundColor(.green)
+                                    .font(.caption)
+                                Text(action)
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                                    .multilineTextAlignment(.leading)
+                            }
                         }
                     }
                 }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Color.green.opacity(0.05))
+                .cornerRadius(8)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(Color.green.opacity(0.05))
-            .cornerRadius(8)
 
         }
         .padding(.horizontal, 16)
@@ -604,7 +659,7 @@ struct TCMHourLabelsView: View {
         ForEach(0..<24, id: \.self) { hour in
             let angle = Double(hour) * 15.0 - 90.0 // 360/24 = 15 degrees per hour, -90 to start at top
             let radians = angle * .pi / 180
-            let labelRadius = radius + 20 // Position labels outside the hour circles
+            let labelRadius = radius + 40 // Position labels outside the hour circles
             let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
             let energyColor = getEnergyColor(for: energyLevel)
             
@@ -731,7 +786,7 @@ struct SunBasedBackgroundCircle: View {
                 DayNightBackgroundSectors(
                     sunrise: sunrise,
                     sunset: sunset,
-                    clockRadius: 150
+                    clockRadius: 130
                 )
             }
         }
@@ -788,7 +843,7 @@ struct DaySector: View {
     var body: some View {
         Path { path in
             let center = CGPoint(x: clockRadius, y: clockRadius)
-            let radius = clockRadius - 20 // Inner radius for the background
+            let radius = clockRadius - 10 // Inner radius for the background
             
             path.move(to: center)
             path.addArc(
@@ -879,3 +934,29 @@ struct SunsetMarker: View {
 }
 
 
+
+// MARK: - Smart Energy Helper Functions
+
+private func convertEnergyScoreToLevel(_ score: Double) -> String {
+    switch score {
+    case 0..<1.5: return "Very Low"
+    case 1.5..<2.5: return "Low"
+    case 2.5..<3.5: return "Medium-Low"
+    case 3.5..<4.5: return "Medium"
+    case 4.5..<5.5: return "Medium-High"
+    case 5.5...6.0: return "High"
+    default: return "Medium"
+    }
+}
+
+private func getSmartEnergyColor(for score: Double) -> Color {
+    switch score {
+    case 0..<1.5: return .blue.opacity(0.7)      // Very Low
+    case 1.5..<2.5: return .blue                 // Low
+    case 2.5..<3.5: return .cyan                 // Medium-Low
+    case 3.5..<4.5: return .green                // Medium
+    case 4.5..<5.5: return .orange               // Medium-High
+    case 5.5...6.0: return .red                  // High
+    default: return .green                       // Default to Medium
+    }
+}

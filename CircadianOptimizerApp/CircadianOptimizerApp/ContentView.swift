@@ -2055,7 +2055,7 @@ struct MainAppView: View {
                     HomeView(locationManager: locationManager, healthKitManager: healthKitManager, focusBlockManager: focusBlockManager)
                         .tag(Tab.home)
 
-                    TCMView(locationManager: locationManager)
+                    TCMView(locationManager: locationManager, focusBlockManager: focusBlockManager)
                         .tag(Tab.tcm)
 
                     ScheduleView(calendarManager: calendarManager, focusBlockManager: focusBlockManager)
@@ -2930,6 +2930,7 @@ struct RecommendationChip: View {
 
 struct TCMView: View {
     @ObservedObject var locationManager: LocationManager
+    @ObservedObject var focusBlockManager: FocusBlockManager
     @State private var currentTime = Date()
     let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
@@ -3020,7 +3021,8 @@ struct TCMView: View {
                 CardView {
                     TCMEnergyClock(
                         currentTime: currentTime,
-                        locationManager: locationManager
+                        locationManager: locationManager,
+                        focusBlockManager: focusBlockManager
                     )
                     }
                     .padding(.horizontal, 24)

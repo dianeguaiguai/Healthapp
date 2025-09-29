@@ -6,22 +6,49 @@ import Foundation
 struct TCMEnergyClock: View {
     let currentTime: Date
     let locationManager: LocationManager
+    let focusBlockManager: FocusBlockManager
     @State private var selectedHour: Int? = nil
     @State private var potentialActivityType: ActivityType = .deepWork
+    @State private var showSmartEnergy: Bool = false
 
     var body: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 32) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("TCM Energy Clock")
+                    Text(showSmartEnergy ? "Smart Energy Clock" : "TCM Energy Clock")
                         .font(.headline)
                         .foregroundColor(.primaryRed)
-                    Text("Tap hours to see TCM organ information")
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+
+                    // Fixed height container to prevent layout jumping
+                    Text(showSmartEnergy ? "Tap hours to see smart energy info" : "Tap hours to see TCM organ info")
                         .font(.caption)
                         .foregroundColor(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .frame(height: 16, alignment: .leading)
                 }
 
                 Spacer()
+
+                // Simplified toggle interface with labels on sides
+                HStack(spacing: 6) {
+                    Text("TCM")
+                        .font(.caption2)
+                        .fontWeight(.medium)
+                        .foregroundColor(showSmartEnergy ? .secondary : .primaryRed)
+
+                    Toggle("", isOn: $showSmartEnergy)
+                        .toggleStyle(SwitchToggleStyle(tint: .primaryRed))
+                        .scaleEffect(0.8)
+                        .frame(width: 42)
+
+                    Text("Smart")
+                        .font(.caption2)
+                        .fontWeight(.medium)
+                        .foregroundColor(showSmartEnergy ? .primaryRed : .secondary)
+                }
             }
 
             ZStack {
@@ -31,14 +58,15 @@ struct TCMEnergyClock: View {
                     sunset: locationManager.sunset,
                     currentTime: currentTime
                 )
-                .frame(width: 320, height: 320)
+                .frame(width: 260, height: 260)
+                .padding(.top, 16)
 
-                TCMClockTickMarksView(radius: 150)
-                TCMClockMinuteTickMarksView(radius: 130)
-                TCMClockMinuteLabelsView(radius: 120)
+                TCMClockTickMarksView(radius: 120)
+                TCMClockMinuteTickMarksView(radius: 100)
+                TCMClockMinuteLabelsView(radius: 90)
 
                 // Hour number labels (0-23)
-                TCMHourLabelsView(radius: 140)
+                TCMHourLabelsView(radius: 110)
 
                 // Hour slots with TCM energy levels
                 ForEach(0..<24, id: \.self) { hour in
@@ -49,7 +77,9 @@ struct TCMEnergyClock: View {
                         potentialActivity: potentialActivityType,
                         schedulingMode: false,
                         sunrise: locationManager.sunrise,
-                        sunset: locationManager.sunset
+                        sunset: locationManager.sunset,
+                        showSmartEnergy: showSmartEnergy,
+                        focusBlockManager: focusBlockManager
                     )
                     .onTapGesture {
                         selectedHour = selectedHour == hour ? nil : hour
@@ -61,14 +91,14 @@ struct TCMEnergyClock: View {
                     SunriseSunsetMarkers(
                         sunrise: sunrise,
                         sunset: sunset,
-                        clockRadius: 150
+                        clockRadius: 120
                     )
                 }
 
                 // Current time indicator with enhanced styling
-                TCMRealTimeClockPointer(currentTime: currentTime, clockRadius: 150)
+                TCMRealTimeClockPointer(currentTime: currentTime, clockRadius: 120)
             }
-            .frame(width: 320, height: 320)
+            .frame(width: 260, height: 260)
 
             // TCM Energy Legend
             TCMEnergyLegend()
@@ -79,7 +109,9 @@ struct TCMEnergyClock: View {
                     hour: selectedHour,
                     currentTime: currentTime,
                     potentialActivity: potentialActivityType,
-                    schedulingMode: false
+                    schedulingMode: false,
+                    showSmartEnergy: showSmartEnergy,
+                    focusBlockManager: focusBlockManager
                 )
                 .transition(.opacity)
                 .animation(.easeInOut(duration: 0.3), value: selectedHour)
