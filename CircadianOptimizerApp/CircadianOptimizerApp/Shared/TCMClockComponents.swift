@@ -116,29 +116,10 @@ struct TCMRealTimeClockPointer: View {
     
     // Get energy color for current hour
     private func getCurrentHourEnergyColor(hour: Int) -> Color {
-        let energyLevel = getEnergyLevelForHour(hour)
+        let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
         return getEnergyColor(for: energyLevel)
     }
     
-    // Get energy level for specific hour
-    private func getEnergyLevelForHour(_ hour: Int) -> String {
-        switch hour {
-        case 0...5: return "Very Low"
-        case 6...7: return "Low"
-        case 8: return "Medium"
-        case 9...11: return "High"
-        case 12: return "Medium-High"
-        case 13: return "Medium-Low"
-        case 14: return "Medium"
-        case 15...16: return "High"
-        case 17: return "Medium-High"
-        case 18: return "Medium"
-        case 19...20: return "Medium-Low"
-        case 21: return "Low"
-        case 22...23: return "Very Low"
-        default: return "Medium"
-        }
-    }
     
     // Get energy color for energy level - Red to Blue gradient system
     private func getEnergyColor(for energyLevel: String) -> Color {
@@ -239,7 +220,7 @@ struct TCMHourView: View {
         let radius: CGFloat = 120
         let isCurrentHour = Calendar.current.component(.hour, from: currentTime) == hour
         let isSelected = selectedHour == hour
-        let energyLevel = SmartRecommendationEngine.getEnergyLevelForHour(hour)
+        let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
         let displayColor = getEnergyColor(for: energyLevel)
         let tcmInfo = getTCMInfo(for: hour)
 
@@ -296,25 +277,14 @@ struct TCMHourView: View {
     }
 
     private func getPerformanceScore(for hour: Int, activity: ActivityType) -> Double {
-        let energyLevel = SmartRecommendationEngine.getEnergyLevelForHour(hour)
-        let energyCompatibility = calculateEnergyCompatibility(
-            energyLevel: energyLevel,
+        let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
+        let energyCompatibility = SmartRecommendationEngine.calculateActivityMatch(
+            energyScore: SmartRecommendationEngine.convertEnergyLevelToScore(energyLevel),
             activityType: activity
-        )
+        ) / 100
         return energyCompatibility * 100
     }
 
-    private func calculateEnergyCompatibility(energyLevel: String, activityType: ActivityType) -> Double {
-        let energyScore = SmartRecommendationEngine.energyScore(for: energyLevel)
-        let activityRequirement = getActivityEnergyRequirement(activityType)
-        
-        // Calculate compatibility (closer match = higher score)
-        let difference = abs(energyScore - activityRequirement)
-        let maxDifference = 5.0 // Maximum possible difference
-        let compatibility = 1.0 - (difference / maxDifference)
-        
-        return max(0.0, min(1.0, compatibility))
-    }
 
     private func getActivityEnergyRequirement(_ activity: ActivityType) -> Double {
         switch activity {
@@ -356,7 +326,7 @@ struct TCMHourDetailView: View {
 
     var body: some View {
         let tcmInfo = getTCMInfo(for: hour)
-        let energyLevel = SmartRecommendationEngine.getEnergyLevelForHour(hour)
+        let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
         let performanceScore = getPerformanceScore(for: hour, activity: potentialActivity)
         
         VStack(spacing: 16) {
@@ -482,25 +452,14 @@ struct TCMHourDetailView: View {
     }
     
     private func getPerformanceScore(for hour: Int, activity: ActivityType) -> Double {
-        let energyLevel = SmartRecommendationEngine.getEnergyLevelForHour(hour)
-        let energyCompatibility = calculateEnergyCompatibility(
-            energyLevel: energyLevel,
+        let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
+        let energyCompatibility = SmartRecommendationEngine.calculateActivityMatch(
+            energyScore: SmartRecommendationEngine.convertEnergyLevelToScore(energyLevel),
             activityType: activity
-        )
+        ) / 100
         return energyCompatibility * 100
     }
 
-    private func calculateEnergyCompatibility(energyLevel: String, activityType: ActivityType) -> Double {
-        let energyScore = SmartRecommendationEngine.energyScore(for: energyLevel)
-        let activityRequirement = getActivityEnergyRequirement(activityType)
-        
-        // Calculate compatibility (closer match = higher score)
-        let difference = abs(energyScore - activityRequirement)
-        let maxDifference = 5.0 // Maximum possible difference
-        let compatibility = 1.0 - (difference / maxDifference)
-        
-        return max(0.0, min(1.0, compatibility))
-    }
 
     private func getActivityEnergyRequirement(_ activity: ActivityType) -> Double {
         switch activity {
@@ -646,7 +605,7 @@ struct TCMHourLabelsView: View {
             let angle = Double(hour) * 15.0 - 90.0 // 360/24 = 15 degrees per hour, -90 to start at top
             let radians = angle * .pi / 180
             let labelRadius = radius + 20 // Position labels outside the hour circles
-            let energyLevel = SmartRecommendationEngine.getEnergyLevelForHour(hour)
+            let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
             let energyColor = getEnergyColor(for: energyLevel)
             
             Text("\(hour)")

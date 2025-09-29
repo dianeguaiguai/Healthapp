@@ -2225,7 +2225,7 @@ struct HomeView: View {
         var slots: [EnergyTimeSlot] = []
         
         for hour in 0..<24 {
-            let energyLevel = SmartRecommendationEngine.getEnergyLevelForHour(hour)
+            let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
             let activity = getOptimalActivityForHour(hour)
             let tcmPhase = getTCMPhaseForHour(hour)
             
@@ -2488,12 +2488,12 @@ struct TCMEnergyStateSection: View {
     
     private func getCurrentEnergyLevel() -> String {
         let hour = Calendar.current.component(.hour, from: currentTime)
-        return SmartRecommendationEngine.getEnergyLevelForHour(hour)
+        return SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
     }
     
     private func getCurrentEnergyColor() -> Color {
         let hour = Calendar.current.component(.hour, from: currentTime)
-        let energyLevel = SmartRecommendationEngine.getEnergyLevelForHour(hour)
+        let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
         switch energyLevel {
         case "High": return .red                    // Peak Energy (75-100%)
         case "Medium-High": return .orange          // High Energy (50-75%)
@@ -2696,12 +2696,12 @@ struct TCMEnergyStateWithActiveBlockSection: View {
     
     private func getCurrentEnergyLevel() -> String {
         let hour = Calendar.current.component(.hour, from: currentTime)
-        return SmartRecommendationEngine.getEnergyLevelForHour(hour)
+        return SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
     }
     
     private func getCurrentEnergyColor() -> Color {
         let hour = Calendar.current.component(.hour, from: currentTime)
-        let energyLevel = SmartRecommendationEngine.getEnergyLevelForHour(hour)
+        let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
         switch energyLevel {
         case "High": return .red                    // Peak Energy (75-100%)
         case "Medium-High": return .orange          // High Energy (50-75%)
@@ -3189,7 +3189,7 @@ struct TCMView: View {
     // Get energy color for current hour to match TCM clock
     private func getCurrentEnergyColor() -> Color {
         let hour = Calendar.current.component(.hour, from: currentTime)
-        let energyLevel = SmartRecommendationEngine.getEnergyLevelForHour(hour)
+        let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
         switch energyLevel {
         case "High": return .red                    // Peak Energy (75-100%)
         case "Medium-High": return .orange          // High Energy (50-75%)
@@ -3616,23 +3616,7 @@ struct ScheduleView: View {
     }
 
     // Static taps into existing instance-level helpers (minimal duplication)
-    static func getEnergyLevelForHourStatic(_ hour: Int) -> String {
-        let timeSlots = ScheduleView._getEnergyTimeSlotsStatic()
-        let closestSlot = timeSlots.min { abs($0.hour - hour) < abs($1.hour - hour) }
-        return closestSlot?.level ?? "Medium"
-    }
 
-    static func getEnergyLevelScoreStatic(_ level: String) -> Double {
-        switch level {
-        case "Very Low": return 1.0
-        case "Low": return 2.0
-        case "Medium-Low": return 3.0
-        case "Medium": return 4.0
-        case "Medium-High": return 5.0
-        case "High": return 6.0
-        default: return 3.0
-        }
-    }
 
     static func getActivityEnergyRequirementStatic(_ activity: ActivityType) -> Double {
         switch activity {
@@ -3654,7 +3638,7 @@ struct ScheduleView: View {
         return hours.map { hour in
             EnergyTimeSlot(
                 hour: hour,
-                level: getEnergyLevelLabelForHourStatic(hour),
+                level: SmartRecommendationEngine.getTCMEnergyLevel(for: hour),
                 activity: "",
                 icon: "bolt.fill",
                 tcmPhase: "",
@@ -3663,16 +3647,6 @@ struct ScheduleView: View {
         }
     }
 
-    private static func getEnergyLevelLabelForHourStatic(_ hour: Int) -> String {
-        // Simple mapping using existing periods (approximation)
-        switch hour {
-        case 6...10: return "High"
-        case 11...14: return "Medium"
-        case 15...18: return "Medium-High"
-        case 19...21: return "Medium-Low"
-        default: return "Low"
-        }
-    }
 
     private func formatDate(_ date: Date) -> String {
         let formatter = DateFormatter()
@@ -3984,11 +3958,8 @@ struct ScheduleView: View {
     private func estimateSuggestionPerformance(_ suggestion: SuggestedFocusBlock) -> Double {
         let hour = Calendar.current.component(.hour, from: suggestion.startTime)
         // Use personalized energy score if available, otherwise fall back to system score
-        let energyScore = focusBlockManager.getPersonalizedEnergyScore(for: hour)
-        let requirement = ScheduleView.getActivityEnergyRequirementStatic(suggestion.activityType)
-        let diff = abs(energyScore - requirement)
-        let comp = max(0.0, 1.0 - (diff / 5.0)) * 100.0
-        return comp
+        let energyScore = focusBlockManager.getUserEnergyScore(for: hour)
+        return SmartRecommendationEngine.calculateActivityMatch(energyScore: energyScore, activityType: suggestion.activityType)
     }
 
     // Filter out calendar events that are actually focus blocks created by our app
@@ -4188,7 +4159,7 @@ struct ScheduleView: View {
         let userFocusBlocks = todaysItems.filter { $0.type == .focusBlock }
         for item in userFocusBlocks {
             let hour = Calendar.current.component(.hour, from: item.startTime)
-            let currentEnergyLevel = getEnergyLevelForHour(hour)
+            let currentEnergyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
             let activityType = getActivityTypeFromTitle(item.title)
             let optimalEnergyLevel = activityType.optimalEnergyLevel
 
@@ -4739,21 +4710,13 @@ struct ScheduleView: View {
         }
     }
 
-    private func getEnergyLevelForHour(_ hour: Int) -> String {
-        let timeSlots = getEnergyTimeSlots()
-
-        // Find the closest time slot
-        let closestSlot = timeSlots.min { abs($0.hour - hour) < abs($1.hour - hour) }
-
-        return closestSlot?.level ?? "Medium"
-    }
 
     private func isActivityOptimalForTime(_ activityType: ActivityType, hour: Int) -> Bool {
         let optimalHours = getOptimalTimeForActivity(activityType)
         return optimalHours.contains(hour) || optimalHours.contains(hour - 1) // Allow 1-hour window
     }
     private func getEnergyMismatchWarning(for activityType: ActivityType, at hour: Int) -> String? {
-        let currentEnergyLevel = getEnergyLevelForHour(hour)
+        let currentEnergyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
         let optimalEnergyLevel = activityType.optimalEnergyLevel
 
         if currentEnergyLevel != optimalEnergyLevel {
@@ -5565,7 +5528,7 @@ struct UserFocusBlockCardView: View {
 
     private var energyLevelLabel: String {
         let hour = Calendar.current.component(.hour, from: block.startTime)
-        return ScheduleView.getEnergyLevelForHourStatic(hour)
+        return SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
     }
 
     private var energyLevelColor: Color {
@@ -5837,29 +5800,11 @@ struct EnergyAwareTimeSelector: View {
 
     private func getPerformanceScore() -> Double {
         let hour = Calendar.current.component(.hour, from: selectedDate)
-        let energyLevel = getEnergyLevelForHour(hour)
+        let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
         let activityType = convertToActivityType(selectedType)
-        return calculateEnergyCompatibility(energyLevel: energyLevel, activityType: activityType) * 100
+        return SmartRecommendationEngine.calculateActivityMatch(energyScore: SmartRecommendationEngine.convertEnergyLevelToScore(energyLevel), activityType: activityType)
     }
 
-    private func getEnergyLevelForHour(_ hour: Int) -> String {
-        switch hour {
-        case 0...5: return "Very Low"
-        case 6...7: return "Medium-Low"
-        case 8: return "Medium"
-        case 9...11: return "High"
-        case 12: return "Medium-High"
-        case 13: return "Medium-Low"
-        case 14: return "Medium"
-        case 15...16: return "High"
-        case 17: return "Medium-High"
-        case 18: return "Medium"
-        case 19...20: return "Medium-Low"
-        case 21: return "Low"
-        case 22...23: return "Very Low"
-        default: return "Medium"
-        }
-    }
 
     private func convertToActivityType(_ focusType: FocusBlockManager.FocusBlockType) -> ActivityType {
         switch focusType {
@@ -5871,26 +5816,7 @@ struct EnergyAwareTimeSelector: View {
         }
     }
 
-    private func calculateEnergyCompatibility(energyLevel: String, activityType: ActivityType) -> Double {
-        let energyScore = getEnergyLevelScore(energyLevel)
-        let activityRequirement = getActivityEnergyRequirement(activityType)
-        let difference = abs(energyScore - activityRequirement)
-        let maxDifference = 5.0
-        let compatibility = 1.0 - (difference / maxDifference)
-        return max(0.0, compatibility)
-    }
 
-    private func getEnergyLevelScore(_ level: String) -> Double {
-        switch level {
-        case "Very Low": return 1.0
-        case "Low": return 2.0
-        case "Medium-Low": return 3.0
-        case "Medium": return 4.0
-        case "Medium-High": return 5.0
-        case "High": return 6.0
-        default: return 3.0
-        }
-    }
 
     private func getActivityEnergyRequirement(_ activity: ActivityType) -> Double {
         switch activity {
@@ -6135,9 +6061,9 @@ struct PerformanceImpactCard: View {
 
     private func getEnergyAlignmentScore() -> Double {
         let hour = Calendar.current.component(.hour, from: selectedTime)
-        let energyLevel = getEnergyLevelForHour(hour)
+        let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
         let activityRequirement = getActivityEnergyRequirement()
-        let energyScore = getEnergyLevelScore(energyLevel)
+        let energyScore = SmartRecommendationEngine.convertEnergyLevelToScore(energyLevel)
         let difference = abs(energyScore - activityRequirement)
         let maxDifference = 5.0
         let compatibility = 1.0 - (difference / maxDifference)
@@ -6169,36 +6095,7 @@ struct PerformanceImpactCard: View {
         return 70
     }
 
-    private func getEnergyLevelForHour(_ hour: Int) -> String {
-        switch hour {
-        case 0...5: return "Very Low"
-        case 6...7: return "Medium-Low"
-        case 8: return "Medium"
-        case 9...11: return "High"
-        case 12: return "Medium-High"
-        case 13: return "Medium-Low"
-        case 14: return "Medium"
-        case 15...16: return "High"
-        case 17: return "Medium-High"
-        case 18: return "Medium"
-        case 19...20: return "Medium-Low"
-        case 21: return "Low"
-        case 22...23: return "Very Low"
-        default: return "Medium"
-        }
-    }
 
-    private func getEnergyLevelScore(_ level: String) -> Double {
-        switch level {
-        case "Very Low": return 1.0
-        case "Low": return 2.0
-        case "Medium-Low": return 3.0
-        case "Medium": return 4.0
-        case "Medium-High": return 5.0
-        case "High": return 6.0
-        default: return 3.0
-        }
-    }
 
     private func getActivityEnergyRequirement() -> Double {
         switch activityType {
@@ -7210,10 +7107,9 @@ struct PerformanceView: View {
             } else {
                 // Fall back to theoretical calculation
                 let hour = Calendar.current.component(.hour, from: block.startTime)
-                let energyScore = focusBlockManager.getActivitySpecificEnergyScore(for: block.type, hour: hour)
+                let energyScore = focusBlockManager.getUserActivityEnergyScore(for: block.type, hour: hour)
                 let activityType = ActivityTypeMapper.activityType(for: block.type)
-                let requirement = ScheduleView.getActivityEnergyRequirementStatic(activityType)
-                let compatibility = max(0.0, 1.0 - abs(energyScore - requirement) / 5.0)
+                let compatibility = SmartRecommendationEngine.calculateActivityMatch(energyScore: energyScore, activityType: activityType) / 100
                 
                 // Apply duration completion factor if block was stopped early
                 let durationFactor = block.wasStoppedEarly ? 
@@ -7247,10 +7143,9 @@ struct PerformanceView: View {
             } else {
                 // Fall back to theoretical calculation
                 let hour = Calendar.current.component(.hour, from: block.startTime)
-                let energyScore = focusBlockManager.getActivitySpecificEnergyScore(for: block.type, hour: hour)
+                let energyScore = focusBlockManager.getUserActivityEnergyScore(for: block.type, hour: hour)
                 let activityType = ActivityTypeMapper.activityType(for: block.type)
-                let requirement = ScheduleView.getActivityEnergyRequirementStatic(activityType)
-                let compatibility = max(0.0, 1.0 - abs(energyScore - requirement) / 5.0)
+                let compatibility = SmartRecommendationEngine.calculateActivityMatch(energyScore: energyScore, activityType: activityType) / 100
                 
                 // Apply duration completion factor if block was stopped early
                 let durationFactor = block.wasStoppedEarly ? 
@@ -7268,8 +7163,8 @@ struct PerformanceView: View {
         let filteredBlocks = getFilteredFocusBlocks()
         
         for hour in 0..<24 {
-            let energyLevel = SmartRecommendationEngine.getEnergyLevelForHour(hour)
-            let energyScore = SmartRecommendationEngine.energyScore(for: energyLevel)
+            let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
+            let energyScore = SmartRecommendationEngine.convertEnergyLevelToScore(energyLevel)
             
             // Calculate performance based on actual focus blocks at this hour
             let blocksAtHour = filteredBlocks.filter { 
@@ -7281,8 +7176,7 @@ struct PerformanceView: View {
                 let activityTypes = FocusBlockManager.FocusBlockType.allCases
                 let totalScore = activityTypes.reduce(0.0) { total, activity in
                     let activityType = ActivityTypeMapper.activityType(for: activity)
-                    let requirement = ScheduleView.getActivityEnergyRequirementStatic(activityType)
-                    let compatibility = max(0.0, 1.0 - abs(energyScore - requirement) / 5.0)
+                    let compatibility = SmartRecommendationEngine.calculateActivityMatch(energyScore: energyScore, activityType: activityType) / 100
                     return total + (compatibility * 100)
                 }
                 let averageScore = totalScore / Double(activityTypes.count)
@@ -7473,10 +7367,9 @@ struct PerformanceView: View {
         
         let totalScore = blocks.reduce(0.0) { total, block in
             let hour = Calendar.current.component(.hour, from: block.startTime)
-            let energyScore = focusBlockManager.getActivitySpecificEnergyScore(for: block.type, hour: hour)
+            let energyScore = focusBlockManager.getUserActivityEnergyScore(for: block.type, hour: hour)
             let activityType = ActivityTypeMapper.activityType(for: block.type)
-            let requirement = ScheduleView.getActivityEnergyRequirementStatic(activityType)
-            let compatibility = max(0.0, 1.0 - abs(energyScore - requirement) / 5.0)
+            let compatibility = SmartRecommendationEngine.calculateActivityMatch(energyScore: energyScore, activityType: activityType) / 100
             return total + (compatibility * 100)
         }
         
@@ -7566,8 +7459,8 @@ struct EnergyPerformanceChart: View {
         let filteredBlocks = getFilteredFocusBlocks()
         
         for hour in 0..<24 {
-            let energyLevel = SmartRecommendationEngine.getEnergyLevelForHour(hour)
-            let energyScore = SmartRecommendationEngine.energyScore(for: energyLevel)
+            let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
+            let energyScore = SmartRecommendationEngine.convertEnergyLevelToScore(energyLevel)
             
             // Calculate performance based on actual focus blocks at this hour
             let blocksAtHour = filteredBlocks.filter { 
@@ -7580,8 +7473,7 @@ struct EnergyPerformanceChart: View {
                 let activityTypes = FocusBlockManager.FocusBlockType.allCases
                 let totalScore = activityTypes.reduce(0.0) { total, activity in
                     let activityType = ActivityTypeMapper.activityType(for: activity)
-                    let requirement = ScheduleView.getActivityEnergyRequirementStatic(activityType)
-                    let compatibility = max(0.0, 1.0 - abs(energyScore - requirement) / 5.0)
+                    let compatibility = SmartRecommendationEngine.calculateActivityMatch(energyScore: energyScore, activityType: activityType) / 100
                     return total + (compatibility * 100)
                 }
                 performanceScore = totalScore / Double(activityTypes.count)
@@ -10479,21 +10371,6 @@ class FocusBlockManager: ObservableObject {
         }
     }
 
-    func submitEnergyFeedback(for blockId: UUID, energyLevel: Int, contextTags: [ContextTag]) {
-        // Find and update the focus block
-        if let index = focusBlocks.firstIndex(where: { $0.id == blockId }) {
-            focusBlocks[index].reportedEnergyLevel = energyLevel
-            focusBlocks[index].contextTags = contextTags
-            focusBlocks[index].feedbackSubmittedAt = Date()
-            saveFocusBlocks()
-
-            // Update energy profile
-            let hour = Calendar.current.component(.hour, from: focusBlocks[index].startTime)
-            updateEnergyProfile(for: hour, with: energyLevel)
-
-            print("📊 Submitted energy feedback for block: \(focusBlocks[index].title), Energy: \(energyLevel), Tags: \(contextTags.map { $0.rawValue })")
-        }
-    }
 
     private func updateEnergyProfile(for hour: Int, with energyLevel: Int) {
         if energyProfiles[hour] == nil {
@@ -10503,8 +10380,8 @@ class FocusBlockManager: ObservableObject {
         saveEnergyProfiles()
     }
 
-    func getPersonalizedEnergyScore(for hour: Int) -> Double {
-        let systemScore = getSystemEnergyScore(for: hour)
+    func getUserEnergyScore(for hour: Int) -> Double {
+        let systemScore = getTCMEnergyScore(for: hour)
 
         guard let userProfile = energyProfiles[hour], userProfile.samples > 0 else {
             return systemScore
@@ -10518,7 +10395,7 @@ class FocusBlockManager: ObservableObject {
         return blendedScore
     }
 
-    private func getSystemEnergyScore(for hour: Int) -> Double {
+    private func getTCMEnergyScore(for hour: Int) -> Double {
         // Convert existing energy level labels to numeric scores
         switch hour {
         case 0..<6: return 1.5  // Very Low to Low
@@ -10575,7 +10452,7 @@ class FocusBlockManager: ObservableObject {
         }
     }
 
-    func submitEnergyFeedbackEnhanced(for blockId: UUID, energyLevel: Int, contextTags: [ContextTag]) {
+    func submitEnergyFeedback(for blockId: UUID, energyLevel: Int, contextTags: [ContextTag]) {
         // Find and update the focus block
         if let index = focusBlocks.firstIndex(where: { $0.id == blockId }) {
             let block = focusBlocks[index]
@@ -10614,16 +10491,16 @@ class FocusBlockManager: ObservableObject {
         saveActivityEnergyProfiles()
     }
 
-    func getActivitySpecificEnergyScore(for activityType: FocusBlockType, hour: Int) -> Double {
+    func getUserActivityEnergyScore(for activityType: FocusBlockType, hour: Int) -> Double {
         // Try activity-specific profile first
         if let activityProfile = activityEnergyProfiles[activityType]?[hour], activityProfile.samples > 0 {
-            let systemScore = getSystemEnergyScore(for: hour)
+            let systemScore = getTCMEnergyScore(for: hour)
             let blendRatio = min(0.6, Double(activityProfile.samples) / 15.0 * 0.6) // Up to 60% for activity-specific
             return (1.0 - blendRatio) * systemScore + blendRatio * activityProfile.avgReportedScore
         }
 
         // Fall back to general personalized score
-        return getPersonalizedEnergyScore(for: hour)
+        return getUserEnergyScore(for: hour)
     }
 
     private func analyzeContextPatterns(energyLevel: Int, tags: [ContextTag], activityType: FocusBlockType, hour: Int) {
@@ -10745,7 +10622,7 @@ class FocusBlockManager: ObservableObject {
     private func generateActivityMismatchInsights() {
         for (activityType, hourProfiles) in activityEnergyProfiles {
             for (hour, profile) in hourProfiles where profile.samples >= 3 {
-                let systemScore = getSystemEnergyScore(for: hour)
+                let systemScore = getTCMEnergyScore(for: hour)
                 let userScore = profile.avgReportedScore
 
                 if abs(systemScore - userScore) > 1.5 {
@@ -10820,7 +10697,7 @@ class FocusBlockManager: ObservableObject {
         // Suggest optimal times based on personal energy patterns
         for activityType in FocusBlockType.allCases {
             if let optimalHour = findOptimalTimeForActivity(activityType, around: date) {
-                let energyScore = getActivitySpecificEnergyScore(for: activityType, hour: optimalHour)
+                let energyScore = getUserActivityEnergyScore(for: activityType, hour: optimalHour)
 
                 if energyScore > 3.5 {
                     let suggestion = IntelligentSuggestion(
@@ -11086,16 +10963,16 @@ struct EnhancedHourView: View {
     private func getPerformanceScore(for hour: Int, activity: ActivityType) -> Double {
         guard let slot = timeSlots.first(where: { $0.hour == hour }) else { return 0 }
 
-        let energyCompatibility = calculateEnergyCompatibility(
-            energyLevel: slot.level,
+        let energyCompatibility = SmartRecommendationEngine.calculateActivityMatch(
+            energyScore: SmartRecommendationEngine.convertEnergyLevelToScore(slot.level),
             activityType: activity
-        )
+        ) / 100
 
         return energyCompatibility * 100
     }
 
     private func calculateEnergyCompatibility(energyLevel: String, activityType: ActivityType) -> Double {
-        let energyScore = getEnergyLevelScore(energyLevel)
+        let energyScore = SmartRecommendationEngine.convertEnergyLevelToScore(energyLevel)
         let activityRequirement = getActivityEnergyRequirement(activityType)
 
         // Calculate compatibility (closer match = higher score)
@@ -11106,17 +10983,6 @@ struct EnhancedHourView: View {
         return max(0.0, compatibility)
     }
 
-    private func getEnergyLevelScore(_ level: String) -> Double {
-        switch level {
-        case "Very Low": return 1.0
-        case "Low": return 2.0
-        case "Medium-Low": return 3.0
-        case "Medium": return 4.0
-        case "Medium-High": return 5.0
-        case "High": return 6.0
-        default: return 3.0
-        }
-    }
 
     private func getActivityEnergyRequirement(_ activity: ActivityType) -> Double {
         switch activity {
@@ -11299,7 +11165,7 @@ struct EnhancedHourDetailView: View {
     }
 
     private func getPerformanceScore() -> Double {
-        let energyScore = getEnergyLevelScore(slot.level)
+        let energyScore = SmartRecommendationEngine.convertEnergyLevelToScore(slot.level)
         let activityRequirement = getActivityEnergyRequirement(potentialActivity)
         let difference = abs(energyScore - activityRequirement)
         let maxDifference = 5.0
@@ -11307,17 +11173,6 @@ struct EnhancedHourDetailView: View {
         return max(0.0, compatibility) * 100
     }
 
-    private func getEnergyLevelScore(_ level: String) -> Double {
-        switch level {
-        case "Very Low": return 1.0
-        case "Low": return 2.0
-        case "Medium-Low": return 3.0
-        case "Medium": return 4.0
-        case "Medium-High": return 5.0
-        case "High": return 6.0
-        default: return 3.0
-        }
-    }
 
     private func getActivityEnergyRequirement(_ activity: ActivityType) -> Double {
         switch activity {
@@ -11676,7 +11531,7 @@ struct EnergyFeedbackSheet: View {
     }
 
     private func submitFeedback() {
-        focusBlockManager.submitEnergyFeedbackEnhanced(
+        focusBlockManager.submitEnergyFeedback(
             for: focusBlock.id,
             energyLevel: energyRating,
             contextTags: Array(selectedTags)

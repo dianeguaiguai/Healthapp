@@ -853,18 +853,16 @@ private struct PerformancePreview: View {
     }
 
     private var energyLevel: String {
-        SmartRecommendationEngine.getEnergyLevelForHour(hour)
+        SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
     }
 
     private var energyScore: Double {
         // Use personalized energy score for accurate performance calculation
-        focusBlockManager.getActivitySpecificEnergyScore(for: type, hour: hour)
+        focusBlockManager.getUserActivityEnergyScore(for: type, hour: hour)
     }
 
     private var performancePercent: Double {
-        let requirement = ScheduleView.getActivityEnergyRequirementStatic(activityType)
-        let compatibility = max(0.0, 1.0 - abs(energyScore - requirement) / 5.0)
-        return compatibility * 100
+        return SmartRecommendationEngine.calculateActivityMatch(energyScore: energyScore, activityType: activityType)
     }
 
     private var conflict: ConflictEvaluation {
@@ -961,12 +959,10 @@ struct SmartRecommendationEngine {
 
         let recommendations: [TimeRecommendation] = candidateTimes.compactMap { candidate in
             let hour = Calendar.current.component(.hour, from: candidate)
-            let energyLevel = SmartRecommendationEngine.getEnergyLevelForHour(hour)
+            let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
             // Use personalized energy score but convert to static energy level for display consistency
-            let personalizedEnergyScore = focusBlockManager.getActivitySpecificEnergyScore(for: type, hour: hour)
-            let requirement = ScheduleView.getActivityEnergyRequirementStatic(activityType)
-            let compatibility = max(0.0, 1.0 - abs(personalizedEnergyScore - requirement) / 5.0)
-            let performancePercent = compatibility * 100
+            let personalizedEnergyScore = focusBlockManager.getUserActivityEnergyScore(for: type, hour: hour)
+            let performancePercent = SmartRecommendationEngine.calculateActivityMatch(energyScore: personalizedEnergyScore, activityType: activityType)
 
             let conflict = ConflictEvaluator.evaluate(
                 start: candidate,
@@ -1089,13 +1085,11 @@ struct SmartRecommendationEngine {
     static func performanceScore(for hour: Int, focusType: FocusBlockManager.FocusBlockType, focusBlockManager: FocusBlockManager) -> Double {
         let activity = ActivityTypeMapper.activityType(for: focusType)
         // Use personalized energy score for accurate performance calculation
-        let personalizedEnergyScore = focusBlockManager.getActivitySpecificEnergyScore(for: focusType, hour: hour)
-        let requirement = ScheduleView.getActivityEnergyRequirementStatic(activity)
-        let compatibility = max(0.0, 1.0 - abs(personalizedEnergyScore - requirement) / 5.0)
-        return compatibility * 100
+        let personalizedEnergyScore = focusBlockManager.getUserActivityEnergyScore(for: focusType, hour: hour)
+        return SmartRecommendationEngine.calculateActivityMatch(energyScore: personalizedEnergyScore, activityType: activity)
     }
     
-    static func getEnergyLevelForHour(_ hour: Int) -> String {
+    static func getTCMEnergyLevel(for hour: Int) -> String {
         switch hour {
         case 0...5: return "Very Low"
         case 6...7: return "Medium-Low"
@@ -1114,7 +1108,7 @@ struct SmartRecommendationEngine {
         }
     }
 
-    static func energyScore(for level: String) -> Double {
+    static func convertEnergyLevelToScore(_ level: String) -> Double {
         switch level {
         case "Very Low": return 1.0
         case "Low": return 2.0
@@ -1126,7 +1120,7 @@ struct SmartRecommendationEngine {
         }
     }
 
-    static func energyRequirement(for activity: ActivityType) -> Double {
+    static func getActivityEnergyDemand(for activity: ActivityType) -> Double {
         switch activity {
         case .deepWork: return 6.0
         case .physical: return 6.0
@@ -1137,6 +1131,14 @@ struct SmartRecommendationEngine {
         case .meal: return 3.0
         case .sleep: return 1.0
         }
+    }
+
+    static func calculateActivityMatch(energyScore: Double, activityType: ActivityType) -> Double {
+        let requirement = getActivityEnergyDemand(for: activityType)
+        let difference = abs(energyScore - requirement)
+        let maxDifference = 5.0  // Maximum possible difference (6.0 - 1.0)
+        let compatibility = max(0.0, 1.0 - (difference / maxDifference))
+        return compatibility * 100  // Convert to percentage
     }
 }
 

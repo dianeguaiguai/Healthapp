@@ -27,14 +27,13 @@ struct FocusBlockSuggestionCard: View {
     private var performanceScore: Double {
         let hour = Calendar.current.component(.hour, from: block.startTime)
         // Use personalized energy score for accurate performance calculation
-        let personalizedEnergyScore = focusBlockManager.getActivitySpecificEnergyScore(for: focusBlockType, hour: hour)
-        let requirement = ScheduleView.getActivityEnergyRequirementStatic(block.activityType)
-        return max(0.0, 1.0 - abs(personalizedEnergyScore - requirement) / 5.0) * 100.0
+        let personalizedEnergyScore = focusBlockManager.getUserActivityEnergyScore(for: focusBlockType, hour: hour)
+        return SmartRecommendationEngine.calculateActivityMatch(energyScore: personalizedEnergyScore, activityType: block.activityType)
     }
 
     private var energyLevelLabel: String {
         let hour = Calendar.current.component(.hour, from: block.startTime)
-        return SmartRecommendationEngine.getEnergyLevelForHour(hour)
+        return SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
     }
 
     private var energyColor: Color {
