@@ -2059,7 +2059,7 @@ struct MainAppView: View {
                     TCMView(locationManager: locationManager, focusBlockManager: focusBlockManager, energyDisplayMode: energyDisplayMode)
                         .tag(Tab.tcm)
 
-                    ScheduleView(calendarManager: calendarManager, focusBlockManager: focusBlockManager)
+                    ScheduleView(calendarManager: calendarManager, focusBlockManager: focusBlockManager, energyDisplayMode: energyDisplayMode)
                         .tag(Tab.schedule)
 
                     PerformanceView(focusBlockManager: focusBlockManager)
@@ -2498,8 +2498,8 @@ struct TCMEnergyStateSection: View {
         switch energyLevel {
         case "High": return .red                    // Peak Energy (75-100%)
         case "Medium-High": return .orange          // High Energy (50-75%)
-        case "Medium": return .green                // Moderate (25-50%)
-        case "Medium-Low": return .blue             // Low Energy (0-25%)
+        case "Medium": return .yellow               // Moderate Energy - Warm-neutral
+        case "Medium-Low": return .cyan             // Low Energy - Cool-neutral
         case "Low": return .blue                    // Low Energy (0-25%)
         default: return .secondary
         }
@@ -2706,8 +2706,8 @@ struct TCMEnergyStateWithActiveBlockSection: View {
         switch energyLevel {
         case "High": return .red                    // Peak Energy (75-100%)
         case "Medium-High": return .orange          // High Energy (50-75%)
-        case "Medium": return .green                // Moderate (25-50%)
-        case "Medium-Low": return .blue             // Low Energy (0-25%)
+        case "Medium": return .yellow               // Moderate Energy - Warm-neutral
+        case "Medium-Low": return .cyan             // Low Energy - Cool-neutral
         case "Low": return .blue                    // Low Energy (0-25%)
         default: return .secondary
         }
@@ -3198,8 +3198,8 @@ struct TCMView: View {
         switch energyLevel {
         case "High": return .red                    // Peak Energy (75-100%)
         case "Medium-High": return .orange          // High Energy (50-75%)
-        case "Medium": return .green                // Moderate (25-50%)
-        case "Medium-Low": return .blue             // Low Energy (0-25%)
+        case "Medium": return .yellow               // Moderate Energy - Warm-neutral
+        case "Medium-Low": return .cyan             // Low Energy - Cool-neutral
         case "Low": return .blue                    // Low Energy (0-25%)
         case "Very Low": return .blue.opacity(0.7)  // Low Energy (0-25%)
         default: return .secondary
@@ -3349,6 +3349,7 @@ struct SimplifiedOrganTimeSlotView: View {
 struct ScheduleView: View {
     @ObservedObject var calendarManager: CalendarManager
     @ObservedObject var focusBlockManager: FocusBlockManager
+    let energyDisplayMode: Bool // false = TCM, true = Smart
     @State private var currentTime = Date()
     @State private var showingSmartCreator = false
     @State private var creatorConfig: SmartFocusBlockCreatorConfig = .default
@@ -3507,6 +3508,7 @@ struct ScheduleView: View {
                                 block: block,
                                 currentTime: currentTime,
                                 focusBlockManager: focusBlockManager,
+                                energyDisplayMode: energyDisplayMode,
                                 onAdd: { suggestion in
                                     HapticManager.shared.impact(style: .medium)
                                     creatorConfig = SmartFocusBlockCreatorConfig(
@@ -3615,6 +3617,7 @@ struct ScheduleView: View {
                 focusBlockManager: focusBlockManager,
                 calendarManager: calendarManager,
                 config: creatorConfig,
+                energyDisplayMode: energyDisplayMode,
                 now: currentTime
             )
         }
@@ -5540,8 +5543,8 @@ struct UserFocusBlockCardView: View {
         switch energyLevelLabel {
         case "High": return .red                    // Peak Energy (75-100%)
         case "Medium-High": return .orange          // High Energy (50-75%)
-        case "Medium": return .green                // Moderate (25-50%)
-        case "Medium-Low": return .blue             // Low Energy (0-25%)
+        case "Medium": return .yellow               // Moderate Energy - Warm-neutral
+        case "Medium-Low": return .cyan             // Low Energy - Cool-neutral
         case "Low": return .blue                    // Low Energy (0-25%)
         case "Very Low": return .blue.opacity(0.7)  // Low Energy (0-25%)
         default: return .secondary
@@ -5600,8 +5603,8 @@ struct EnergyTimeSlotView: View {
         switch timeSlot.level {
         case "High": return .red                    // Peak Energy (75-100%)
         case "Medium-High": return .orange          // High Energy (50-75%)
-        case "Medium": return .green                // Moderate (25-50%)
-        case "Medium-Low": return .blue             // Low Energy (0-25%)
+        case "Medium": return .yellow               // Moderate Energy - Warm-neutral
+        case "Medium-Low": return .cyan             // Low Energy - Cool-neutral
         case "Low": return .blue                    // Low Energy (0-25%)
         case "Very Low": return .blue.opacity(0.7)  // Low Energy (0-25%)
         default: return .secondary
@@ -7658,7 +7661,7 @@ struct EnergyPerformanceChart: View {
                             LinearGradient(
                                 gradient: Gradient(colors: [
                                     Color.blue,      // Low energy
-                                    Color.green,     // Medium energy  
+                                    Color.yellow,    // Medium energy  
                                     Color.orange,    // High energy
                                     Color.red        // Peak energy
                                 ]),
@@ -7972,7 +7975,7 @@ struct EnergyPerformanceChart: View {
             // Bottom Color Legend - Shows TCM energy zones
             HStack(spacing: 0) {
                 ForEach([(Color.blue, "Low Energy\n0-25%"), 
-                         (Color.green, "Medium\n25-50%"), 
+                         (Color.yellow, "Medium\n25-50%"), 
                          (Color.orange, "High Energy\n50-75%"), 
                          (Color.red, "Peak Energy\n75-100%")], 
                         id: \.1) { color, label in
@@ -8085,7 +8088,7 @@ struct EnergyPerformanceChart: View {
     private func getTCMColorForPerformance(_ score: Double) -> Color {
         switch score {
         case 80...100:
-            return Color.red      // Peak Performance
+            return Color.emeraldGreen  // Peak Performance
         case 60..<80:
             return Color.orange   // High Performance
         case 40..<60:
@@ -8105,7 +8108,7 @@ struct EnergyPerformanceChart: View {
         case 50..<75:
             return Color.orange   // High Energy
         case 25..<50:
-            return Color.green    // Moderate Energy
+            return Color.yellow   // Moderate Energy
         default:
             return Color.blue     // Low Energy
         }
@@ -8223,11 +8226,12 @@ struct EnergyPerformanceChart: View {
     
     private func getTCMEnergyColorForScore(_ score: Double) -> Color {
         switch score {
-        case 0..<1.5: return Color.blue                 // Low
-        case 1.5..<2.5: return Color.blue               // Medium-Low
-        case 2.5..<3.5: return Color.green              // Medium
-        case 3.5..<4.5: return Color.orange             // Medium-High
-        case 4.5...5.0: return Color.red                // High
+        case 0..<1.0: return Color.blue.opacity(0.7)    // Very Low - Cold
+        case 1.0..<1.5: return Color.blue               // Low - Cool
+        case 1.5..<2.5: return Color.cyan               // Medium-Low - Cool-neutral
+        case 2.5..<3.5: return Color.yellow             // Medium - Warm-neutral
+        case 3.5..<4.5: return Color.orange             // Medium-High - Warm
+        case 4.5...5.0: return Color.red                // High - Hot
         default: return Color.gray                       // Default
         }
     }
@@ -10970,7 +10974,7 @@ struct EnhancedHourView: View {
         switch slot.level {
         case "High": return .red                    // Peak Energy (75-100%)
         case "Medium-High": return .orange          // High Energy (50-75%)
-        case "Medium": return .green                // Moderate (25-50%)
+        case "Medium": return .yellow               // Moderate Energy - Warm-neutral
         case "Medium-Low", "Low", "Very Low": return .blue  // Low Energy (0-25%)
         default: return .gray
         }
@@ -11054,7 +11058,7 @@ struct EnhancedPerformanceLegend: View {
             }
 
             LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3), spacing: 6) {
-                PerformanceLegendItem(color: .green, label: "Optimal", score: "80%+")
+                PerformanceLegendItem(color: .emeraldGreen, label: "Optimal", score: "80%+")
                 PerformanceLegendItem(color: .orange, label: "Good", score: "60-79%")
                 PerformanceLegendItem(color: .red, label: "Suboptimal", score: "<60%")
             }

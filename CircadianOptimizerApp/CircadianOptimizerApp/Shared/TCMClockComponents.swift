@@ -121,15 +121,15 @@ struct TCMRealTimeClockPointer: View {
     }
     
     
-    // Get energy color for energy level - Red to Blue gradient system
+    // Get energy color for energy level - Thermal scale system
     private func getEnergyColor(for energyLevel: String) -> Color {
         switch energyLevel {
-        case "High": return .red                    // Peak Energy (75-100%)
-        case "Medium-High": return .orange          // High Energy (50-75%)
-        case "Medium": return .green                // Moderate (25-50%)
-        case "Medium-Low": return .blue             // Low Energy (0-25%)
-        case "Low": return .blue                    // Low Energy (0-25%)
-        case "Very Low": return .blue.opacity(0.7)  // Low Energy (0-25%)
+        case "High": return .red                    // Peak Energy - Hot
+        case "Medium-High": return .orange          // High Energy - Warm
+        case "Medium": return .yellow               // Moderate Energy - Warm-neutral
+        case "Medium-Low": return .cyan             // Low Energy - Cool-neutral
+        case "Low": return .blue                    // Low Energy - Cool
+        case "Very Low": return .blue.opacity(0.7)  // Very Low Energy - Cold
         default: return .gray
         }
     }
@@ -273,12 +273,12 @@ struct TCMHourView: View {
 
     private func getEnergyColor(for energyLevel: String) -> Color {
         switch energyLevel {
-        case "High": return .red                    // Peak Energy (75-100%)
-        case "Medium-High": return .orange          // High Energy (50-75%)
-        case "Medium": return .green                // Moderate (25-50%)
-        case "Medium-Low": return .blue             // Low Energy (0-25%)
-        case "Low": return .blue                    // Low Energy (0-25%)
-        case "Very Low": return .blue.opacity(0.7)  // Low Energy (0-25%)
+        case "High": return .red                    // Peak Energy - Hot
+        case "Medium-High": return .orange          // High Energy - Warm
+        case "Medium": return .yellow               // Moderate Energy - Warm-neutral
+        case "Medium-Low": return .cyan             // Low Energy - Cool-neutral
+        case "Low": return .blue                    // Low Energy - Cool
+        case "Very Low": return .blue.opacity(0.7)  // Very Low Energy - Cold
         default: return .secondary
         }
     }
@@ -670,15 +670,15 @@ struct TCMHourLabelsView: View {
                         y: Foundation.sin(radians) * labelRadius)
         }
     }
-    
+
     private func getEnergyColor(for energyLevel: String) -> Color {
         switch energyLevel {
-        case "High": return .red                    // Peak Energy (75-100%)
-        case "Medium-High": return .orange          // High Energy (50-75%)
-        case "Medium": return .green                // Moderate (25-50%)
-        case "Medium-Low": return .blue             // Low Energy (0-25%)
-        case "Low": return .blue                    // Low Energy (0-25%)
-        case "Very Low": return .blue.opacity(0.7)  // Low Energy (0-25%)
+        case "High": return .red                    // Peak Energy - Hot
+        case "Medium-High": return .orange          // High Energy - Warm
+        case "Medium": return .yellow               // Moderate Energy - Warm-neutral
+        case "Medium-Low": return .cyan             // Low Energy - Cool-neutral
+        case "Low": return .blue                    // Low Energy - Cool
+        case "Very Low": return .blue.opacity(0.7)  // Very Low Energy - Cold
         default: return .secondary
         }
     }
@@ -698,10 +698,10 @@ struct TCMEnergyLegend: View {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3), spacing: 6) {
                 TCMEnergyLegendItem(color: .red, label: "Peak Energy")
                 TCMEnergyLegendItem(color: .orange, label: "High Energy")
-                TCMEnergyLegendItem(color: .green, label: "Moderate")
+                TCMEnergyLegendItem(color: .yellow, label: "Moderate")
+                TCMEnergyLegendItem(color: .cyan, label: "Medium-Low")
                 TCMEnergyLegendItem(color: .blue, label: "Low Energy")
                 TCMEnergyLegendItem(color: .blue.opacity(0.7), label: "Very Low")
-                TCMEnergyLegendItem(color: .gray, label: "Rest")
             }
         }
         .font(.caption2)
@@ -951,12 +951,12 @@ private func convertEnergyScoreToLevel(_ score: Double) -> String {
 
 private func getSmartEnergyColor(for score: Double) -> Color {
     switch score {
-    case 0..<1.5: return .blue.opacity(0.7)      // Very Low
-    case 1.5..<2.5: return .blue                 // Low
-    case 2.5..<3.5: return .cyan                 // Medium-Low
-    case 3.5..<4.5: return .green                // Medium
-    case 4.5..<5.5: return .orange               // Medium-High
-    case 5.5...6.0: return .red                  // High
-    default: return .green                       // Default to Medium
+    case 0..<1.5: return .blue.opacity(0.7)      // Very Low - Cold
+    case 1.5..<2.5: return .blue                 // Low - Cool
+    case 2.5..<3.5: return .cyan                 // Medium-Low - Cool-neutral
+    case 3.5..<4.5: return .yellow               // Medium - Warm-neutral
+    case 4.5..<5.5: return .orange               // Medium-High - Warm
+    case 5.5...6.0: return .red                  // High - Hot
+    default: return .yellow                      // Default to Medium
     }
 }

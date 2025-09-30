@@ -4,6 +4,7 @@ struct FocusBlockSuggestionCard: View {
     let block: SuggestedFocusBlock
     let currentTime: Date
     @ObservedObject var focusBlockManager: FocusBlockManager
+    let energyDisplayMode: Bool // false = TCM, true = Smart
     let onAdd: (SuggestedFocusBlock) -> Void
 
     private var focusBlockType: FocusBlockManager.FocusBlockType {
@@ -26,24 +27,63 @@ struct FocusBlockSuggestionCard: View {
 
     private var performanceScore: Double {
         let hour = Calendar.current.component(.hour, from: block.startTime)
-        // Use personalized energy score for accurate performance calculation
-        let personalizedEnergyScore = focusBlockManager.getUserActivityEnergyScore(for: focusBlockType, hour: hour)
-        return SmartRecommendationEngine.calculateActivityMatch(energyScore: personalizedEnergyScore, activityType: block.activityType)
+
+        if energyDisplayMode {
+            // Smart mode: Use personalized energy score
+            let personalizedEnergyScore = focusBlockManager.getUserActivityEnergyScore(for: focusBlockType, hour: hour)
+            return SmartRecommendationEngine.calculateActivityMatch(energyScore: personalizedEnergyScore, activityType: block.activityType)
+        } else {
+            // TCM mode: Use traditional TCM energy for calculation
+            let tcmEnergyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
+            let tcmEnergyScore = convertTCMEnergyToScore(tcmEnergyLevel)
+            return SmartRecommendationEngine.calculateActivityMatch(energyScore: tcmEnergyScore, activityType: block.activityType)
+        }
     }
 
     private var energyLevelLabel: String {
         let hour = Calendar.current.component(.hour, from: block.startTime)
-        return SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
+
+        if energyDisplayMode {
+            // Smart mode: Convert personalized score to level
+            let personalizedScore = focusBlockManager.getUserActivityEnergyScore(for: focusBlockType, hour: hour)
+            return convertEnergyScoreToLevel(personalizedScore)
+        } else {
+            // TCM mode: Use traditional TCM energy level
+            return SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
+        }
+    }
+
+    // Helper function to convert TCM energy level to numeric score
+    private func convertTCMEnergyToScore(_ tcmLevel: String) -> Double {
+        switch tcmLevel {
+        case "High": return 5.0
+        case "Medium-High": return 4.0
+        case "Medium": return 3.0
+        case "Medium-Low": return 2.0
+        case "Low", "Very Low": return 1.0
+        default: return 3.0
+        }
+    }
+
+    // Helper function to convert numeric score to energy level label
+    private func convertEnergyScoreToLevel(_ score: Double) -> String {
+        switch score {
+        case 4.5...: return "High"
+        case 3.5..<4.5: return "Medium-High"
+        case 2.5..<3.5: return "Medium"
+        case 1.5..<2.5: return "Medium-Low"
+        default: return "Low"
+        }
     }
 
     private var energyColor: Color {
         switch energyLevelLabel {
-        case "High": return .red                    // Peak Energy (75-100%)
-        case "Medium-High": return .orange          // High Energy (50-75%)
-        case "Medium": return .green                // Moderate (25-50%)
-        case "Medium-Low": return .blue             // Low Energy (0-25%)
-        case "Low": return .blue                    // Low Energy (0-25%)
-        case "Very Low": return .blue.opacity(0.7)  // Low Energy (0-25%)
+        case "High": return .red                    // Peak Energy - Hot
+        case "Medium-High": return .orange          // High Energy - Warm
+        case "Medium": return .yellow               // Moderate Energy - Warm-neutral
+        case "Medium-Low": return .cyan             // Low Energy - Cool-neutral
+        case "Low": return .blue                    // Low Energy - Cool
+        case "Very Low": return .blue.opacity(0.7)  // Very Low Energy - Cold
         default: return .secondary
         }
     }
@@ -59,10 +99,10 @@ struct FocusBlockSuggestionCard: View {
 
     private func getMatchColor(for score: Double) -> Color {
         switch score {
-        case 80...100: return .green    // Excellent match
-        case 60..<80: return .orange    // Good match
-        case 40..<60: return .orange    // Fair match
-        default: return .red           // Poor match
+        case 80...100: return .emeraldGreen    // Excellent match
+        case 60..<80: return .orange           // Good match
+        case 40..<60: return .orange           // Fair match
+        default: return .red                   // Poor match
         }
     }
 
@@ -106,7 +146,7 @@ struct FocusBlockSuggestionCard: View {
                     Text("\(energyLevelLabel)")
                         .font(.caption2)
                         .foregroundColor(energyColor)
-                    Text("(TCM)")
+                    Text("(\(energyDisplayMode ? "Smart" : "TCM"))")
                         .font(.caption2)
                         .foregroundColor(.secondary)
                 }

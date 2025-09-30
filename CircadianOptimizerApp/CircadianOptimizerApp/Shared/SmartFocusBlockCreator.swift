@@ -77,6 +77,7 @@ struct SmartFocusBlockCreator: View {
     @ObservedObject var focusBlockManager: FocusBlockManager
     let calendarManager: CalendarManager
     let config: SmartFocusBlockCreatorConfig
+    let energyDisplayMode: Bool // false = TCM, true = Smart
 
     @State private var step: Step = .activity
     @State private var selectedType: FocusBlockManager.FocusBlockType
@@ -94,11 +95,13 @@ struct SmartFocusBlockCreator: View {
         focusBlockManager: FocusBlockManager,
         calendarManager: CalendarManager,
         config: SmartFocusBlockCreatorConfig = .default,
+        energyDisplayMode: Bool = false,
         now: Date = Date()
     ) {
         self.focusBlockManager = focusBlockManager
         self.calendarManager = calendarManager
         self.config = config
+        self.energyDisplayMode = energyDisplayMode
         self.now = now
 
         let initialType = config.preselectedType ?? .deepWork
@@ -155,6 +158,7 @@ struct SmartFocusBlockCreator: View {
                 defaultDurationMinutes: SmartFocusBlockCreator.defaultDuration(for: selectedType),
                 focusBlockManager: focusBlockManager,
                 calendarManager: calendarManager,
+                energyDisplayMode: energyDisplayMode,
                 onRefresh: refreshRecommendations
             )
             .padding(.horizontal)
@@ -173,7 +177,8 @@ struct SmartFocusBlockCreator: View {
                 recommendation: selectedRecommendation,
                 conflict: currentConflictEvaluation,
                 focusBlockManager: focusBlockManager,
-                calendarManager: calendarManager
+                calendarManager: calendarManager,
+                energyDisplayMode: energyDisplayMode
             )
             .padding()
         }
@@ -458,6 +463,7 @@ private struct TimeSelectionView: View {
     let defaultDurationMinutes: Int
     let focusBlockManager: FocusBlockManager
     let calendarManager: CalendarManager
+    let energyDisplayMode: Bool // false = TCM, true = Smart
     let onRefresh: () -> Void
 
     var body: some View {
@@ -545,7 +551,8 @@ private struct TimeSelectionView: View {
                         type: selectedType,
                         focusBlockManager: focusBlockManager,
                         calendarManager: calendarManager,
-                        durationMinutes: defaultDurationMinutes
+                        durationMinutes: defaultDurationMinutes,
+                        energyDisplayMode: self.energyDisplayMode
                     )
 
                     preview
@@ -555,6 +562,19 @@ private struct TimeSelectionView: View {
                 .cornerRadius(12)
                 .animation(.easeInOut(duration: 0.2), value: showManualPicker)
             }
+        }
+    }
+
+    // Helper function to get thermal color for energy level
+    private func getEnergyColor(for level: String) -> Color {
+        switch level {
+        case "High": return .red                    // Peak Energy - Hot
+        case "Medium-High": return .orange          // High Energy - Warm
+        case "Medium": return .yellow               // Moderate Energy - Warm-neutral
+        case "Medium-Low": return .cyan             // Low Energy - Cool-neutral
+        case "Low": return .blue                    // Low Energy - Cool
+        case "Very Low": return .blue.opacity(0.7)  // Very Low Energy - Cold
+        default: return .secondary
         }
     }
 }
@@ -587,7 +607,7 @@ private struct RecommendationCard: View {
                 HStack(spacing: 6) {
                     Label(recommendation.energyLevel, systemImage: "bolt.fill")
                         .font(.caption)
-                        .foregroundColor(.secondary)
+                        .foregroundColor(getEnergyColor(for: recommendation.energyLevel))
 
                     Text(recommendation.reason.summary)
                         .font(.caption)
@@ -653,6 +673,19 @@ private struct RecommendationCard: View {
             .cornerRadius(12)
         }
         .buttonStyle(.plain)
+    }
+
+    // Helper function to get energy color - Thermal scale system
+    private func getEnergyColor(for level: String) -> Color {
+        switch level {
+        case "High": return .red                    // Peak Energy - Hot
+        case "Medium-High": return .orange          // High Energy - Warm
+        case "Medium": return .yellow               // Moderate Energy - Warm-neutral
+        case "Medium-Low": return .cyan             // Low Energy - Cool-neutral
+        case "Low": return .blue                    // Low Energy - Cool
+        case "Very Low": return .blue.opacity(0.7)  // Very Low Energy - Cold
+        default: return .secondary
+        }
     }
 }
 
@@ -746,6 +779,7 @@ private struct ConfirmationSummary: View {
     let conflict: ConflictEvaluation
     let focusBlockManager: FocusBlockManager
     let calendarManager: CalendarManager
+    let energyDisplayMode: Bool // false = TCM, true = Smart
 
     var body: some View {
         ScrollView {
@@ -801,7 +835,8 @@ private struct ConfirmationSummary: View {
                 type: selectedType,
                 focusBlockManager: focusBlockManager,
                 calendarManager: calendarManager,
-                durationMinutes: durationMinutes
+                durationMinutes: durationMinutes,
+                energyDisplayMode: self.energyDisplayMode
             )
         }
         .padding()
@@ -843,6 +878,7 @@ private struct PerformancePreview: View {
     let focusBlockManager: FocusBlockManager
     let calendarManager: CalendarManager
     let durationMinutes: Int
+    let energyDisplayMode: Bool // false = TCM, true = Smart
 
     private var hour: Int {
         Calendar.current.component(.hour, from: startDate)
@@ -853,16 +889,65 @@ private struct PerformancePreview: View {
     }
 
     private var energyLevel: String {
-        SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
+        if energyDisplayMode {
+            // Smart mode: Convert personalized score to level
+            let personalizedScore = focusBlockManager.getUserActivityEnergyScore(for: type, hour: hour)
+            return convertEnergyScoreToLevel(personalizedScore)
+        } else {
+            // TCM mode: Use traditional TCM energy level
+            return SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
+        }
     }
 
     private var energyScore: Double {
-        // Use personalized energy score for accurate performance calculation
-        focusBlockManager.getUserActivityEnergyScore(for: type, hour: hour)
+        if energyDisplayMode {
+            // Smart mode: Use personalized energy score
+            return focusBlockManager.getUserActivityEnergyScore(for: type, hour: hour)
+        } else {
+            // TCM mode: Convert TCM level to score
+            let tcmLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
+            return convertTCMEnergyToScore(tcmLevel)
+        }
     }
 
     private var performancePercent: Double {
         return SmartRecommendationEngine.calculateActivityMatch(energyScore: energyScore, activityType: activityType)
+    }
+
+    // Helper function to convert TCM energy level to numeric score
+    private func convertTCMEnergyToScore(_ tcmLevel: String) -> Double {
+        switch tcmLevel {
+        case "High": return 5.0
+        case "Medium-High": return 4.0
+        case "Medium": return 3.0
+        case "Medium-Low": return 2.0
+        case "Low", "Very Low": return 1.0
+        default: return 3.0
+        }
+    }
+
+    // Helper function to convert numeric score to energy level label
+    private func convertEnergyScoreToLevel(_ score: Double) -> String {
+        switch score {
+        case 4.5...: return "High"
+        case 3.5..<4.5: return "Medium-High"
+        case 2.5..<3.5: return "Medium"
+        case 1.5..<2.5: return "Medium-Low"
+        default: return "Low"
+        }
+    }
+
+    // Helper function to get thermal color for energy level
+    private func getEnergyColor(for level: String) -> Color {
+        switch level {
+        case "High": return .red                    // Peak Energy - Hot
+        case "Medium-High": return .orange          // High Energy - Warm
+        case "Medium": return .yellow               // Moderate Energy - Warm-neutral
+        case "Medium-Low": return .cyan             // Low Energy - Cool-neutral
+        case "Low": return .blue                    // Low Energy - Cool
+        case "Very Low": return .blue.opacity(0.7)  // Very Low Energy - Cold
+        default: return .secondary
+        }
     }
 
     private var conflict: ConflictEvaluation {
@@ -879,7 +964,7 @@ private struct PerformancePreview: View {
             HStack {
                 Label(energyLevel, systemImage: "bolt.fill")
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundColor(getEnergyColor(for: energyLevel))
 
                 Spacer()
 
@@ -932,10 +1017,10 @@ struct PerformanceBadge: View {
 
     private var color: Color {
         switch score {
-        case 80...100: return .green        // Excellent match
-        case 60..<80: return .orange       // Good match
-        case 40..<60: return .orange       // Fair match
-        default: return .red               // Poor match
+        case 80...100: return .emeraldGreen    // Excellent match
+        case 60..<80: return .orange           // Good match
+        case 40..<60: return .orange           // Fair match
+        default: return .red                   // Poor match
         }
     }
 }
