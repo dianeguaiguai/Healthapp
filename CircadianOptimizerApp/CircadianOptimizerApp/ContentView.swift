@@ -1960,7 +1960,7 @@ enum Tab: String, CaseIterable {
     case home = "Home"
     case tcm = "TCM"
     case schedule = "Schedule"
-    case sleep = "Sleep"
+    case insights = "Insights"
     case profile = "Profile"
 
     var icon: String {
@@ -1968,7 +1968,7 @@ enum Tab: String, CaseIterable {
         case .home: return "house.fill"
         case .tcm: return "clock.fill"
         case .schedule: return "calendar"
-        case .sleep: return "moon.fill"
+        case .insights: return "chart.line.uptrend.xyaxis"
         case .profile: return "person.fill"
         }
     }
@@ -2062,8 +2062,8 @@ struct MainAppView: View {
                     ScheduleView(calendarManager: calendarManager, focusBlockManager: focusBlockManager, energyDisplayMode: energyDisplayMode)
                         .tag(Tab.schedule)
 
-                    PerformanceView(focusBlockManager: focusBlockManager)
-                        .tag(Tab.sleep)
+                    EnergyInsightsView(focusBlockManager: focusBlockManager, energyDisplayMode: energyDisplayMode)
+                        .tag(Tab.insights)
 
                     ProfileView()
                         .tag(Tab.profile)
@@ -11560,140 +11560,6 @@ struct EnergyFeedbackSheet: View {
     }
 }
 
-// MARK: - Energy Insights View
-
-struct EnergyInsightsView: View {
-    @ObservedObject var focusBlockManager: FocusBlockManager
-
-    var body: some View {
-        NavigationView {
-            ScrollView {
-                LazyVStack(spacing: 16) {
-                    if focusBlockManager.energyInsights.isEmpty {
-                        EmptyInsightsView()
-                    } else {
-                        ForEach(focusBlockManager.energyInsights) { insight in
-                            EnergyInsightCard(insight: insight)
-                        }
-                    }
-                }
-                .padding()
-            }
-            .navigationTitle("Energy Insights")
-            .navigationBarTitleDisplayMode(.large)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("Refresh") {
-                        focusBlockManager.generateEnergyInsights()
-                    }
-                    .foregroundColor(.blue)
-                }
-            }
-        }
-    }
-}
-struct EnergyInsightCard: View {
-    let insight: FocusBlockManager.EnergyInsight
-
-    var body: some View {
-        CardView {
-            VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                    Image(systemName: insight.type.icon)
-                        .font(.title2)
-                        .foregroundColor(insight.type.color)
-                        .frame(width: 32)
-
-                VStack(alignment: .leading, spacing: 4) {
-                        Text(insight.title)
-                            .font(.headline)
-                            .foregroundColor(.primary)
-
-                        HStack {
-                            Text("\(Int(insight.confidence * 100))% confidence")
-                        .font(.caption)
-                                .foregroundColor(.secondary)
-
-                            Spacer()
-
-                            Text(insight.createdAt, style: .relative)
-                                .font(.caption)
-                        .foregroundColor(.secondary)
-                        }
-                }
-
-                Spacer()
-                }
-
-                Text(insight.message)
-                    .font(.body)
-                    .foregroundColor(.primary)
-                    .multilineTextAlignment(.leading)
-
-                if !insight.relevantTags.isEmpty {
-                    HStack {
-                        Text("Related:")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-
-                        ForEach(insight.relevantTags, id: \.self) { tag in
-                            HStack(spacing: 4) {
-                                Image(systemName: tag.icon)
-                                    .font(.caption2)
-                                Text(tag.rawValue)
-                                    .font(.caption2)
-                            }
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(tag.color.opacity(0.2))
-                            .foregroundColor(tag.color)
-                            .cornerRadius(6)
-                        }
-                    }
-                }
-
-                if !insight.relevantHours.isEmpty {
-                    HStack {
-                        Text("Peak times:")
-                .font(.caption)
-                            .foregroundColor(.secondary)
-
-                        ForEach(insight.relevantHours, id: \.self) { hour in
-                            Text("\(hour):00")
-                                .font(.caption)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Color.blue.opacity(0.2))
-                                .foregroundColor(.blue)
-                .cornerRadius(6)
-            }
-                    }
-                }
-            }
-        }
-    }
-}
-
-struct EmptyInsightsView: View {
-    var body: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "lightbulb")
-                .font(.system(size: 48))
-                .foregroundColor(.secondary)
-
-            Text("No Insights Yet")
-                .font(.headline)
-                .foregroundColor(.primary)
-
-            Text("Complete a few focus blocks and provide energy feedback to start seeing personalized insights.")
-                .font(.body)
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal)
-        }
-        .padding(.top, 40)
-    }
-}
 
 // MARK: - Location and Sun Information Section
 struct LocationSunInfoSection: View {
@@ -11743,6 +11609,7 @@ struct LocationSunInfoSection: View {
         .padding(.horizontal, 24)
     }
 }
+
 
 // MARK: - App Entry Point (Remove @main if using existing App file)
 // @main - Comment out since you already have CircadianOptimizerAppApp.swift with @main
