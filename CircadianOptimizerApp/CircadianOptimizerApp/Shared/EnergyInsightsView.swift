@@ -59,22 +59,16 @@ struct EnergyInsightsView: View {
                     .padding(.horizontal, 24)
                     .padding(.top, 16)
 
-                    // Peak Performance Windows
-                    PeakPerformanceWindowsCard(
+                    // Energy-Activity Optimization (Combined C1 + C3)
+                    EnergyActivityOptimizationCard(
                         focusBlockManager: focusBlockManager,
-                        energyDisplayMode: energyDisplayMode
-                    )
-
-                    // Focus Block Momentum Tracker
-                    FocusBlockMomentumCard(
-                        focusBlockManager: focusBlockManager,
+                        energyDisplayMode: energyDisplayMode,
                         timeRange: selectedTimeRange
                     )
 
-                    // Energy Alignment Score
-                    EnergyAlignmentScoreCard(
+                    // Focus Block Momentum Tracker (Enhanced C2)
+                    FocusBlockMomentumCard(
                         focusBlockManager: focusBlockManager,
-                        energyDisplayMode: energyDisplayMode,
                         timeRange: selectedTimeRange
                     )
 
@@ -103,36 +97,37 @@ struct EnergyInsightsView: View {
     }
 }
 
-// MARK: - Peak Performance Windows Card
-struct PeakPerformanceWindowsCard: View {
+// MARK: - Energy-Activity Optimization Card (Combined C1 + C3)
+struct EnergyActivityOptimizationCard: View {
     @ObservedObject var focusBlockManager: FocusBlockManager
     let energyDisplayMode: Bool
+    let timeRange: EnergyInsightsView.InsightsTimeRange
 
     var body: some View {
         CardView {
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
-                    Image(systemName: "clock.arrow.circlepath")
+                    Image(systemName: "target")
                         .foregroundColor(Color.emeraldGreen)
                         .font(.title2)
-                    Text("Peak Performance Windows")
+                    Text("Energy-Activity Optimization")
                         .font(.headline)
                         .fontWeight(.semibold)
                     Spacer()
                 }
 
-                // Optimal Time Slots Overview
+                // Current Status
                 HStack {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Next Optimal Window")
+                        Text("Overall Alignment")
                             .font(.caption)
                             .foregroundColor(.secondary)
 
                         HStack(spacing: 8) {
                             Circle()
-                                .fill(Color.emeraldGreen)
+                                .fill(getOverallAlignmentColor())
                                 .frame(width: 12, height: 12)
-                            Text(getNextOptimalWindow())
+                            Text("\(getOverallAlignmentScore())%")
                                 .font(.subheadline)
                                 .fontWeight(.medium)
                         }
@@ -152,24 +147,25 @@ struct PeakPerformanceWindowsCard: View {
                     }
                 }
 
-                // Performance Windows Timeline
-                PerformanceWindowsTimeline(
+                // 8-22 Hour Energy Timeline with Activity Overlay
+                EnergyActivityTimeline(
                     focusBlockManager: focusBlockManager,
-                    energyDisplayMode: energyDisplayMode
+                    energyDisplayMode: energyDisplayMode,
+                    timeRange: timeRange
                 )
 
-                // Activity Type Windows
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Optimal Windows by Activity")
+                // Data-Driven Optimization Recommendations
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Optimization Recommendations")
                         .font(.caption)
                         .foregroundColor(.secondary)
 
-                    VStack(spacing: 8) {
-                        ForEach(getActivityWindows(), id: \.activity) { window in
-                            ActivityWindowRow(
-                                activity: window.activity,
-                                timeWindow: window.timeWindow,
-                                energyMatch: window.energyMatch
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(getDataDrivenRecommendations(), id: \.id) { recommendation in
+                            OptimizationRecommendationRow(
+                                icon: recommendation.icon,
+                                text: recommendation.text,
+                                priority: recommendation.priority
                             )
                         }
                     }
@@ -178,25 +174,6 @@ struct PeakPerformanceWindowsCard: View {
             .padding(20)
         }
         .padding(.horizontal, 24)
-    }
-
-    private func getNextOptimalWindow() -> String {
-        let currentHour = Calendar.current.component(.hour, from: Date())
-        let optimalWindows = getOptimalWindows()
-
-        // Find next optimal window after current time
-        for window in optimalWindows {
-            if window.startHour > currentHour {
-                return "\(window.activity) at \(window.startHour):00"
-            }
-        }
-
-        // If no window today, show tomorrow's first window
-        if let firstWindow = optimalWindows.first {
-            return "\(firstWindow.activity) at \(firstWindow.startHour):00 tomorrow"
-        }
-
-        return "Deep Work at 9:00"
     }
 
     private func getCurrentEnergyLevel() -> String {
@@ -233,134 +210,418 @@ struct PeakPerformanceWindowsCard: View {
         }
     }
 
-    private func getOptimalWindows() -> [OptimalWindow] {
-        return [
-            OptimalWindow(activity: "Deep Work", startHour: 9, endHour: 11),
-            OptimalWindow(activity: "Creative", startHour: 19, endHour: 21),
-            OptimalWindow(activity: "Admin", startHour: 14, endHour: 16),
-            OptimalWindow(activity: "Learning", startHour: 17, endHour: 19),
-            OptimalWindow(activity: "Meeting", startHour: 11, endHour: 13),
-            OptimalWindow(activity: "Exercise", startHour: 15, endHour: 17)
-        ].sorted { $0.startHour < $1.startHour }
+    private func getOverallAlignmentScore() -> Int {
+        let recentBlocks = getFilteredBlocks()
+        guard !recentBlocks.isEmpty else { return 75 }
+
+        var alignedCount = 0
+        print("DEBUG: Calculating alignment for \(recentBlocks.count) blocks")
+
+        for block in recentBlocks {
+            let hour = Calendar.current.component(.hour, from: block.startTime)
+            let energyScore = energyDisplayMode ?
+                focusBlockManager.getUserActivityEnergyScore(for: block.type, hour: hour) :
+                SmartRecommendationEngine.convertEnergyLevelToScore(SmartRecommendationEngine.getTCMEnergyLevel(for: hour))
+
+            let activityDemand = SmartRecommendationEngine.getActivityEnergyDemand(for: ActivityTypeMapper.activityType(for: block.type))
+
+            let isAligned = abs(energyScore - activityDemand) <= 1.5
+            if isAligned {
+                alignedCount += 1
+            }
+
+            print("DEBUG: Hour \(hour), Activity: \(block.type.rawValue), Energy: \(energyScore), Demand: \(activityDemand), Aligned: \(isAligned)")
+        }
+
+        let alignmentPercentage = Int((Double(alignedCount) / Double(recentBlocks.count)) * 100)
+        print("DEBUG: Final alignment: \(alignedCount)/\(recentBlocks.count) = \(alignmentPercentage)%")
+        return alignmentPercentage
     }
 
-    private func getActivityWindows() -> [ActivityWindow] {
-        return [
-            ActivityWindow(activity: "Deep Work", timeWindow: "9:00 - 11:00", energyMatch: "High"),
-            ActivityWindow(activity: "Creative", timeWindow: "19:00 - 21:00", energyMatch: "Medium"),
-            ActivityWindow(activity: "Admin", timeWindow: "14:00 - 16:00", energyMatch: "Medium-Low"),
-            ActivityWindow(activity: "Learning", timeWindow: "17:00 - 19:00", energyMatch: "Medium"),
-            ActivityWindow(activity: "Meeting", timeWindow: "11:00 - 13:00", energyMatch: "High"),
-            ActivityWindow(activity: "Exercise", timeWindow: "15:00 - 17:00", energyMatch: "Medium-High")
-        ]
+    private func getOverallAlignmentColor() -> Color {
+        let score = getOverallAlignmentScore()
+        switch score {
+        case 80...100: return Color.emeraldGreen
+        case 60..<80: return .orange
+        default: return .red
+        }
     }
 
-    struct OptimalWindow {
-        let activity: String
-        let startHour: Int
-        let endHour: Int
+    private func getDataDrivenRecommendations() -> [OptimizationRecommendation] {
+        let recentBlocks = getFilteredBlocks()
+        var recommendations: [OptimizationRecommendation] = []
+        var misalignments: [(block: FocusBlockManager.FocusBlock, deficit: Double)] = []
+
+        // Find actual misalignments in user data
+        for block in recentBlocks {
+            let hour = Calendar.current.component(.hour, from: block.startTime)
+            let availableEnergy = energyDisplayMode ?
+                focusBlockManager.getUserActivityEnergyScore(for: block.type, hour: hour) :
+                SmartRecommendationEngine.convertEnergyLevelToScore(SmartRecommendationEngine.getTCMEnergyLevel(for: hour))
+
+            let requiredEnergy = SmartRecommendationEngine.getActivityEnergyDemand(for: ActivityTypeMapper.activityType(for: block.type))
+
+            if requiredEnergy > availableEnergy {
+                misalignments.append((block: block, deficit: requiredEnergy - availableEnergy))
+            }
+        }
+
+        // Generate specific recommendations based on actual data
+        let sortedMisalignments = misalignments.sorted { $0.deficit > $1.deficit }
+
+        if let worstMisalignment = sortedMisalignments.first {
+            let block = worstMisalignment.block
+            let timeFormatter = DateFormatter()
+            timeFormatter.timeStyle = .short
+            let blockTime = timeFormatter.string(from: block.startTime)
+
+            recommendations.append(OptimizationRecommendation(
+                id: "worst_misalignment",
+                icon: "exclamationmark.triangle.fill",
+                text: "Move \(block.type.rawValue) from \(blockTime) to higher energy period (9-11am or 15-17pm)",
+                priority: .high
+            ))
+        }
+
+        // Find well-aligned blocks to reinforce good patterns
+        let wellAligned = recentBlocks.filter { block in
+            let hour = Calendar.current.component(.hour, from: block.startTime)
+            let availableEnergy = energyDisplayMode ?
+                focusBlockManager.getUserActivityEnergyScore(for: block.type, hour: hour) :
+                SmartRecommendationEngine.convertEnergyLevelToScore(SmartRecommendationEngine.getTCMEnergyLevel(for: hour))
+
+            let requiredEnergy = SmartRecommendationEngine.getActivityEnergyDemand(for: ActivityTypeMapper.activityType(for: block.type))
+            return availableEnergy >= requiredEnergy - 0.5
+        }
+
+        if !wellAligned.isEmpty {
+            let timeFormatter = DateFormatter()
+            timeFormatter.timeStyle = .short
+            if let goodBlock = wellAligned.first {
+                let blockTime = timeFormatter.string(from: goodBlock.startTime)
+                recommendations.append(OptimizationRecommendation(
+                    id: "good_alignment",
+                    icon: "checkmark.circle.fill",
+                    text: "\(goodBlock.type.rawValue) at \(blockTime) is well energy-aligned - great timing!",
+                    priority: .good
+                ))
+            }
+        }
+
+        // General suggestion if no specific misalignments found
+        if recommendations.isEmpty {
+            recommendations.append(OptimizationRecommendation(
+                id: "general",
+                icon: "lightbulb.fill",
+                text: "Schedule demanding work (Deep Work, Learning) during 9-11am peak energy window",
+                priority: .medium
+            ))
+        }
+
+        return Array(recommendations.prefix(3)) // Limit to 3 recommendations
     }
 
-    struct ActivityWindow {
-        let activity: String
-        let timeWindow: String
-        let energyMatch: String
+    private func getFilteredBlocks() -> [FocusBlockManager.FocusBlock] {
+        let cutoffDate = Calendar.current.date(byAdding: .day, value: -timeRange.days, to: Date()) ?? Date()
+        return focusBlockManager.focusBlocks.filter { $0.startTime >= cutoffDate }
+    }
+
+    struct OptimizationRecommendation {
+        let id: String
+        let icon: String
+        let text: String
+        let priority: Priority
+
+        enum Priority {
+            case high, medium, good
+
+            var color: Color {
+                switch self {
+                case .high: return .red
+                case .medium: return .orange
+                case .good: return Color.emeraldGreen
+                }
+            }
+        }
     }
 }
 
-// MARK: - Performance Windows Timeline
-struct PerformanceWindowsTimeline: View {
+// MARK: - Vertical Energy-Activity Timeline (8am-10pm)
+struct EnergyActivityTimeline: View {
     @ObservedObject var focusBlockManager: FocusBlockManager
     let energyDisplayMode: Bool
+    let timeRange: EnergyInsightsView.InsightsTimeRange
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("24-Hour Performance Windows")
-                .font(.caption)
-                .foregroundColor(.secondary)
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 2) {
-                    ForEach(0..<24, id: \.self) { hour in
-                        VStack(spacing: 2) {
-                            Rectangle()
-                                .fill(getPerformanceColor(for: hour))
-                                .frame(width: 16, height: 40)
-                                .cornerRadius(2)
-
-                            if hour % 4 == 0 {
-                                Text("\(hour)")
-                                    .font(.caption2)
-                                    .foregroundColor(.secondary)
-                            } else {
-                                Text("")
-                                    .font(.caption2)
-                            }
-                        }
-                    }
-                }
-                .padding(.horizontal, 4)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Daily Energy & Activity Schedule")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                Text("Thermal colors show energy levels • Icons show scheduled activity alignment")
+                    .font(.caption2)
+                    .foregroundColor(.secondary.opacity(0.8))
             }
 
-            // Legend
-            HStack(spacing: 12) {
+            VStack(spacing: 2) {
+                // Vertical timeline showing 8am-10pm (15 hours)
+                ForEach(8..<23, id: \.self) { hour in
+                    HourRow(
+                        hour: hour,
+                        focusBlockManager: focusBlockManager,
+                        energyDisplayMode: energyDisplayMode,
+                        timeRange: timeRange
+                    )
+                }
+            }
+
+            // Thermal Energy Scale Legend
+            HStack(spacing: 16) {
                 HStack(spacing: 4) {
-                    Rectangle()
-                        .fill(Color.emeraldGreen)
-                        .frame(width: 8, height: 8)
-                        .cornerRadius(1)
-                    Text("Peak")
+                    VStack(spacing: 2) {
+                        // Thermal color scale preview
+                        HStack(spacing: 1) {
+                            Rectangle().fill(.red).frame(width: 4, height: 8)
+                            Rectangle().fill(.orange).frame(width: 4, height: 8)
+                            Rectangle().fill(.yellow).frame(width: 4, height: 8)
+                            Rectangle().fill(.cyan).frame(width: 4, height: 8)
+                            Rectangle().fill(.blue).frame(width: 4, height: 8)
+                        }
+                        .cornerRadius(2)
+                        Text("High to Low")
+                            .font(.caption2)
+                            .foregroundColor(.secondary.opacity(0.7))
+                    }
+                    Text("Energy Level")
                         .font(.caption2)
                         .foregroundColor(.secondary)
                 }
 
-                HStack(spacing: 4) {
-                    Rectangle()
-                        .fill(.orange)
-                        .frame(width: 8, height: 8)
-                        .cornerRadius(1)
-                    Text("Good")
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
-                }
+                HStack(spacing: 6) {
+                    HStack(spacing: 2) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundColor(Color.emeraldGreen)
+                            .font(.caption2)
+                        Text("Aligned")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                    }
 
-                HStack(spacing: 4) {
-                    Rectangle()
-                        .fill(.blue.opacity(0.7))
-                        .frame(width: 8, height: 8)
-                        .cornerRadius(1)
-                    Text("Low")
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
+                    HStack(spacing: 2) {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundColor(.red)
+                            .font(.caption2)
+                        Text("Misaligned")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                    }
                 }
 
                 Spacer()
             }
-            .padding(.top, 4)
+            .padding(.top, 8)
+        }
+    }
+}
+
+// MARK: - Hour Row Component
+struct HourRow: View {
+    let hour: Int
+    @ObservedObject var focusBlockManager: FocusBlockManager
+    let energyDisplayMode: Bool
+    let timeRange: EnergyInsightsView.InsightsTimeRange
+
+    var body: some View {
+        HStack(spacing: 12) {
+            // Time label
+            Text(formatHour(hour))
+                .font(.caption)
+                .fontWeight(.medium)
+                .foregroundColor(.primary)
+                .frame(width: 40, alignment: .leading)
+
+            // Energy bar with stronger color variation
+            HStack {
+                Rectangle()
+                    .fill(getEnergyBarGradient(for: hour))
+                    .frame(height: 16)
+                    .cornerRadius(8)
+            }
+            .frame(width: 120)
+
+            // Scheduled Activity Status
+            if let activityBlock = getActivityBlock(for: hour) {
+                HStack(spacing: 6) {
+                    Image(systemName: getAlignmentIcon(for: activityBlock, hour: hour))
+                        .foregroundColor(getAlignmentColor(for: activityBlock, hour: hour))
+                        .font(.caption)
+
+                    Text(activityBlock.type.rawValue)
+                        .font(.caption)
+                        .foregroundColor(.primary)
+                        .lineLimit(1)
+                        .frame(minWidth: 80, alignment: .leading)
+                }
+            } else {
+                Text("—")
+                    .font(.caption)
+                    .foregroundColor(.secondary.opacity(0.5))
+                    .frame(width: 80, alignment: .leading)
+            }
+
+            Spacer()
+        }
+        .frame(height: 24) // Standard height for single-line activity display
+        .padding(.vertical, 3) // Uniform spacing between rows
+    }
+
+    private func formatHour(_ hour: Int) -> String {
+        if hour == 12 {
+            return "12pm"
+        } else if hour > 12 {
+            return "\(hour - 12)pm"
+        } else {
+            return "\(hour)am"
         }
     }
 
-    private func getPerformanceColor(for hour: Int) -> Color {
-        let energyLevel = energyDisplayMode ?
-            convertEnergyScoreToLevel(focusBlockManager.getUserEnergyScore(for: hour)) :
-            SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
+    private func getEnergyIntensity(for hour: Int) -> Double {
+        let energyScore = energyDisplayMode ?
+            focusBlockManager.getUserEnergyScore(for: hour) :
+            SmartRecommendationEngine.convertEnergyLevelToScore(SmartRecommendationEngine.getTCMEnergyLevel(for: hour))
 
-        switch energyLevel {
-        case "High", "Medium-High": return Color.emeraldGreen
-        case "Medium": return .orange
-        default: return .blue.opacity(0.7)
+        // DEBUG: Check if we're getting varying energy scores
+        print("Hour \(hour): Energy Score = \(energyScore)")
+
+        // Check if user data is available and has variation (not all the same value)
+        let hasVariedUserData = hasVariedEnergyData()
+        let fallbackScore = getFallbackEnergyScore(for: hour)
+
+        // Use user data if it exists and has variation, otherwise use fallback
+        let finalScore: Double
+        if energyScore > 0 && hasVariedUserData {
+            finalScore = energyScore
+        } else {
+            finalScore = fallbackScore
+            print("Using fallback energy pattern for hour \(hour): \(fallbackScore)")
+        }
+
+        // Convert energy score (0-6) to opacity (0.2-1.0) for better contrast
+        let normalizedScore = max(0, min(6, finalScore)) // Clamp to 0-6 range
+        return 0.2 + (normalizedScore / 6.0) * 0.8
+    }
+
+    private func hasVariedEnergyData() -> Bool {
+        // Check if energy data has variation across the day (8am-10pm)
+        var energyValues: Set<Double> = []
+
+        for hour in 8..<23 {
+            let energyScore = energyDisplayMode ?
+                focusBlockManager.getUserEnergyScore(for: hour) :
+                SmartRecommendationEngine.convertEnergyLevelToScore(SmartRecommendationEngine.getTCMEnergyLevel(for: hour))
+            energyValues.insert(energyScore)
+        }
+
+        // If we have more than 2 unique values, consider it varied data
+        return energyValues.count > 2
+    }
+
+    private func getFallbackEnergyScore(for hour: Int) -> Double {
+        // Realistic energy pattern based on circadian rhythms
+        switch hour {
+        case 8: return 3.5  // Morning ramp-up
+        case 9: return 5.5  // Peak morning energy
+        case 10: return 6.0 // Peak morning energy
+        case 11: return 5.0 // Still high
+        case 12: return 4.5 // Pre-lunch dip starting
+        case 13: return 3.0 // Lunch dip
+        case 14: return 3.5 // Post-lunch recovery
+        case 15: return 4.5 // Afternoon energy
+        case 16: return 4.0 // Afternoon energy
+        case 17: return 3.5 // Energy declining
+        case 18: return 3.0 // Evening wind-down
+        case 19: return 2.5 // Lower evening energy
+        case 20: return 2.0 // Winding down
+        case 21: return 1.5 // Getting tired
+        case 22: return 1.0 // Ready for sleep
+        default: return 3.0 // Default moderate energy
         }
     }
 
-    private func convertEnergyScoreToLevel(_ score: Double) -> String {
-        switch score {
-        case 5.5...6.0: return "High"
-        case 4.5..<5.5: return "Medium-High"
-        case 3.5..<4.5: return "Medium"
-        case 2.5..<3.5: return "Medium-Low"
-        case 1.5..<2.5: return "Low"
-        default: return "Very Low"
+    private func getEnergyBarGradient(for hour: Int) -> LinearGradient {
+        let energyScore = energyDisplayMode ?
+            focusBlockManager.getUserEnergyScore(for: hour) :
+            SmartRecommendationEngine.convertEnergyLevelToScore(SmartRecommendationEngine.getTCMEnergyLevel(for: hour))
+
+        // Check if user data is available and has variation, otherwise use fallback
+        let hasVariedUserData = hasVariedEnergyData()
+        let finalScore: Double
+        if energyScore > 0 && hasVariedUserData {
+            finalScore = energyScore
+        } else {
+            finalScore = getFallbackEnergyScore(for: hour)
         }
+
+        // Map energy score to thermal colors using the same scale as smart energy
+        let thermalColor = getThermalColor(for: finalScore)
+
+        return LinearGradient(
+            gradient: Gradient(colors: [
+                thermalColor.opacity(0.3),
+                thermalColor
+            ]),
+            startPoint: .leading,
+            endPoint: .trailing
+        )
+    }
+
+    private func getThermalColor(for energyScore: Double) -> Color {
+        // Use the same thermal color scale as the smart energy system
+        switch energyScore {
+        case 5.5...6.0: return .red           // High Energy (Hot)
+        case 4.5..<5.5: return .orange        // Medium-High Energy (Warm)
+        case 3.5..<4.5: return .yellow        // Medium Energy (Warm-neutral)
+        case 2.5..<3.5: return .cyan          // Medium-Low Energy (Cool-neutral)
+        case 1.5..<2.5: return .blue          // Low Energy (Cool)
+        case 0.0..<1.5: return .blue.opacity(0.7) // Very Low Energy (Cold)
+        default: return .gray                 // Fallback
+        }
+    }
+
+    private func getActivityBlock(for hour: Int) -> FocusBlockManager.FocusBlock? {
+        let recentBlocks = getFilteredBlocks()
+        return recentBlocks.first { block in
+            let blockHour = Calendar.current.component(.hour, from: block.startTime)
+            return blockHour == hour
+        }
+    }
+
+    private func getAlignmentIcon(for block: FocusBlockManager.FocusBlock, hour: Int) -> String {
+        let isAligned = checkAlignment(for: block, hour: hour)
+        return isAligned ? "checkmark.circle.fill" : "xmark.circle.fill"
+    }
+
+    private func getAlignmentColor(for block: FocusBlockManager.FocusBlock, hour: Int) -> Color {
+        let isAligned = checkAlignment(for: block, hour: hour)
+        return isAligned ? Color.emeraldGreen : .red
+    }
+
+    private func checkAlignment(for block: FocusBlockManager.FocusBlock, hour: Int) -> Bool {
+        let availableEnergy = energyDisplayMode ?
+            focusBlockManager.getUserActivityEnergyScore(for: block.type, hour: hour) :
+            SmartRecommendationEngine.convertEnergyLevelToScore(SmartRecommendationEngine.getTCMEnergyLevel(for: hour))
+
+        let requiredEnergy = SmartRecommendationEngine.getActivityEnergyDemand(for: ActivityTypeMapper.activityType(for: block.type))
+
+        // Use the same alignment logic as the overall score calculation for consistency
+        let isAligned = abs(availableEnergy - requiredEnergy) <= 1.5
+        print("DEBUG HourRow: Hour \(hour), Activity: \(block.type.rawValue), Available: \(availableEnergy), Required: \(requiredEnergy), Aligned: \(isAligned)")
+        return isAligned
+    }
+
+    private func getFilteredBlocks() -> [FocusBlockManager.FocusBlock] {
+        let cutoffDate = Calendar.current.date(byAdding: .day, value: -timeRange.days, to: Date()) ?? Date()
+        return focusBlockManager.focusBlocks.filter { $0.startTime >= cutoffDate }
     }
 }
 
@@ -405,6 +666,30 @@ struct ActivityWindowRow: View {
         case "Low": return .blue
         default: return .gray
         }
+    }
+}
+
+// MARK: - Optimization Recommendation Row
+struct OptimizationRecommendationRow: View {
+    let icon: String
+    let text: String
+    let priority: EnergyActivityOptimizationCard.OptimizationRecommendation.Priority
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon)
+                .foregroundColor(priority.color)
+                .font(.subheadline)
+                .frame(width: 20)
+
+            Text(text)
+                .font(.footnote)
+                .foregroundColor(.primary)
+                .multilineTextAlignment(.leading)
+
+            Spacer()
+        }
+        .padding(.vertical, 4)
     }
 }
 
@@ -831,7 +1116,6 @@ struct FocusBlockMomentumCard: View {
     }
 
     private func getMomentumInsight() -> String {
-        let streak = getCurrentStreak()
         let weeklyRate = getWeeklyCompletionRate()
         let weeklyBlocks = getWeeklyBlocks()
 
@@ -861,10 +1145,20 @@ struct MomentumChart: View {
             HStack(alignment: .bottom, spacing: 6) {
                 ForEach(0..<7, id: \.self) { dayOffset in
                     VStack(spacing: 4) {
-                        Rectangle()
-                            .fill(getCompletionColor(for: dayOffset))
-                            .frame(width: 24, height: max(8, getCompletionHeight(for: dayOffset)))
-                            .cornerRadius(4)
+                        ZStack {
+                            Rectangle()
+                                .fill(getCompletionColor(for: dayOffset))
+                                .frame(width: 24, height: max(8, getCompletionHeight(for: dayOffset)))
+                                .cornerRadius(4)
+
+                            // Show block count on bar if > 0
+                            if getCompletedBlocksCount(for: dayOffset) > 0 {
+                                Text("\(getCompletedBlocksCount(for: dayOffset))")
+                                    .font(.caption2)
+                                    .fontWeight(.bold)
+                                    .foregroundColor(.white)
+                            }
+                        }
 
                         Text(getDayLabel(for: dayOffset))
                             .font(.caption2)
@@ -872,7 +1166,43 @@ struct MomentumChart: View {
                     }
                 }
             }
-            .frame(height: 60)
+            .frame(height: 70)
+
+            // Add legend to clarify bar height meaning
+            HStack(spacing: 12) {
+                HStack(spacing: 4) {
+                    Rectangle()
+                        .fill(Color.emeraldGreen)
+                        .frame(width: 8, height: 8)
+                        .cornerRadius(1)
+                    Text("2+ blocks")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
+
+                HStack(spacing: 4) {
+                    Rectangle()
+                        .fill(.orange.opacity(0.7))
+                        .frame(width: 8, height: 8)
+                        .cornerRadius(1)
+                    Text("1 block")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
+
+                HStack(spacing: 4) {
+                    Rectangle()
+                        .fill(.secondary.opacity(0.3))
+                        .frame(width: 8, height: 8)
+                        .cornerRadius(1)
+                    Text("0 blocks")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
+
+                Spacer()
+            }
+            .padding(.top, 4)
         }
     }
 
