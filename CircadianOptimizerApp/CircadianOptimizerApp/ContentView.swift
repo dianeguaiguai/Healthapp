@@ -2019,6 +2019,7 @@ struct MainAppView: View {
     @StateObject private var focusBlockManager = FocusBlockManager()
     @Environment(\.colorScheme) var colorScheme
     @AppStorage("isDarkMode") private var isDarkMode = false
+    @AppStorage("energyDisplayMode") private var energyDisplayMode = false // false = TCM, true = Smart
 
     // Energy feedback management
     @State private var showingEnergyFeedback = false
@@ -2055,7 +2056,7 @@ struct MainAppView: View {
                     HomeView(locationManager: locationManager, healthKitManager: healthKitManager, focusBlockManager: focusBlockManager)
                         .tag(Tab.home)
 
-                    TCMView(locationManager: locationManager, focusBlockManager: focusBlockManager)
+                    TCMView(locationManager: locationManager, focusBlockManager: focusBlockManager, energyDisplayMode: energyDisplayMode)
                         .tag(Tab.tcm)
 
                     ScheduleView(calendarManager: calendarManager, focusBlockManager: focusBlockManager)
@@ -2931,6 +2932,7 @@ struct RecommendationChip: View {
 struct TCMView: View {
     @ObservedObject var locationManager: LocationManager
     @ObservedObject var focusBlockManager: FocusBlockManager
+    let energyDisplayMode: Bool // false = TCM, true = Smart
     @State private var currentTime = Date()
     let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
@@ -3022,7 +3024,8 @@ struct TCMView: View {
                     TCMEnergyClock(
                         currentTime: currentTime,
                         locationManager: locationManager,
-                        focusBlockManager: focusBlockManager
+                        focusBlockManager: focusBlockManager,
+                        energyDisplayMode: energyDisplayMode
                     )
                     }
                     .padding(.horizontal, 24)
@@ -8660,6 +8663,7 @@ struct ProfileView: View {
     @State private var showingPrivacySettings = false
     @Environment(\.colorScheme) var colorScheme
     @AppStorage("isDarkMode") private var isDarkMode = false
+    @AppStorage("energyDisplayMode") private var energyDisplayMode = false // false = TCM, true = Smart
 
     var body: some View {
         ScrollView {
@@ -8783,6 +8787,16 @@ struct ProfileView: View {
                                     .onChange(of: isDarkMode) { _, newValue in
                                         updateAppearance(newValue)
                                     }
+                            }
+                        )
+
+                        SettingsRow(
+                            icon: "brain.head.profile",
+                            title: "Energy Display Mode",
+                            subtitle: energyDisplayMode ? "Smart (Personalized)" : "TCM (Traditional)",
+                            action: {
+                                Toggle("", isOn: $energyDisplayMode)
+                                    .toggleStyle(SwitchToggleStyle(tint: .primaryRed))
                             }
                         )
                     }

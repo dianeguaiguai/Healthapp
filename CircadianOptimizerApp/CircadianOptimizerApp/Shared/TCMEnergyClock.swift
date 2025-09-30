@@ -7,22 +7,22 @@ struct TCMEnergyClock: View {
     let currentTime: Date
     let locationManager: LocationManager
     let focusBlockManager: FocusBlockManager
+    let energyDisplayMode: Bool // false = TCM, true = Smart
     @State private var selectedHour: Int? = nil
     @State private var potentialActivityType: ActivityType = .deepWork
-    @State private var showSmartEnergy: Bool = false
 
     var body: some View {
         VStack(spacing: 32) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(showSmartEnergy ? "Smart Energy Clock" : "TCM Energy Clock")
+                    Text(energyDisplayMode ? "Smart Energy Clock" : "TCM Energy Clock")
                         .font(.headline)
                         .foregroundColor(.primaryRed)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
 
                     // Fixed height container to prevent layout jumping
-                    Text(showSmartEnergy ? "Tap hours to see smart energy info" : "Tap hours to see TCM organ info")
+                    Text(energyDisplayMode ? "Tap hours to see smart energy info" : "Tap hours to see TCM organ info")
                         .font(.caption)
                         .foregroundColor(.secondary)
                         .lineLimit(1)
@@ -31,24 +31,6 @@ struct TCMEnergyClock: View {
                 }
 
                 Spacer()
-
-                // Simplified toggle interface with labels on sides
-                HStack(spacing: 6) {
-                    Text("TCM")
-                        .font(.caption2)
-                        .fontWeight(.medium)
-                        .foregroundColor(showSmartEnergy ? .secondary : .primaryRed)
-
-                    Toggle("", isOn: $showSmartEnergy)
-                        .toggleStyle(SwitchToggleStyle(tint: .primaryRed))
-                        .scaleEffect(0.8)
-                        .frame(width: 42)
-
-                    Text("Smart")
-                        .font(.caption2)
-                        .fontWeight(.medium)
-                        .foregroundColor(showSmartEnergy ? .primaryRed : .secondary)
-                }
             }
 
             ZStack {
@@ -78,7 +60,7 @@ struct TCMEnergyClock: View {
                         schedulingMode: false,
                         sunrise: locationManager.sunrise,
                         sunset: locationManager.sunset,
-                        showSmartEnergy: showSmartEnergy,
+                        showSmartEnergy: energyDisplayMode,
                         focusBlockManager: focusBlockManager
                     )
                     .onTapGesture {
@@ -110,7 +92,7 @@ struct TCMEnergyClock: View {
                     currentTime: currentTime,
                     potentialActivity: potentialActivityType,
                     schedulingMode: false,
-                    showSmartEnergy: showSmartEnergy,
+                    showSmartEnergy: energyDisplayMode,
                     focusBlockManager: focusBlockManager
                 )
                 .transition(.opacity)

@@ -48,6 +48,24 @@ struct FocusBlockSuggestionCard: View {
         }
     }
 
+    private func getMatchEmoji(for score: Double) -> String {
+        switch score {
+        case 80...100: return "🟢"  // Excellent match
+        case 60..<80: return "🟡"   // Good match
+        case 40..<60: return "🟠"   // Fair match
+        default: return "🔴"        // Poor match
+        }
+    }
+
+    private func getMatchColor(for score: Double) -> Color {
+        switch score {
+        case 80...100: return .green    // Excellent match
+        case 60..<80: return .orange    // Good match
+        case 40..<60: return .orange    // Fair match
+        default: return .red           // Poor match
+        }
+    }
+
     var body: some View {
         CardView {
             VStack(alignment: .leading, spacing: 12) {
@@ -81,20 +99,34 @@ struct FocusBlockSuggestionCard: View {
             Spacer()
 
             VStack(alignment: .trailing, spacing: 6) {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(energyColor)
-                        .frame(width: 8, height: 8)
-                    Text(energyLevelLabel)
+                // Energy Level with TCM indicator
+                HStack(spacing: 4) {
+                    Text("⚡")
+                        .font(.caption2)
+                    Text("\(energyLevelLabel)")
                         .font(.caption2)
                         .foregroundColor(energyColor)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(energyColor.opacity(0.12))
-                        .cornerRadius(8)
+                    Text("(TCM)")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
                 }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(energyColor.opacity(0.12))
+                .cornerRadius(8)
 
-                PerformanceBadge(score: performanceScore)
+                // Activity Match with traffic light
+                HStack(spacing: 4) {
+                    Text(getMatchEmoji(for: performanceScore))
+                        .font(.caption2)
+                    Text("\(Int(performanceScore))% Match")
+                        .font(.caption2)
+                        .foregroundColor(getMatchColor(for: performanceScore))
+                }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(getMatchColor(for: performanceScore).opacity(0.12))
+                .cornerRadius(8)
                 Text(block.startTime, style: .time)
                     .font(.subheadline)
                     .foregroundColor(.primary)

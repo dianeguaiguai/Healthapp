@@ -907,20 +907,36 @@ struct PerformanceBadge: View {
     let score: Double
 
     var body: some View {
-        Text("\(Int(round(score)))%")
-            .font(.caption)
-            .fontWeight(.semibold)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(color.opacity(0.15))
-            .foregroundColor(color)
-            .cornerRadius(6)
+        HStack(spacing: 4) {
+            Text(matchEmoji)
+                .font(.caption)
+            Text("\(Int(round(score)))% Match")
+                .font(.caption)
+                .fontWeight(.semibold)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(color.opacity(0.15))
+        .foregroundColor(color)
+        .cornerRadius(6)
+    }
+
+    private var matchEmoji: String {
+        switch score {
+        case 80...100: return "🟢"  // Excellent match
+        case 60..<80: return "🟡"   // Good match
+        case 40..<60: return "🟠"   // Fair match
+        default: return "🔴"        // Poor match
+        }
     }
 
     private var color: Color {
-        if score >= 80 { return .red }      // Peak Energy (75-100%)
-        if score >= 60 { return .orange }   // High Energy (50-75%)
-        return .blue                        // Low Energy (0-25%)
+        switch score {
+        case 80...100: return .green        // Excellent match
+        case 60..<80: return .orange       // Good match
+        case 40..<60: return .orange       // Fair match
+        default: return .red               // Poor match
+        }
     }
 }
 
