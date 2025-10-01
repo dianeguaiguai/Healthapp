@@ -2141,8 +2141,9 @@ struct ActivityPerformanceRow: View {
                         .fontWeight(.medium)
                         .foregroundColor(.primary)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
-                .frame(width: 80, alignment: .leading)
+                .frame(width: 100, alignment: .leading) // Increased from 80 to 100
                 
                 // Performance bar
                 GeometryReader { geometry in
@@ -2165,7 +2166,8 @@ struct ActivityPerformanceRow: View {
                     .font(.caption2)
                     .fontWeight(.medium)
                     .foregroundColor(getCompletionColor())
-                    .frame(width: 30, alignment: .trailing)
+                    .lineLimit(1)
+                    .frame(width: 35, alignment: .trailing) // Increased width and added lineLimit
             }
             
             // Bottom row: Block count and duration details
