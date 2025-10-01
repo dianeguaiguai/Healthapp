@@ -353,78 +353,76 @@ struct EnergyActivityTimeline: View {
     let timeRange: EnergyInsightsView.InsightsTimeRange
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 16) {
+            // Header with legend moved up top
+            VStack(alignment: .leading, spacing: 8) {
                 Text("Daily Energy & Activity Schedule")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                Text("Thermal colors show energy levels • Icons show scheduled activity alignment")
-                    .font(.caption2)
-                    .foregroundColor(.secondary.opacity(0.8))
-            }
+                    .font(.subheadline)
+                    .fontWeight(.medium)
+                    .foregroundColor(.primary)
 
-            VStack(spacing: 2) {
-                // Vertical timeline showing 8am-10pm (15 hours)
-                ForEach(8..<23, id: \.self) { hour in
-                    HourRow(
-                        hour: hour,
-                        focusBlockManager: focusBlockManager,
-                        energyDisplayMode: energyDisplayMode,
-                        timeRange: timeRange
-                    )
-                }
-            }
-
-            // Thermal Energy Scale Legend
-            HStack(spacing: 16) {
-                HStack(spacing: 4) {
-                    VStack(spacing: 2) {
-                        // Thermal color scale preview
+                // Compact legend at the top
+                HStack(spacing: 20) {
+                    // Thermal color scale
+                    HStack(spacing: 6) {
                         HStack(spacing: 1) {
-                            Rectangle().fill(.red).frame(width: 4, height: 8)
-                                .overlay(Rectangle().stroke(Color.primary.opacity(0.2), lineWidth: 0.5))
-                            Rectangle().fill(.orange).frame(width: 4, height: 8)
-                                .overlay(Rectangle().stroke(Color.primary.opacity(0.2), lineWidth: 0.5))
-                            Rectangle().fill(.yellow).frame(width: 4, height: 8)
-                                .overlay(Rectangle().stroke(Color.primary.opacity(0.2), lineWidth: 0.5))
-                            Rectangle().fill(.cyan).frame(width: 4, height: 8)
-                                .overlay(Rectangle().stroke(Color.primary.opacity(0.2), lineWidth: 0.5))
-                            Rectangle().fill(.blue).frame(width: 4, height: 8)
-                                .overlay(Rectangle().stroke(Color.primary.opacity(0.2), lineWidth: 0.5))
+                            Rectangle().fill(.red).frame(width: 3, height: 6)
+                            Rectangle().fill(.orange).frame(width: 3, height: 6)
+                            Rectangle().fill(.yellow).frame(width: 3, height: 6)
+                            Rectangle().fill(.cyan).frame(width: 3, height: 6)
+                            Rectangle().fill(.blue).frame(width: 3, height: 6)
                         }
-                        .cornerRadius(2)
-                        Text("High to Low")
+                        .cornerRadius(1)
+                        Text("Energy (High→Low)")
                             .font(.caption2)
                             .foregroundColor(.secondary)
                     }
-                    Text("Energy Level")
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
+
+                    // Alignment indicators
+                    HStack(spacing: 12) {
+                        HStack(spacing: 3) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundColor(Color.emeraldGreen)
+                                .font(.caption2)
+                            Text("Good")
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                        }
+
+                        HStack(spacing: 3) {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundColor(.red)
+                                .font(.caption2)
+                            Text("Poor")
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+
+                    Spacer()
                 }
-
-                HStack(spacing: 6) {
-                    HStack(spacing: 2) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundColor(Color.emeraldGreen)
-                            .font(.caption2)
-                        Text("Aligned")
-                            .font(.caption2)
-                            .foregroundColor(.secondary)
-                    }
-
-                    HStack(spacing: 2) {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundColor(.red)
-                            .font(.caption2)
-                        Text("Misaligned")
-                            .font(.caption2)
-                            .foregroundColor(.secondary)
-                    }
-                }
-
-                Spacer()
             }
-            .padding(.top, 8)
+
+            // Timeline in a scrollable container matching Schedule page style
+            ScrollView {
+                VStack(spacing: 2) {
+                    // All hours with proper card styling
+                    ForEach(8..<23, id: \.self) { hour in
+                        HourRow(
+                            hour: hour,
+                            focusBlockManager: focusBlockManager,
+                            energyDisplayMode: energyDisplayMode,
+                            timeRange: timeRange
+                        )
+                        .background(
+                            RoundedRectangle(cornerRadius: 12)
+                                .fill(Color.secondary.opacity(0.08))
+                        )
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+            .frame(maxHeight: 400) // Allow more height for timeline
         }
     }
 }
@@ -437,47 +435,63 @@ struct HourRow: View {
     let timeRange: EnergyInsightsView.InsightsTimeRange
 
     var body: some View {
-        HStack(spacing: 12) {
-            // Time label
+        HStack(spacing: 16) {
+            // Time label - more prominent like Schedule page
             Text(formatHour(hour))
-                .font(.caption)
+                .font(.subheadline)
                 .fontWeight(.medium)
                 .foregroundColor(.primary)
-                .frame(width: 40, alignment: .leading)
+                .frame(width: 50, alignment: .leading)
 
-            // Energy bar with stronger color variation
+            // Energy bar with better styling
             HStack {
                 Rectangle()
                     .fill(getEnergyBarGradient(for: hour))
-                    .frame(height: 16)
-                    .cornerRadius(8)
+                    .frame(height: 20)
+                    .cornerRadius(10)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10)
+                            .stroke(Color.primary.opacity(0.1), lineWidth: 0.5)
+                    )
             }
-            .frame(width: 120)
+            .frame(width: 100)
 
-            // Scheduled Activity Status
-            if let activityBlock = getActivityBlock(for: hour) {
-                HStack(spacing: 6) {
+            // Scheduled Activity Status with better layout
+            HStack(spacing: 8) {
+                if let activityBlock = getActivityBlock(for: hour) {
                     Image(systemName: getAlignmentIcon(for: activityBlock, hour: hour))
                         .foregroundColor(getAlignmentColor(for: activityBlock, hour: hour))
-                        .font(.caption)
+                        .font(.subheadline)
+                        .frame(width: 20)
 
-                    Text(activityBlock.type.rawValue)
-                        .font(.caption)
-                        .foregroundColor(.primary)
-                        .lineLimit(1)
-                        .frame(minWidth: 80, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(activityBlock.type.rawValue)
+                            .font(.subheadline)
+                            .fontWeight(.medium)
+                            .foregroundColor(.primary)
+                            .lineLimit(1)
+
+                        Text("Focus Block")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                    }
+                } else {
+                    Circle()
+                        .fill(Color.secondary.opacity(0.2))
+                        .frame(width: 6, height: 6)
+                        .frame(width: 20)
+
+                    Text("Free time")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
                 }
-            } else {
-                Text("—")
-                    .font(.caption)
-                    .foregroundColor(.secondary.opacity(0.5))
-                    .frame(width: 80, alignment: .leading)
-            }
 
-            Spacer()
+                Spacer()
+            }
         }
-        .frame(height: 24) // Standard height for single-line activity display
-        .padding(.vertical, 3) // Uniform spacing between rows
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(minHeight: 56) // Consistent height like Schedule page cards
     }
 
     private func formatHour(_ hour: Int) -> String {
