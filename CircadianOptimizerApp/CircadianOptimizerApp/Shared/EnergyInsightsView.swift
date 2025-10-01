@@ -2126,53 +2126,63 @@ struct ActivityPerformanceRow: View {
     let completionRate: Double
     
     var body: some View {
-        HStack(spacing: 8) {
-            // Activity icon and name
-            HStack(spacing: 6) {
-                Image(systemName: activity.icon)
-                    .foregroundColor(activity.color)
-                    .font(.caption)
-                    .frame(width: 16)
+        VStack(alignment: .leading, spacing: 4) {
+            // Top row: Activity name, performance bar, and percentage
+            HStack(spacing: 8) {
+                // Activity icon and name
+                HStack(spacing: 6) {
+                    Image(systemName: activity.icon)
+                        .foregroundColor(activity.color)
+                        .font(.caption)
+                        .frame(width: 16)
+                    
+                    Text(activity.rawValue)
+                        .font(.caption2)
+                        .fontWeight(.medium)
+                        .foregroundColor(.primary)
+                        .lineLimit(1)
+                }
+                .frame(width: 80, alignment: .leading)
                 
-                Text(activity.rawValue)
+                // Performance bar
+                GeometryReader { geometry in
+                    ZStack(alignment: .leading) {
+                        // Background track
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(Color.secondary.opacity(0.2))
+                            .frame(height: 8)
+                        
+                        // Completion rate bar
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(getCompletionColor())
+                            .frame(width: geometry.size.width * CGFloat(completionRate / 100), height: 8)
+                    }
+                }
+                .frame(height: 8)
+                
+                // Completion rate percentage
+                Text("\(Int(completionRate))%")
                     .font(.caption2)
                     .fontWeight(.medium)
-                    .foregroundColor(.primary)
+                    .foregroundColor(getCompletionColor())
+                    .frame(width: 30, alignment: .trailing)
+            }
+            
+            // Bottom row: Block count and duration details
+            HStack(spacing: 8) {
+                // Spacer to align with activity name
+                Spacer()
+                    .frame(width: 22) // Icon width (16) + spacing (6)
+                
+                // Details (blocks and duration) - now has full width
+                Text("(\(blockCount) blocks, \(formatDuration(totalDuration)))")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
                     .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(width: 80, alignment: .leading)
-            
-            // Performance bar
-            GeometryReader { geometry in
-                ZStack(alignment: .leading) {
-                    // Background track
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(Color.secondary.opacity(0.2))
-                        .frame(height: 8)
-                    
-                    // Completion rate bar
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(getCompletionColor())
-                        .frame(width: geometry.size.width * CGFloat(completionRate / 100), height: 8)
-                }
-            }
-            .frame(height: 8)
-            
-            // Completion rate percentage
-            Text("\(Int(completionRate))%")
-                .font(.caption2)
-                .fontWeight(.medium)
-                .foregroundColor(getCompletionColor())
-                .frame(width: 30, alignment: .trailing)
-            
-            // Details (blocks and duration)
-            Text("(\(blockCount) blocks, \(formatDuration(totalDuration)))")
-                .font(.caption2)
-                .foregroundColor(.secondary)
-                .lineLimit(1)
-                .frame(width: 80, alignment: .trailing)
         }
-        .frame(height: 20)
+        .frame(minHeight: 32) // Increased height to accommodate two rows
     }
     
     private func getCompletionColor() -> Color {
