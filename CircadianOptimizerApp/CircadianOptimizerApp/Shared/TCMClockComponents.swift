@@ -322,7 +322,7 @@ struct TCMHourView: View {
         case .social: return 4.0        // Medium energy
         case .recovery: return 2.0      // Low energy
         case .meal: return 3.0          // Medium-low energy
-        case .sleep: return 1.0         // Very low energy
+        case .creative: return 6.0      // High energy for creativity
         }
     }
 
@@ -545,7 +545,7 @@ struct TCMHourDetailView: View {
         case .social: return 4.0        // Medium energy
         case .recovery: return 2.0      // Low energy
         case .meal: return 3.0          // Medium-low energy
-        case .sleep: return 1.0         // Very low energy
+        case .creative: return 6.0      // High energy for creativity
         }
     }
     

@@ -313,6 +313,10 @@ struct SmartFocusBlockCreator: View {
             return 45
         case .exercise:
             return 45
+        case .recovery:
+            return 30
+        case .meal:
+            return 30
         }
     }
 }
@@ -446,6 +450,10 @@ private extension FocusBlockManager.FocusBlockType {
             return "Requires social energy"
         case .exercise:
             return "Needs physical peak"
+        case .recovery:
+            return "Low energy restorative"
+        case .meal:
+            return "Moderate energy needed"
         }
     }
 }
@@ -765,6 +773,10 @@ private extension FocusBlockManager.FocusBlockType {
             return "Keep collaborative meetings within 45 minutes where possible."
         case .exercise:
             return "Exercise blocks are optimized at 30-60 minutes."
+        case .recovery:
+            return "Recovery sessions work best in 15-30 minute intervals."
+        case .meal:
+            return "Meal times are typically 15-30 minutes for optimal digestion."
         }
     }
 }
@@ -1224,13 +1236,13 @@ struct SmartRecommendationEngine {
     static func getActivityEnergyDemand(for activity: ActivityType) -> Double {
         switch activity {
         case .deepWork: return 6.0
+        case .creative: return 6.0
         case .physical: return 6.0
         case .learning: return 5.0
         case .administrative: return 3.5
         case .social: return 4.0
         case .recovery: return 2.0
         case .meal: return 3.0
-        case .sleep: return 1.0
         }
     }
 
@@ -1275,24 +1287,26 @@ enum ActivityTypeMapper {
     static func activityType(for focusType: FocusBlockManager.FocusBlockType) -> ActivityType {
         switch focusType {
         case .deepWork: return .deepWork
-        case .creative: return .deepWork
+        case .creative: return .creative
         case .admin: return .administrative
         case .learning: return .learning
         case .meeting: return .social
         case .exercise: return .physical
+        case .recovery: return .recovery
+        case .meal: return .meal
         }
     }
 
     static func focusType(for activityType: ActivityType) -> FocusBlockManager.FocusBlockType {
         switch activityType {
         case .deepWork: return .deepWork
+        case .creative: return .creative
         case .administrative: return .admin
         case .physical: return .exercise
         case .social: return .meeting
         case .learning: return .learning
-        case .recovery: return .creative
-        case .meal: return .admin
-        case .sleep: return .creative
+        case .recovery: return .recovery
+        case .meal: return .meal
         }
     }
 }
