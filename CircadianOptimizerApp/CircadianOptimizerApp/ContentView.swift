@@ -1958,7 +1958,7 @@ struct ActiveFocusBlockCard: View {
 // MARK: - Tab View
 enum Tab: String, CaseIterable {
     case home = "Home"
-    case tcm = "TCM"
+    case energy = "Energy"
     case schedule = "Schedule"
     case insights = "Insights"
     case profile = "Profile"
@@ -1966,7 +1966,7 @@ enum Tab: String, CaseIterable {
     var icon: String {
         switch self {
         case .home: return "house.fill"
-        case .tcm: return "clock.fill"
+        case .energy: return "bolt.fill"
         case .schedule: return "calendar"
         case .insights: return "chart.line.uptrend.xyaxis"
         case .profile: return "person.fill"
@@ -2056,8 +2056,8 @@ struct MainAppView: View {
                     HomeView(locationManager: locationManager, healthKitManager: healthKitManager, focusBlockManager: focusBlockManager)
                         .tag(Tab.home)
 
-                    TCMView(locationManager: locationManager, focusBlockManager: focusBlockManager, energyDisplayMode: energyDisplayMode)
-                        .tag(Tab.tcm)
+                    TCMView(locationManager: locationManager, focusBlockManager: focusBlockManager, healthKitManager: healthKitManager, energyDisplayMode: energyDisplayMode)
+                        .tag(Tab.energy)
 
                     ScheduleView(calendarManager: calendarManager, focusBlockManager: focusBlockManager, energyDisplayMode: energyDisplayMode)
                         .tag(Tab.schedule)
@@ -2932,6 +2932,7 @@ struct RecommendationChip: View {
 struct TCMView: View {
     @ObservedObject var locationManager: LocationManager
     @ObservedObject var focusBlockManager: FocusBlockManager
+    @ObservedObject var healthKitManager: HealthKitManager
     let energyDisplayMode: Bool // false = TCM, true = Smart
     @State private var currentTime = Date()
     let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
@@ -3029,6 +3030,120 @@ struct TCMView: View {
                     )
                     }
                     .padding(.horizontal, 24)
+
+                // Meal Timing Guide
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Meal Timing Guide")
+                        .font(.headline)
+                        .padding(.horizontal, 24)
+
+                    CardView {
+                        VStack(spacing: 16) {
+                            MealTimingView(
+                                time: "7:30 AM",
+                                title: "Substantial Breakfast",
+                                calories: "30-40% daily calories",
+                                description: "Peak digestive fire - largest meal",
+                                tcmPhase: "Stomach Time",
+                                icon: "sun.and.horizon.fill",
+                                isActive: isCurrentMealTime(7, 30, 8, 30)
+                            )
+
+                            Divider()
+
+                            MealTimingView(
+                                time: "12:00 PM",
+                                title: "Moderate Lunch",
+                                calories: "20-30% daily calories",
+                                description: "Social connection optimal",
+                                tcmPhase: "Heart Time",
+                                icon: "heart.fill",
+                                isActive: isCurrentMealTime(12, 0, 13, 0)
+                            )
+
+                            Divider()
+
+                            MealTimingView(
+                                time: "6:30 PM",
+                                title: "Light Dinner",
+                                calories: "20-25% daily calories",
+                                description: "Early evening transition - lightest meal",
+                                tcmPhase: "Kidney Time",
+                                icon: "moon.fill",
+                                isActive: isCurrentMealTime(18, 30, 19, 30)
+                            )
+                        }
+                    }
+                    .padding(.horizontal, 24)
+                }
+
+                // Sleep Data
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Sleep Data")
+                        .font(.headline)
+                        .padding(.horizontal, 24)
+
+                    CardView {
+                        VStack(spacing: 12) {
+                            HStack {
+                                Image(systemName: "moon.fill")
+                                    .font(.title3)
+                                    .foregroundColor(.blue)
+                                    .frame(width: 32)
+
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Last Night")
+                                        .font(.headline)
+                                        .foregroundColor(.primary)
+
+                                    Text(formatSleepDuration(healthKitManager.lastNightSleep))
+                                        .font(.subheadline)
+                                        .foregroundColor(.secondary)
+                                }
+
+                                Spacer()
+
+                                VStack(alignment: .trailing, spacing: 4) {
+                                    Text(healthKitManager.sleepQuality)
+                                        .font(.caption)
+                                        .fontWeight(.medium)
+                                        .foregroundColor(.white)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 4)
+                                        .background(getSleepQualityColor(healthKitManager.sleepQuality))
+                                        .cornerRadius(8)
+
+                                    if healthKitManager.sleepDebt > 0 {
+                                        Text("Sleep Debt: \(formatSleepDuration(healthKitManager.sleepDebt))")
+                                            .font(.caption2)
+                                            .foregroundColor(.orange)
+                                    }
+                                }
+                            }
+
+                            if !healthKitManager.isHealthKitAvailable {
+                                HStack {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                        .foregroundColor(.orange)
+                                    Text("HealthKit not available")
+                                        .font(.caption)
+                                        .foregroundColor(.orange)
+                                }
+                                .padding(.top, 8)
+                            } else if healthKitManager.authorizationStatus == .sharingDenied {
+                                HStack {
+                                    Image(systemName: "lock.fill")
+                                        .foregroundColor(.red)
+                                    Text("HealthKit access denied")
+                                        .font(.caption)
+                                        .foregroundColor(.red)
+                                }
+                                .padding(.top, 8)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 24)
+                }
             }
             .padding(.bottom, 100)
         }
@@ -3203,6 +3318,41 @@ struct TCMView: View {
         case "Low": return .blue                    // Low Energy (0-25%)
         case "Very Low": return .blue.opacity(0.7)  // Low Energy (0-25%)
         default: return .secondary
+        }
+    }
+
+    private func isCurrentMealTime(_ startHour: Int, _ startMinute: Int, _ endHour: Int, _ endMinute: Int) -> Bool {
+        let currentHour = Calendar.current.component(.hour, from: currentTime)
+        let currentMinute = Calendar.current.component(.minute, from: currentTime)
+
+        let currentTotalMinutes = currentHour * 60 + currentMinute
+        let startTotalMinutes = startHour * 60 + startMinute
+        let endTotalMinutes = endHour * 60 + endMinute
+
+        return currentTotalMinutes >= startTotalMinutes && currentTotalMinutes <= endTotalMinutes
+    }
+
+    private func formatSleepDuration(_ duration: TimeInterval) -> String {
+        let hours = Int(duration) / 3600
+        let minutes = Int(duration.truncatingRemainder(dividingBy: 3600)) / 60
+        
+        if hours > 0 {
+            return "\(hours)h \(minutes)m"
+        } else {
+            return "\(minutes)m"
+        }
+    }
+
+    private func getSleepQualityColor(_ quality: String) -> Color {
+        switch quality.lowercased() {
+        case "excellent", "good":
+            return .green
+        case "fair":
+            return .orange
+        case "poor", "bad":
+            return .red
+        default:
+            return .secondary
         }
     }
 }
@@ -3550,51 +3700,6 @@ struct ScheduleView: View {
 
 
 
-                // Meal Timing Guide
-                VStack(alignment: .leading, spacing: 16) {
-                    Text("Meal Timing Guide")
-                        .font(.headline)
-                        .padding(.horizontal, 24)
-
-                    CardView {
-                        VStack(spacing: 16) {
-                            MealTimingView(
-                                time: "7:30 AM",
-                                title: "Substantial Breakfast",
-                                calories: "30-40% daily calories",
-                                description: "Peak digestive fire - largest meal",
-                                tcmPhase: "Stomach Time",
-                                icon: "sun.and.horizon.fill",
-                                isActive: isCurrentMealTime(7, 30, 8, 30)
-                            )
-
-                            Divider()
-
-                            MealTimingView(
-                                time: "12:00 PM",
-                                title: "Moderate Lunch",
-                                calories: "20-30% daily calories",
-                                description: "Social connection optimal",
-                                tcmPhase: "Heart Time",
-                                icon: "heart.fill",
-                                isActive: isCurrentMealTime(12, 0, 13, 0)
-                            )
-
-                            Divider()
-
-                            MealTimingView(
-                                time: "6:30 PM",
-                                title: "Light Dinner",
-                                calories: "20-25% daily calories",
-                                description: "Early evening transition - lightest meal",
-                                tcmPhase: "Kidney Time",
-                                icon: "moon.fill",
-                                isActive: isCurrentMealTime(18, 30, 19, 30)
-                            )
-                        }
-                    }
-                    .padding(.horizontal, 24)
-                }
 
                 // Caffeine Timing Alert
                 if let caffeineWarning = getCaffeineTimingWarning() {
