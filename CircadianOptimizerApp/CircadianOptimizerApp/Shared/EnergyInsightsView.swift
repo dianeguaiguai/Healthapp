@@ -1119,36 +1119,42 @@ struct FocusBlockMomentumCard: View {
                     Spacer()
                 }
 
-                // Current Streak & Weekly Completion
-                HStack {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Current Streak")
+                // Alignment and Capability Explanations
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Overall Alignment")
                             .font(.caption)
-                            .foregroundColor(.secondary)
+                            .fontWeight(.medium)
+                            .foregroundColor(.primary)
 
-                        HStack(spacing: 8) {
-                            Image(systemName: getCurrentStreakIcon())
-                                .foregroundColor(getCurrentStreakColor())
-                                .font(.subheadline)
-                            Text("\(getCurrentStreak()) days")
-                                .font(.subheadline)
-                                .fontWeight(.medium)
-                        }
+                        Text("Measures how well your scheduled activities match your energy levels. Higher alignment (80%+) means better activity-energy matching for optimal performance.")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
 
-                    Spacer()
-
-                    VStack(alignment: .trailing, spacing: 8) {
-                        Text("This Week")
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Capability Score")
                             .font(.caption)
-                            .foregroundColor(.secondary)
-
-                        Text("\(getWeeklyCompletionRate())%")
-                            .font(.subheadline)
                             .fontWeight(.medium)
-                            .foregroundColor(getWeeklyCompletionColor())
+                            .foregroundColor(.primary)
+
+                        Text("Reflects your potential to perform activities effectively based on energy-activity compatibility. Calculated from completion rates and energy matching patterns.")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
+                .padding(.vertical, 8)
+                .padding(.horizontal, 12)
+                .background(
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(Color.secondary.opacity(0.05))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8)
+                                .stroke(Color.primary.opacity(0.1), lineWidth: 0.5)
+                        )
+                )
 
                 // Weekly Momentum Chart
                 MomentumChart(
