@@ -1181,6 +1181,18 @@ struct FocusBlockMomentumCard: View {
                             color: .orange
                         )
                     }
+
+                    // Metrics explanations
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("High-Focus Work: Deep Work, Creative Work, and Learning activities")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+
+                        Text("Best Day: Day with most completed focus blocks this week")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(.top, 8)
                 }
 
                 // Activity Performance Breakdown
