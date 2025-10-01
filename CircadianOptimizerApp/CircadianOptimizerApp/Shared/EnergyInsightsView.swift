@@ -41,7 +41,7 @@ struct EnergyInsightsView: View {
                                 .fontWeight(.bold)
                             Spacer()
 
-                            // Time Range Picker
+                            // Time Range Picker with visual feedback
                             Picker("Time Range", selection: $selectedTimeRange) {
                                 ForEach(InsightsTimeRange.allCases, id: \.self) { range in
                                     Text(range.rawValue)
@@ -49,10 +49,11 @@ struct EnergyInsightsView: View {
                                 }
                             }
                             .pickerStyle(SegmentedPickerStyle())
-                            .frame(width: 120)
+                            .frame(width: 140)
+                            .animation(.easeInOut(duration: 0.2), value: selectedTimeRange)
                         }
 
-                        Text("Track your energy patterns and optimization progress")
+                        Text("Track your energy patterns and optimization progress (\(selectedTimeRange.displayName))")
                             .font(.subheadline)
                             .foregroundColor(.secondary)
                     }
@@ -86,11 +87,7 @@ struct EnergyInsightsView: View {
                 .padding(.bottom, 100) // Account for tab bar
             }
         }
-        .background(LinearGradient(
-            gradient: Gradient(colors: [Color.gradientStart, Color.gradientEnd]),
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        ))
+        .background(Color(UIColor.systemBackground))
         .onAppear {
             currentTime = Date()
         }
@@ -435,35 +432,31 @@ struct HourRow: View {
     let timeRange: EnergyInsightsView.InsightsTimeRange
 
     var body: some View {
-        HStack(spacing: 16) {
-            // Time label - more prominent like Schedule page
-            Text(formatHour(hour))
-                .font(.subheadline)
-                .fontWeight(.medium)
-                .foregroundColor(.primary)
-                .frame(width: 50, alignment: .leading)
+        VStack(spacing: 8) {
+            // Top row: Time, Energy Bar, Activity Name
+            HStack(spacing: 16) {
+                // Time label - more prominent like Schedule page
+                Text(formatHour(hour))
+                    .font(.subheadline)
+                    .fontWeight(.medium)
+                    .foregroundColor(.primary)
+                    .frame(width: 50, alignment: .leading)
 
-            // Energy bar with better styling
-            HStack {
-                Rectangle()
-                    .fill(getEnergyBarGradient(for: hour))
-                    .frame(height: 20)
-                    .cornerRadius(10)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10)
-                            .stroke(Color.primary.opacity(0.1), lineWidth: 0.5)
-                    )
-            }
-            .frame(width: 100)
+                // Energy bar with better styling
+                VStack(spacing: 4) {
+                    Rectangle()
+                        .fill(getEnergyBarGradient(for: hour))
+                        .frame(height: 20)
+                        .cornerRadius(10)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10)
+                                .stroke(Color.primary.opacity(0.1), lineWidth: 0.5)
+                        )
+                }
+                .frame(width: 120)
 
-            // Scheduled Activity Status with better layout
-            HStack(spacing: 8) {
+                // Activity name with more space
                 if let activityBlock = getActivityBlock(for: hour) {
-                    Image(systemName: getAlignmentIcon(for: activityBlock, hour: hour))
-                        .foregroundColor(getAlignmentColor(for: activityBlock, hour: hour))
-                        .font(.subheadline)
-                        .frame(width: 20)
-
                     VStack(alignment: .leading, spacing: 2) {
                         Text(activityBlock.type.rawValue)
                             .font(.subheadline)
@@ -475,23 +468,40 @@ struct HourRow: View {
                             .font(.caption2)
                             .foregroundColor(.secondary)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
-                    Circle()
-                        .fill(Color.secondary.opacity(0.2))
-                        .frame(width: 6, height: 6)
-                        .frame(width: 20)
-
                     Text("Free time")
                         .font(.subheadline)
                         .foregroundColor(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
+            }
 
-                Spacer()
+            // Bottom row: Alignment indicator (only for scheduled activities)
+            if let activityBlock = getActivityBlock(for: hour) {
+                HStack(spacing: 8) {
+                    Spacer()
+                        .frame(width: 50) // Align with time column
+
+                    // Alignment indicator below energy bar
+                    HStack(spacing: 6) {
+                        Image(systemName: getAlignmentIcon(for: activityBlock, hour: hour))
+                            .foregroundColor(getAlignmentColor(for: activityBlock, hour: hour))
+                            .font(.caption)
+
+                        Text(getAlignmentText(for: activityBlock, hour: hour))
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                    }
+                    .frame(width: 120)
+
+                    Spacer()
+                }
             }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .frame(minHeight: 56) // Consistent height like Schedule page cards
+        .frame(minHeight: 60) // Slightly taller for two-row layout
     }
 
     private func formatHour(_ hour: Int) -> String {
@@ -636,6 +646,11 @@ struct HourRow: View {
         let isAligned = abs(availableEnergy - requiredEnergy) <= 1.5
         print("DEBUG HourRow: Hour \(hour), Activity: \(block.type.rawValue), Available: \(availableEnergy), Required: \(requiredEnergy), Aligned: \(isAligned)")
         return isAligned
+    }
+
+    private func getAlignmentText(for block: FocusBlockManager.FocusBlock, hour: Int) -> String {
+        let isAligned = checkAlignment(for: block, hour: hour)
+        return isAligned ? "Good" : "Poor"
     }
 
     private func getFilteredBlocks() -> [FocusBlockManager.FocusBlock] {
@@ -1162,7 +1177,8 @@ struct MomentumChart: View {
                 .foregroundColor(.secondary)
 
             HStack(alignment: .bottom, spacing: 6) {
-                ForEach(0..<7, id: \.self) { dayOffset in
+                ForEach(0..<7, id: \.self) { index in
+                    let dayOffset = 6 - index // Reverse order: 6, 5, 4, 3, 2, 1, 0
                     VStack(spacing: 4) {
                         ZStack {
                             Rectangle()
