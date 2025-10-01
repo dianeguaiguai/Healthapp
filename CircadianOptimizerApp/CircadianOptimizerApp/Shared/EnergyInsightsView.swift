@@ -462,7 +462,6 @@ struct HourRow: View {
                             .font(.subheadline)
                             .fontWeight(.medium)
                             .foregroundColor(.primary)
-                            .lineLimit(1)
 
                         Text("Focus Block")
                             .font(.caption2)
@@ -1185,6 +1184,11 @@ struct MomentumChart: View {
                                 .fill(getCompletionColor(for: dayOffset))
                                 .frame(width: 24, height: max(8, getCompletionHeight(for: dayOffset)))
                                 .cornerRadius(4)
+                                .overlay(
+                                    // Highlight today with a border
+                                    RoundedRectangle(cornerRadius: 4)
+                                        .stroke(dayOffset == 0 ? Color.primaryRed : Color.clear, lineWidth: 2)
+                                )
 
                             // Show block count on bar if > 0
                             if getCompletedBlocksCount(for: dayOffset) > 0 {
@@ -1195,9 +1199,10 @@ struct MomentumChart: View {
                             }
                         }
 
-                        Text(getDayLabel(for: dayOffset))
+                        Text(dayOffset == 0 ? "Today" : getDayLabel(for: dayOffset))
                             .font(.caption2)
-                            .foregroundColor(.secondary)
+                            .fontWeight(dayOffset == 0 ? .bold : .regular)
+                            .foregroundColor(dayOffset == 0 ? .primaryRed : .secondary)
                     }
                 }
             }

@@ -78,7 +78,12 @@ struct TCMEnergyClock: View {
                 }
 
                 // Current time indicator with enhanced styling
-                TCMRealTimeClockPointer(currentTime: currentTime, clockRadius: 120)
+                TCMRealTimeClockPointer(
+                    currentTime: currentTime,
+                    clockRadius: 120,
+                    showSmartEnergy: energyDisplayMode,
+                    focusBlockManager: focusBlockManager
+                )
             }
             .frame(width: 260, height: 260)
 

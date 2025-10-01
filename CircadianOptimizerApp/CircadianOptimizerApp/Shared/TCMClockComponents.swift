@@ -74,6 +74,8 @@ struct TCMClockMinuteLabelsView: View {
 struct TCMRealTimeClockPointer: View {
     let currentTime: Date
     let clockRadius: CGFloat
+    let showSmartEnergy: Bool
+    let focusBlockManager: FocusBlockManager
 
     var body: some View {
         GeometryReader { geometry in
@@ -116,8 +118,13 @@ struct TCMRealTimeClockPointer: View {
     
     // Get energy color for current hour
     private func getCurrentHourEnergyColor(hour: Int) -> Color {
-        let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
-        return getEnergyColor(for: energyLevel)
+        if showSmartEnergy {
+            let energyScore = focusBlockManager.getUserEnergyScore(for: hour)
+            return getSmartEnergyColor(for: energyScore)
+        } else {
+            let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
+            return getEnergyColor(for: energyLevel)
+        }
     }
     
     
@@ -131,6 +138,19 @@ struct TCMRealTimeClockPointer: View {
         case "Low": return .blue                    // Low Energy - Cool
         case "Very Low": return .blue.opacity(0.7)  // Very Low Energy - Cold
         default: return .gray
+        }
+    }
+
+    // Get smart energy color for score - Thermal scale system
+    private func getSmartEnergyColor(for score: Double) -> Color {
+        switch score {
+        case 0..<1.5: return .blue.opacity(0.7)      // Very Low - Cold
+        case 1.5..<2.5: return .blue                 // Low - Cool
+        case 2.5..<3.5: return .cyan                 // Medium-Low - Cool-neutral
+        case 3.5..<4.5: return .yellow               // Medium - Warm-neutral
+        case 4.5..<5.5: return .orange               // Medium-High - Warm
+        case 5.5...6.0: return .red                  // High - Hot
+        default: return .yellow                      // Default to Medium
         }
     }
 }

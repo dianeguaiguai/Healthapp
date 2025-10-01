@@ -3487,7 +3487,8 @@ struct ScheduleView: View {
                                     ScheduleItemView(
                                         item: item,
                                         currentTime: currentTime,
-                                        focusBlockManager: focusBlockManager
+                                        focusBlockManager: focusBlockManager,
+                                        energyDisplayMode: energyDisplayMode
                                     )
                                 }
                             }
@@ -3502,26 +3503,49 @@ struct ScheduleView: View {
                         .font(.headline)
                         .padding(.horizontal, 24)
 
-                    LazyVStack(spacing: 8) {
-                        ForEach(getAvailableSuggestions(for: selectedDay), id: \.id) { block in
-                            FocusBlockSuggestionCard(
-                                block: block,
-                                currentTime: currentTime,
-                                focusBlockManager: focusBlockManager,
-                                energyDisplayMode: energyDisplayMode,
-                                onAdd: { suggestion in
-                                    HapticManager.shared.impact(style: .medium)
-                                    creatorConfig = SmartFocusBlockCreatorConfig(
-                                        preselectedType: ActivityTypeMapper.focusType(for: suggestion.activityType),
-                                        preferredStartTime: suggestion.startTime,
-                                        source: .suggestion(suggestion)
-                                    )
-                                    showingSmartCreator = true
-                                }
-                            )
+                    let availableSuggestions = getAvailableSuggestions(for: selectedDay)
+
+                    if availableSuggestions.isEmpty {
+                        // Empty state
+                        VStack(spacing: 12) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.title2)
+                                .foregroundColor(.emeraldGreen)
+
+                            Text("No Available Suggestions")
+                                .font(.headline)
+                                .foregroundColor(.primary)
+
+                            Text("All optimal time slots are either occupied or have passed. Check back later or view tomorrow's suggestions.")
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                                .multilineTextAlignment(.center)
+                        }
+                        .padding(.vertical, 32)
+                        .padding(.horizontal, 24)
+                        .frame(maxWidth: .infinity)
+                    } else {
+                        LazyVStack(spacing: 8) {
+                            ForEach(availableSuggestions, id: \.id) { block in
+                                FocusBlockSuggestionCard(
+                                    block: block,
+                                    currentTime: currentTime,
+                                    focusBlockManager: focusBlockManager,
+                                    energyDisplayMode: energyDisplayMode,
+                                    onAdd: { suggestion in
+                                        HapticManager.shared.impact(style: .medium)
+                                        creatorConfig = SmartFocusBlockCreatorConfig(
+                                            preselectedType: ActivityTypeMapper.focusType(for: suggestion.activityType),
+                                            preferredStartTime: suggestion.startTime,
+                                            source: .suggestion(suggestion)
+                                        )
+                                        showingSmartCreator = true
+                                    }
+                                )
                             }
                         }
                         .padding(.horizontal, 24)
+                    }
                 }
 
 
@@ -5236,6 +5260,7 @@ struct ScheduleItemView: View {
     let item: ScheduleItem
     let currentTime: Date
     @ObservedObject var focusBlockManager: FocusBlockManager
+    let energyDisplayMode: Bool // false = TCM, true = Smart
     @State private var showingEditSheet = false
     @State private var showingDeleteAlert = false
 
@@ -5275,13 +5300,40 @@ struct ScheduleItemView: View {
                             .font(.caption)
                             .foregroundColor(.secondary)
 
-                        Text(item.type == .focusBlock ? "Focus Block" : "Calendar Event")
-                            .font(.caption2)
-                            .foregroundColor(item.type == .focusBlock ? .primaryRed : .blue)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background((item.type == .focusBlock ? Color.primaryRed : Color.blue).opacity(0.1))
-                            .cornerRadius(4)
+                        HStack(spacing: 8) {
+                            Text(item.type == .focusBlock ? "Focus Block" : "Calendar Event")
+                                .font(.caption2)
+                                .foregroundColor(item.type == .focusBlock ? .primaryRed : .blue)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background((item.type == .focusBlock ? Color.primaryRed : Color.blue).opacity(0.1))
+                                .cornerRadius(4)
+
+                            // Energy and match info for focus blocks
+                            if item.type == .focusBlock {
+                                HStack(spacing: 6) {
+                                    // Energy level indicator
+                                    HStack(spacing: 3) {
+                                        Circle()
+                                            .fill(getEnergyColor(for: item.startTime))
+                                            .frame(width: 8, height: 8)
+                                        Text(getEnergyLevel(for: item.startTime))
+                                            .font(.caption2)
+                                            .foregroundColor(.secondary)
+                                    }
+
+                                    // Match percentage
+                                    HStack(spacing: 3) {
+                                        Image(systemName: "target")
+                                            .foregroundColor(getMatchColor(for: item.startTime))
+                                            .font(.caption2)
+                                        Text("\(getMatchPercentage(for: item.startTime))%")
+                                            .font(.caption2)
+                                            .foregroundColor(.secondary)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -5332,6 +5384,102 @@ struct ScheduleItemView: View {
         guard let uuid = UUID(uuidString: id) else { return }
         focusBlockManager.deleteFocusBlock(withId: uuid)
         HapticManager.shared.impact(style: .medium)
+    }
+
+    // MARK: - Energy and Match Calculation Methods
+
+    private func getEnergyLevel(for time: Date) -> String {
+        let hour = Calendar.current.component(.hour, from: time)
+
+        if energyDisplayMode {
+            // Smart mode - use user energy score
+            let energyScore = focusBlockManager.getUserEnergyScore(for: hour)
+            return convertEnergyScoreToLevel(energyScore)
+        } else {
+            // TCM mode - use traditional energy calculation
+            return SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
+        }
+    }
+
+    private func getEnergyColor(for time: Date) -> Color {
+        let hour = Calendar.current.component(.hour, from: time)
+
+        if energyDisplayMode {
+            // Smart mode - thermal scale based on score
+            let energyScore = focusBlockManager.getUserEnergyScore(for: hour)
+            return getSmartEnergyColor(for: energyScore)
+        } else {
+            // TCM mode - thermal scale based on TCM level
+            let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
+            return getTCMEnergyColor(for: energyLevel)
+        }
+    }
+
+    private func getMatchPercentage(for time: Date) -> Int {
+        guard let focusBlock = getFocusBlockFromItem() else { return 0 }
+
+        let hour = Calendar.current.component(.hour, from: time)
+        let energyScore = energyDisplayMode ?
+            focusBlockManager.getUserEnergyScore(for: hour) :
+            SmartRecommendationEngine.convertEnergyLevelToScore(SmartRecommendationEngine.getTCMEnergyLevel(for: hour))
+
+        let match = SmartRecommendationEngine.calculateActivityMatch(
+            energyScore: energyScore,
+            activityType: ActivityTypeMapper.activityType(for: focusBlock.type)
+        )
+
+        return Int(match)
+    }
+
+    private func getMatchColor(for time: Date) -> Color {
+        let percentage = getMatchPercentage(for: time)
+
+        switch percentage {
+        case 80...100: return Color.emeraldGreen
+        case 40..<80: return .orange
+        default: return .red
+        }
+    }
+
+    private func getFocusBlockFromItem() -> FocusBlockManager.FocusBlock? {
+        return getFocusBlockFromId(item.id)
+    }
+
+    // Helper functions for energy color mapping
+    private func convertEnergyScoreToLevel(_ score: Double) -> String {
+        switch score {
+        case 0..<1.5: return "Very Low"
+        case 1.5..<2.5: return "Low"
+        case 2.5..<3.5: return "Medium-Low"
+        case 3.5..<4.5: return "Medium"
+        case 4.5..<5.5: return "Medium-High"
+        case 5.5...6.0: return "High"
+        default: return "Medium"
+        }
+    }
+
+    private func getSmartEnergyColor(for score: Double) -> Color {
+        switch score {
+        case 0..<1.5: return .blue.opacity(0.7)      // Very Low - Cold
+        case 1.5..<2.5: return .blue                 // Low - Cool
+        case 2.5..<3.5: return .cyan                 // Medium-Low - Cool-neutral
+        case 3.5..<4.5: return .yellow               // Medium - Warm-neutral
+        case 4.5..<5.5: return .orange               // Medium-High - Warm
+        case 5.5...6.0: return .red                  // High - Hot
+        default: return .yellow                      // Default to Medium
+        }
+    }
+
+    private func getTCMEnergyColor(for energyLevel: String) -> Color {
+        switch energyLevel {
+        case "High": return .red                    // Peak Energy - Hot
+        case "Medium-High": return .orange          // High Energy - Warm
+        case "Medium": return .yellow               // Moderate Energy - Warm-neutral
+        case "Medium-Low": return .cyan             // Low Energy - Cool-neutral
+        case "Low": return .blue                    // Low Energy - Cool
+        case "Very Low": return .blue.opacity(0.7)  // Very Low Energy - Cold
+        default: return .gray
+        }
     }
 
     private func formatDuration(_ duration: TimeInterval) -> String {
