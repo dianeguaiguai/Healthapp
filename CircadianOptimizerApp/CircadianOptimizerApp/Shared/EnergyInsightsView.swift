@@ -434,29 +434,6 @@ struct EnergyActivityTimeline: View {
                     RoundedRectangle(cornerRadius: 8)
                         .fill(Color.secondary.opacity(0.05))
                 )
-
-                // High-focus work definition
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("High-Focus Work Definition")
-                        .font(.caption)
-                        .fontWeight(.medium)
-                        .foregroundColor(.primary)
-
-                    Text("Deep Work, Creative Work, and Learning activities are considered high-focus work requiring sustained cognitive effort. 100% compatibility means perfect energy-activity alignment for optimal performance.")
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(.vertical, 10)
-                .padding(.horizontal, 12)
-                .background(
-                    RoundedRectangle(cornerRadius: 6)
-                        .fill(Color.blue.opacity(0.05))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 6)
-                                .stroke(Color.blue.opacity(0.2), lineWidth: 0.5)
-                        )
-                )
             }
 
             // Timeline in a scrollable container matching Schedule page style
@@ -2066,12 +2043,7 @@ struct ActivityPerformanceChart: View {
             Text("Activity Performance")
                 .font(.caption)
                 .foregroundColor(.secondary)
-
-            Text("Completion rate = fully completed blocks ÷ total blocks started")
-                .font(.caption2)
-                .foregroundColor(.secondary)
-                .padding(.bottom, 4)
-
+            
             VStack(spacing: 6) {
                 ForEach(getActivityPerformanceData(), id: \.activity) { data in
                     ActivityPerformanceRow(
