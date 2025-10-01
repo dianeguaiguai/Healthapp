@@ -382,15 +382,20 @@ struct EnergyActivityTimeline: View {
                         // Thermal color scale preview
                         HStack(spacing: 1) {
                             Rectangle().fill(.red).frame(width: 4, height: 8)
+                                .overlay(Rectangle().stroke(Color.primary.opacity(0.2), lineWidth: 0.5))
                             Rectangle().fill(.orange).frame(width: 4, height: 8)
+                                .overlay(Rectangle().stroke(Color.primary.opacity(0.2), lineWidth: 0.5))
                             Rectangle().fill(.yellow).frame(width: 4, height: 8)
+                                .overlay(Rectangle().stroke(Color.primary.opacity(0.2), lineWidth: 0.5))
                             Rectangle().fill(.cyan).frame(width: 4, height: 8)
+                                .overlay(Rectangle().stroke(Color.primary.opacity(0.2), lineWidth: 0.5))
                             Rectangle().fill(.blue).frame(width: 4, height: 8)
+                                .overlay(Rectangle().stroke(Color.primary.opacity(0.2), lineWidth: 0.5))
                         }
                         .cornerRadius(2)
                         Text("High to Low")
                             .font(.caption2)
-                            .foregroundColor(.secondary.opacity(0.7))
+                            .foregroundColor(.secondary)
                     }
                     Text("Energy Level")
                         .font(.caption2)
@@ -576,15 +581,15 @@ struct HourRow: View {
     }
 
     private func getThermalColor(for energyScore: Double) -> Color {
-        // Use the same thermal color scale as the smart energy system
+        // Enhanced thermal colors optimized for both light and dark modes
         switch energyScore {
-        case 5.5...6.0: return .red           // High Energy (Hot)
-        case 4.5..<5.5: return .orange        // Medium-High Energy (Warm)
-        case 3.5..<4.5: return .yellow        // Medium Energy (Warm-neutral)
-        case 2.5..<3.5: return .cyan          // Medium-Low Energy (Cool-neutral)
-        case 1.5..<2.5: return .blue          // Low Energy (Cool)
-        case 0.0..<1.5: return .blue.opacity(0.7) // Very Low Energy (Cold)
-        default: return .gray                 // Fallback
+        case 5.5...6.0: return Color.red.opacity(0.9)           // High Energy (Hot)
+        case 4.5..<5.5: return Color.orange.opacity(0.9)        // Medium-High Energy (Warm)
+        case 3.5..<4.5: return Color.yellow.opacity(0.8)        // Medium Energy (Warm-neutral)
+        case 2.5..<3.5: return Color.cyan.opacity(0.8)          // Medium-Low Energy (Cool-neutral)
+        case 1.5..<2.5: return Color.blue.opacity(0.8)          // Low Energy (Cool)
+        case 0.0..<1.5: return Color.blue.opacity(0.6)          // Very Low Energy (Cold)
+        default: return .gray                                    // Fallback
         }
     }
 
