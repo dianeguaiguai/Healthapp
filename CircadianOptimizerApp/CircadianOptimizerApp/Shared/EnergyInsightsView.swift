@@ -113,35 +113,31 @@ struct EnergyActivityOptimizationCard: View {
                     Spacer()
                 }
 
-                // Current Status
-                HStack {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Overall Alignment")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
+                // Overall Alignment with Explanation
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Overall Alignment")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
 
-                        HStack(spacing: 8) {
-                            Circle()
-                                .fill(getOverallAlignmentColor())
-                                .frame(width: 12, height: 12)
-                            Text("\(getOverallAlignmentScore())%")
-                                .font(.subheadline)
-                                .fontWeight(.medium)
+                            HStack(spacing: 8) {
+                                Circle()
+                                    .fill(getOverallAlignmentColor())
+                                    .frame(width: 12, height: 12)
+                                Text("\(getOverallAlignmentScore())%")
+                                    .font(.subheadline)
+                                    .fontWeight(.medium)
+                            }
                         }
+                        Spacer()
                     }
 
-                    Spacer()
-
-                    VStack(alignment: .trailing, spacing: 8) {
-                        Text("Current Energy")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-
-                        Text(getCurrentEnergyLevel())
-                            .font(.subheadline)
-                            .fontWeight(.medium)
-                            .foregroundColor(getCurrentEnergyColor())
-                    }
+                    // Overall Alignment Explanation
+                    Text("Measures how well your activities match your energy levels. Calculated by comparing energy availability vs activity demands (±1.5 tolerance).")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                        .padding(.leading, 8)
                 }
 
                 // 8-22 Hour Energy Timeline with Activity Overlay
@@ -427,6 +423,11 @@ struct EnergyActivityTimeline: View {
                     Text("Based on your focus block history")
                         .font(.caption2)
                         .foregroundColor(.secondary)
+
+                    Text("Shows energy-activity compatibility: 70%+ Excellent (green), 40-69% Fair (orange), <40% Poor (red). Higher scores indicate better performance potential.")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                        .padding(.top, 4)
                 }
                 .padding(.vertical, 12)
                 .padding(.horizontal, 16)
