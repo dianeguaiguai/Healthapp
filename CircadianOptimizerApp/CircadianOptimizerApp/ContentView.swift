@@ -1962,7 +1962,7 @@ enum Tab: String, CaseIterable {
     case home = "Home"
     case energy = "Energy"
     case schedule = "Schedule"
-    case insights = "Insights"
+    case coach = "Coach"
     case profile = "Profile"
 
     var icon: String {
@@ -1970,7 +1970,7 @@ enum Tab: String, CaseIterable {
         case .home: return "house.fill"
         case .energy: return "bolt.fill"
         case .schedule: return "calendar"
-        case .insights: return "chart.line.uptrend.xyaxis"
+        case .coach: return "person.badge.plus"
         case .profile: return "person.fill"
         }
     }
@@ -2064,8 +2064,8 @@ struct MainAppView: View {
                     ScheduleView(calendarManager: calendarManager, focusBlockManager: focusBlockManager, energyDisplayMode: energyDisplayMode)
                         .tag(Tab.schedule)
 
-                    EnergyInsightsView(focusBlockManager: focusBlockManager, energyDisplayMode: energyDisplayMode)
-                        .tag(Tab.insights)
+                    CoachView(focusBlockManager: focusBlockManager, energyDisplayMode: energyDisplayMode)
+                        .tag(Tab.coach)
 
                     ProfileView()
                         .tag(Tab.profile)
