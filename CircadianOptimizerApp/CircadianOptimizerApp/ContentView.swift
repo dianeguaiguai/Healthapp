@@ -275,23 +275,23 @@ class TCMEnergyCalculator {
 
 // MARK: - Onboarding Step Enum
 enum OnboardingStep: Int, CaseIterable {
-    case welcome = 0
-    case name = 1
-    case wakeTime = 2
-    case goals = 3
-    case energyBlueprint = 4
-    case focusBlock = 5
-    case permissions = 6
+    case videoDemo = 0
+    case welcome = 1
+    case name = 2
+    case sleepSchedule = 3
+    case goals = 4
+    case energyPatterns = 5
+    case activityRequirements = 6
 
     var title: String {
         switch self {
+        case .videoDemo: return "Demo"
         case .welcome: return "Welcome"
         case .name: return "Your Name"
-        case .wakeTime: return "Wake Time"
+        case .sleepSchedule: return "Sleep Schedule"
         case .goals: return "Your Goals"
-        case .energyBlueprint: return "Energy Blueprint"
-        case .focusBlock: return "First Focus Block"
-        case .permissions: return "Permissions"
+        case .energyPatterns: return "Energy Patterns"
+        case .activityRequirements: return "Activity Needs"
         }
     }
 }
@@ -365,28 +365,17 @@ class OnboardingManager: ObservableObject {
 
     // MARK: - Essential Data Management
     func loadEssentialData() {
-        userName = UserDefaults.standard.string(forKey: "userName") ?? ""
-
-        if let wakeTimeData = UserDefaults.standard.object(forKey: "wakeTime") as? Date {
-            wakeTime = wakeTimeData
-        } else {
-            // Default wake time: 7 AM
-            wakeTime = Calendar.current.date(bySettingHour: 7, minute: 0, second: 0, of: Date()) ?? Date()
-        }
-
-        if let goalsData = UserDefaults.standard.data(forKey: "selectedGoals"),
-           let goalStrings = try? JSONDecoder().decode([String].self, from: goalsData) {
-            selectedGoals = Set(goalStrings.compactMap { ProductivityGoal(rawValue: $0) })
-        }
+        let prefs = UserPreferencesManager.shared
+        userName = prefs.userName
+        wakeTime = prefs.wakeTime
+        selectedGoals = prefs.selectedGoals
     }
 
     func saveEssentialData() {
-        UserDefaults.standard.set(userName, forKey: "userName")
-        UserDefaults.standard.set(wakeTime, forKey: "wakeTime")
-        let goalStrings = selectedGoals.map { $0.rawValue }
-        if let goalsData = try? JSONEncoder().encode(goalStrings) {
-            UserDefaults.standard.set(goalsData, forKey: "selectedGoals")
-        }
+        let prefs = UserPreferencesManager.shared
+        prefs.userName = userName
+        prefs.wakeTime = wakeTime
+        prefs.selectedGoals = selectedGoals
     }
 
     func generateMagicMoment() {
@@ -1729,6 +1718,15 @@ struct OnboardingFlowView: View {
         ZStack {
             // Current Step View
             switch onboardingManager.currentStepEnum {
+            case .videoDemo:
+                VideoPlayerDemoView(
+                    onContinue: onboardingManager.nextStep,
+                    onSkip: onboardingManager.nextStep
+                )
+                .transition(.asymmetric(
+                    insertion: .move(edge: .trailing).combined(with: .opacity),
+                    removal: .move(edge: .leading).combined(with: .opacity)
+                ))
             case .welcome:
                 WelcomeStepView(
                     onNext: onboardingManager.nextStep
@@ -1747,8 +1745,8 @@ struct OnboardingFlowView: View {
                     insertion: .move(edge: .trailing).combined(with: .opacity),
                     removal: .move(edge: .leading).combined(with: .opacity)
                 ))
-            case .wakeTime:
-                WakeTimeStepView(
+            case .sleepSchedule:
+                SleepScheduleStepView(
                     onboardingManager: onboardingManager,
                     onNext: onboardingManager.nextStep,
                     onBack: onboardingManager.previousStep
@@ -1760,43 +1758,26 @@ struct OnboardingFlowView: View {
             case .goals:
                 GoalsStepView(
                     onboardingManager: onboardingManager,
-                    onNext: {
-                        // Generate magic moment when goals are confirmed
-                        onboardingManager.generateMagicMoment()
-                        onboardingManager.nextStep()
-                    },
+                    onNext: onboardingManager.nextStep,
                     onBack: onboardingManager.previousStep
                 )
                 .transition(.asymmetric(
                     insertion: .move(edge: .trailing).combined(with: .opacity),
                     removal: .move(edge: .leading).combined(with: .opacity)
                 ))
-            case .energyBlueprint:
-                EnergyBlueprintStepView(
+            case .energyPatterns:
+                PersonalEnergyPatternsStepView(
                     onboardingManager: onboardingManager,
                     onNext: onboardingManager.nextStep,
-                    onBack: onboardingManager.previousStep,
-                    locationManager: locationManager,
-                    focusBlockManager: focusBlockManager
+                    onBack: onboardingManager.previousStep
                 )
                 .transition(.asymmetric(
                     insertion: .move(edge: .trailing).combined(with: .opacity),
                     removal: .move(edge: .leading).combined(with: .opacity)
                 ))
-            case .focusBlock:
-                FocusBlockStepView(
+            case .activityRequirements:
+                ActivityEnergyRequirementsStepView(
                     onboardingManager: onboardingManager,
-                    onNext: onboardingManager.nextStep,
-                    onBack: onboardingManager.previousStep,
-                    focusBlockManager: focusBlockManager,
-                    calendarManager: calendarManager
-                )
-                .transition(.asymmetric(
-                    insertion: .move(edge: .trailing).combined(with: .opacity),
-                    removal: .move(edge: .leading).combined(with: .opacity)
-                ))
-            case .permissions:
-                OptionalPermissionsStepView(
                     onNext: {
                         onboardingManager.completeOnboarding()
                         isFirstTime = false
@@ -1820,7 +1801,7 @@ struct OnboardingFlowView: View {
 
                             Spacer()
 
-                            Text("\(onboardingManager.currentStep + 1)/3")
+                            Text("\(onboardingManager.currentStep)/6")
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                         }
@@ -1929,7 +1910,7 @@ struct NameStepView: View {
             // Progress Indicator
             VStack(spacing: 8) {
                 HStack {
-                    Text("Step \(onboardingManager.currentStep + 1) of \(OnboardingStep.allCases.count)")
+                    Text("Step \(onboardingManager.currentStep) of 6")
                         .font(.caption)
                         .fontWeight(.medium)
                         .foregroundColor(.secondary)
@@ -2019,18 +2000,19 @@ struct NameStepView: View {
     }
 }
 
-// MARK: - Step 2: Wake Time Question
-struct WakeTimeStepView: View {
+// MARK: - Step 3: Sleep Schedule Question
+struct SleepScheduleStepView: View {
     @ObservedObject var onboardingManager: OnboardingManager
     let onNext: () -> Void
     let onBack: () -> Void
+    @State private var refreshID = UUID()
 
     var body: some View {
         VStack(spacing: 0) {
             // Progress Indicator
             VStack(spacing: 8) {
                 HStack {
-                    Text("Step \(onboardingManager.currentStep + 1) of \(OnboardingStep.allCases.count)")
+                    Text("Step \(onboardingManager.currentStep) of 6")
                         .font(.caption)
                         .fontWeight(.medium)
                         .foregroundColor(.secondary)
@@ -2046,17 +2028,143 @@ struct WakeTimeStepView: View {
 
             Spacer()
 
-            // Question
-            VStack(alignment: .leading, spacing: 24) {
-                Text("When do you typically wake up?")
-                    .font(.system(size: 32, weight: .bold))
-                    .foregroundColor(.primary)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    Text("When do you sleep?")
+                        .font(.system(size: 32, weight: .bold))
+                        .foregroundColor(.primary)
 
-                DatePicker("Wake Time", selection: $onboardingManager.wakeTime, displayedComponents: .hourAndMinute)
-                    .datePickerStyle(WheelDatePickerStyle())
-                    .labelsHidden()
+                    Text("We'll use this to calculate your optimal energy times")
+                        .font(.title3)
+                        .foregroundColor(.secondary)
+
+                    // Compact Time Pickers
+                    HStack(spacing: 16) {
+                        // Wake Time - Compact
+                        VStack(spacing: 8) {
+                            HStack {
+                                Image(systemName: "sun.max.fill")
+                                    .foregroundColor(.orange)
+                                    .font(.caption)
+                                Text("Wake Up Time")
+                                    .font(.subheadline)
+                                    .fontWeight(.semibold)
+                            }
+
+                            DatePicker("", selection: $onboardingManager.wakeTime, displayedComponents: .hourAndMinute)
+                                .datePickerStyle(CompactDatePickerStyle())
+                                .labelsHidden()
+                                .scaleEffect(0.9)
+                                .onChange(of: onboardingManager.wakeTime) { _ in
+                                    refreshID = UUID()
+                                }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding()
+                        .background(Color(.systemGray6))
+                        .cornerRadius(12)
+
+                        // Sleep Time - Compact
+                        VStack(spacing: 8) {
+                            HStack {
+                                Image(systemName: "moon.fill")
+                                    .foregroundColor(.blue)
+                                    .font(.caption)
+                                Text("Bed Time")
+                                    .font(.subheadline)
+                                    .fontWeight(.semibold)
+                            }
+
+                            DatePicker("", selection: Binding(
+                                get: { UserPreferencesManager.shared.sleepTime },
+                                set: {
+                                    UserPreferencesManager.shared.sleepTime = $0
+                                    refreshID = UUID()
+                                }
+                            ), displayedComponents: .hourAndMinute)
+                                .datePickerStyle(CompactDatePickerStyle())
+                                .labelsHidden()
+                                .scaleEffect(0.9)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding()
+                        .background(Color(.systemGray6))
+                        .cornerRadius(12)
+                    }
+
+                    // Sleep Insights Cards
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Your Sleep Insights")
+                            .font(.headline)
+                            .foregroundColor(.secondary)
+
+                        VStack(spacing: 12) {
+                            // Sleep Duration Card
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "bed.double.fill")
+                                        .font(.caption)
+                                        .foregroundColor(.white.opacity(0.9))
+                                    Text("Sleep Duration")
+                                        .font(.caption)
+                                        .foregroundColor(.white.opacity(0.9))
+                                }
+
+                                Text(calculateSleepDuration())
+                                    .font(.system(size: 32, weight: .bold))
+                                    .foregroundColor(.white)
+
+                                Text(sleepQualityText())
+                                    .font(.caption)
+                                    .fontWeight(.semibold)
+                                    .foregroundColor(sleepQualityColor())
+                            }
+                            .padding()
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(
+                                LinearGradient(
+                                    gradient: Gradient(colors: [Color.blue.opacity(0.8), Color.purple.opacity(0.8)]),
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                            .cornerRadius(16)
+
+                            // Peak Energy Card
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "bolt.fill")
+                                        .font(.caption)
+                                        .foregroundColor(.white.opacity(0.9))
+                                    Text("Peak Energy")
+                                        .font(.caption)
+                                        .foregroundColor(.white.opacity(0.9))
+                                }
+
+                                Text(formatPeakEnergyTime())
+                                    .font(.system(size: 20, weight: .bold))
+                                    .foregroundColor(.white)
+
+                                Text("Best for focused work")
+                                    .font(.caption)
+                                    .foregroundColor(.white.opacity(0.8))
+                            }
+                            .padding()
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(
+                                LinearGradient(
+                                    gradient: Gradient(colors: [Color.emeraldGreen.opacity(0.8), Color.primaryRed.opacity(0.8)]),
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                            .cornerRadius(16)
+                        }
+                        .id(refreshID)
+                    }
+                }
+                .padding(.horizontal, 32)
             }
-            .padding(.horizontal, 32)
 
             Spacer()
 
@@ -2107,6 +2215,93 @@ struct WakeTimeStepView: View {
             )
         )
     }
+
+    private func calculateSleepDuration() -> String {
+        let calendar = Calendar.current
+        let wakeHour = calendar.component(.hour, from: onboardingManager.wakeTime)
+        let wakeMinute = calendar.component(.minute, from: onboardingManager.wakeTime)
+        let sleepHour = calendar.component(.hour, from: UserPreferencesManager.shared.sleepTime)
+        let sleepMinute = calendar.component(.minute, from: UserPreferencesManager.shared.sleepTime)
+
+        var hours = Double(wakeHour) - Double(sleepHour)
+        if hours < 0 { hours += 24 }
+
+        let minutes = Double(wakeMinute - sleepMinute) / 60.0
+        let totalHours = hours + minutes
+
+        return String(format: "%.1f hrs", totalHours)
+    }
+
+    private func sleepQualityText() -> String {
+        let calendar = Calendar.current
+        let wakeHour = calendar.component(.hour, from: onboardingManager.wakeTime)
+        let wakeMinute = calendar.component(.minute, from: onboardingManager.wakeTime)
+        let sleepHour = calendar.component(.hour, from: UserPreferencesManager.shared.sleepTime)
+        let sleepMinute = calendar.component(.minute, from: UserPreferencesManager.shared.sleepTime)
+
+        var hours = Double(wakeHour) - Double(sleepHour)
+        if hours < 0 { hours += 24 }
+
+        let minutes = Double(wakeMinute - sleepMinute) / 60.0
+        let totalHours = hours + minutes
+
+        switch totalHours {
+        case 7.5...9.0:
+            return "✓ Optimal"
+        case 7.0..<7.5, 9.0..<9.5:
+            return "Good"
+        case 6.0..<7.0:
+            return "Could improve"
+        default:
+            return "Review needed"
+        }
+    }
+
+    private func sleepQualityColor() -> Color {
+        let calendar = Calendar.current
+        let wakeHour = calendar.component(.hour, from: onboardingManager.wakeTime)
+        let wakeMinute = calendar.component(.minute, from: onboardingManager.wakeTime)
+        let sleepHour = calendar.component(.hour, from: UserPreferencesManager.shared.sleepTime)
+        let sleepMinute = calendar.component(.minute, from: UserPreferencesManager.shared.sleepTime)
+
+        var hours = Double(wakeHour) - Double(sleepHour)
+        if hours < 0 { hours += 24 }
+
+        let minutes = Double(wakeMinute - sleepMinute) / 60.0
+        let totalHours = hours + minutes
+
+        switch totalHours {
+        case 7.5...9.0:
+            return .emeraldGreen
+        case 7.0..<7.5, 9.0..<9.5:
+            return .yellow
+        case 6.0..<7.0:
+            return .orange
+        default:
+            return .red
+        }
+    }
+
+    private func formatPeakEnergyTime() -> String {
+        // Calculate peak energy based on wake time (2-3 hours after waking)
+        let calendar = Calendar.current
+        let wakeHour = calendar.component(.hour, from: onboardingManager.wakeTime)
+
+        // Peak alertness occurs 2-3 hours after awakening
+        let peakStartHour = (wakeHour + 2) % 24
+        let peakEndHour = (wakeHour + 3) % 24
+
+        let formatter = DateFormatter()
+        formatter.dateFormat = "h a"
+
+        let startDate = calendar.date(bySettingHour: peakStartHour, minute: 0, second: 0, of: Date()) ?? Date()
+        let endDate = calendar.date(bySettingHour: peakEndHour, minute: 0, second: 0, of: Date()) ?? Date()
+
+        let startTime = formatter.string(from: startDate)
+        let endTime = formatter.string(from: endDate)
+
+        return "\(startTime)-\(endTime)"
+    }
 }
 
 // MARK: - Step 3: Goals Question
@@ -2120,7 +2315,7 @@ struct GoalsStepView: View {
             // Progress Indicator
             VStack(spacing: 8) {
                 HStack {
-                    Text("Step \(onboardingManager.currentStep + 1) of \(OnboardingStep.allCases.count)")
+                    Text("Step \(onboardingManager.currentStep) of 6")
                         .font(.caption)
                         .fontWeight(.medium)
                         .foregroundColor(.secondary)
@@ -2251,429 +2446,6 @@ struct GoalsStepView: View {
 
     private var canContinue: Bool {
         !onboardingManager.selectedGoals.isEmpty
-    }
-}
-
-// MARK: - Step 5: Focus Block Creation
-struct FocusBlockStepView: View {
-    @ObservedObject var onboardingManager: OnboardingManager
-    let onNext: () -> Void
-    let onBack: () -> Void
-    let focusBlockManager: FocusBlockManager
-    let calendarManager: CalendarManager
-
-    @State private var showSmartCreator = false
-
-    var body: some View {
-        VStack(spacing: 0) {
-            // Progress Indicator
-            VStack(spacing: 8) {
-                HStack {
-                    Text("Step \(onboardingManager.currentStep + 1) of \(OnboardingStep.allCases.count)")
-                        .font(.caption)
-                        .fontWeight(.medium)
-                        .foregroundColor(.secondary)
-                    Spacer()
-                }
-
-                ProgressView(value: onboardingManager.progress)
-                    .progressViewStyle(LinearProgressViewStyle(tint: Color.primaryRed))
-                    .scaleEffect(x: 1, y: 0.5, anchor: .center)
-            }
-            .padding(.horizontal, 32)
-            .padding(.top, 20)
-
-            Spacer()
-
-            // Instruction
-            VStack(alignment: .leading, spacing: 24) {
-                Text("Schedule Your First Focus Block")
-                    .font(.system(size: 32, weight: .bold))
-                    .foregroundColor(.primary)
-
-                Text("Let's schedule your first high-performance work session at an optimal time")
-                    .font(.title3)
-                    .foregroundColor(.secondary)
-
-                Button(action: {
-                    showSmartCreator = true
-                    HapticManager.shared.impact(style: .medium)
-                }) {
-                    HStack {
-                        Image(systemName: "calendar.badge.plus")
-                        Text("Create Focus Block")
-                    }
-                    .font(.headline)
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 16)
-                    .background(
-                        RoundedRectangle(cornerRadius: 14)
-                            .fill(Color.primaryRed)
-                    )
-                }
-            }
-            .padding(.horizontal, 32)
-
-            Spacer()
-
-            // Navigation Buttons
-            HStack(spacing: 16) {
-                Button(action: {
-                    HapticManager.shared.impact(style: .light)
-                    onBack()
-                }) {
-                    HStack {
-                        Image(systemName: "chevron.left")
-                        Text("Back")
-                    }
-                    .font(.headline)
-                    .foregroundColor(.primary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 16)
-                    .background(
-                        RoundedRectangle(cornerRadius: 14)
-                            .stroke(Color.gray.opacity(0.3), lineWidth: 1)
-                    )
-                }
-
-                Button(action: {
-                    HapticManager.shared.notification(type: .success)
-                    onNext()
-                }) {
-                    Text("Skip for Now")
-                        .font(.headline)
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                        .background(
-                            RoundedRectangle(cornerRadius: 14)
-                                .fill(Color.gray)
-                        )
-                }
-            }
-            .padding(.horizontal, 32)
-            .padding(.bottom, 48)
-        }
-        .background(
-            LinearGradient(
-                gradient: Gradient(colors: [Color.gradientStart, Color.gradientEnd]),
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        )
-        .sheet(isPresented: $showSmartCreator) {
-            NavigationView {
-                SmartFocusBlockCreator(
-                    focusBlockManager: focusBlockManager,
-                    calendarManager: calendarManager,
-                    config: SmartFocusBlockCreatorConfig(
-                        preselectedType: nil,
-                        preferredStartTime: onboardingManager.magicMomentResult?.optimalTime,
-                        source: .user
-                    ),
-                    energyDisplayMode: false
-                )
-                .navigationBarItems(
-                    leading: Button("Cancel") {
-                        showSmartCreator = false
-                    },
-                    trailing: Button("Done") {
-                        onboardingManager.hasCreatedFirstFocusBlock = true
-                        showSmartCreator = false
-                        onNext()
-                    }
-                )
-            }
-        }
-    }
-}
-
-// MARK: - Step 4: Energy Blueprint (renamed from Magic Moment)
-struct EnergyBlueprintStepView: View {
-    @ObservedObject var onboardingManager: OnboardingManager
-    let onNext: () -> Void
-    let onBack: () -> Void
-    let locationManager: LocationManager
-    let focusBlockManager: FocusBlockManager
-    @State private var isAnimated = false
-
-    var body: some View {
-        VStack(spacing: 0) {
-            // Header with back button
-            HStack {
-                Button(action: {
-                    HapticManager.shared.impact(style: .light)
-                    onBack()
-                }) {
-                    Image(systemName: "chevron.left")
-                        .font(.title3)
-                        .foregroundColor(.primary)
-                }
-
-                Spacer()
-
-                Text("Your Magic Moment")
-                    .font(.headline)
-                    .fontWeight(.semibold)
-
-                Spacer()
-
-                // Invisible button for balance
-                Button(action: {}) {
-                    Image(systemName: "chevron.left")
-                        .font(.title3)
-                        .foregroundColor(.clear)
-                }
-                .disabled(true)
-            }
-            .padding(.horizontal, 24)
-            .padding(.top, 20)
-
-            Spacer()
-
-            if !onboardingManager.hasGeneratedMagicMoment {
-                // Before Magic Moment
-                VStack(spacing: 32) {
-                    // TCM Character Display
-                    VStack(spacing: 16) {
-                        ZStack {
-                            Circle()
-                                .fill(
-                                    LinearGradient(
-                                        gradient: Gradient(colors: [Color.primaryRed.opacity(0.1), Color.orange.opacity(0.1)]),
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    )
-                                )
-                                .frame(width: 120, height: 120)
-                                .scaleEffect(isAnimated ? 1.1 : 1.0)
-                                .animation(.easeInOut(duration: 2.0).repeatForever(autoreverses: true), value: isAnimated)
-
-                            Text("✨")
-                                .font(.system(size: 48))
-                                .scaleEffect(isAnimated ? 1.2 : 1.0)
-                                .animation(.easeInOut(duration: 1.5).repeatForever(autoreverses: true), value: isAnimated)
-                        }
-
-                        Text("Analyzing your energy patterns...")
-                            .font(.title2)
-                            .fontWeight(.bold)
-                            .foregroundColor(.primary)
-
-                        Text("Using 5000-year-old Traditional Chinese Medicine wisdom to find your optimal times")
-                            .font(.body)
-                            .foregroundColor(.secondary)
-                            .multilineTextAlignment(.center)
-                            .lineLimit(3)
-                    }
-
-                    // Generate Magic Moment Button
-                    Button(action: {
-                        withAnimation(.spring(response: 0.5, dampingFraction: 0.7)) {
-                            onboardingManager.generateMagicMoment()
-                            HapticManager.shared.notification(type: .success)
-                        }
-                    }) {
-                        Text("Discover My Optimal Time")
-                            .font(.headline)
-                            .foregroundColor(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 16)
-                            .background(
-                                RoundedRectangle(cornerRadius: 14)
-                                    .fill(
-                                        LinearGradient(
-                                            gradient: Gradient(colors: [Color.primaryRed, Color.orange]),
-                                            startPoint: .leading,
-                                            endPoint: .trailing
-                                        )
-                                    )
-                            )
-                    }
-                }
-                .padding(.horizontal, 24)
-
-            } else {
-                // After Magic Moment - Show Professional Results
-                if let prediction = onboardingManager.magicMomentResult {
-                    ScrollView {
-                        VStack(spacing: 24) {
-                            // Header
-                            VStack(spacing: 12) {
-                                Text("Your Energy Blueprint ✨")
-                                    .font(.title)
-                                    .fontWeight(.bold)
-                                    .foregroundColor(Color.emeraldGreen)
-
-                                Text("Based on Traditional Chinese Medicine wisdom")
-                                    .font(.subheadline)
-                                    .foregroundColor(.secondary)
-                            }
-
-                            // TCM Energy Clock Integration
-                            VStack(spacing: 20) {
-                                TCMEnergyClock(
-                                    currentTime: Date(),
-                                    locationManager: locationManager,
-                                    focusBlockManager: focusBlockManager,
-                                    energyDisplayMode: false, // Show TCM mode for onboarding
-                                    autoSelectCurrentHour: false
-                                )
-                                .scaleEffect(0.85) // Slightly smaller for onboarding
-                                .clipped()
-                            }
-
-                            // Enhanced Prediction Details
-                            CardView {
-                                VStack(spacing: 16) {
-                                    HStack {
-                                        VStack(alignment: .leading, spacing: 8) {
-                                            Text("Your Next Optimal Time")
-                                                .font(.headline)
-                                                .fontWeight(.semibold)
-                                                .foregroundColor(.primary)
-
-                                            HStack(spacing: 12) {
-                                                Text(prediction.tcmCharacter)
-                                                    .font(.system(size: 28, design: .rounded))
-                                                    .fontWeight(.bold)
-                                                    .foregroundColor(Color.emeraldGreen)
-
-                                                VStack(alignment: .leading, spacing: 2) {
-                                                    Text(DateFormatter.timeFormatter.string(from: prediction.optimalTime))
-                                                        .font(.title2)
-                                                        .fontWeight(.bold)
-                                                        .foregroundColor(.primary)
-
-                                                    Text(prediction.tcmPhase)
-                                                        .font(.caption)
-                                                        .fontWeight(.medium)
-                                                        .foregroundColor(Color.primaryRed)
-                                                }
-                                            }
-                                        }
-
-                                        Spacer()
-
-                                        VStack(spacing: 8) {
-                                            Circle()
-                                                .fill(Color.emeraldGreen)
-                                                .frame(width: 12, height: 12)
-
-                                            Text(prediction.energyLevel)
-                                                .font(.caption)
-                                                .fontWeight(.semibold)
-                                                .foregroundColor(Color.emeraldGreen)
-                                        }
-                                    }
-
-                                    Divider()
-
-                                    VStack(alignment: .leading, spacing: 8) {
-                                        Text("Recommendation")
-                                            .font(.subheadline)
-                                            .fontWeight(.semibold)
-                                            .foregroundColor(.primary)
-
-                                        Text(prediction.explanation)
-                                            .font(.body)
-                                            .foregroundColor(.secondary)
-                                            .multilineTextAlignment(.leading)
-                                    }
-
-                                    HStack(spacing: 16) {
-                                        VStack(spacing: 4) {
-                                            Image(systemName: "target")
-                                                .font(.title3)
-                                                .foregroundColor(Color.primaryRed)
-                                            Text("Best For")
-                                                .font(.caption)
-                                                .fontWeight(.medium)
-                                                .foregroundColor(.secondary)
-                                            Text(prediction.activityType)
-                                                .font(.subheadline)
-                                                .fontWeight(.semibold)
-                                                .foregroundColor(.primary)
-                                                .multilineTextAlignment(.center)
-                                        }
-                                        .frame(maxWidth: .infinity)
-
-                                        VStack(spacing: 4) {
-                                            Image(systemName: "checkmark.seal.fill")
-                                                .font(.title3)
-                                                .foregroundColor(Color.emeraldGreen)
-                                            Text("Confidence")
-                                                .font(.caption)
-                                                .fontWeight(.medium)
-                                                .foregroundColor(.secondary)
-                                            Text("High")
-                                                .font(.subheadline)
-                                                .fontWeight(.semibold)
-                                                .foregroundColor(Color.emeraldGreen)
-                                        }
-                                        .frame(maxWidth: .infinity)
-                                    }
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 24)
-                    }
-                }
-            }
-
-            Spacer()
-
-            // Navigation Buttons
-            HStack(spacing: 16) {
-                Button(action: {
-                    HapticManager.shared.impact(style: .light)
-                    onBack()
-                }) {
-                    HStack {
-                        Image(systemName: "chevron.left")
-                        Text("Back")
-                    }
-                    .font(.headline)
-                    .foregroundColor(.primary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 16)
-                    .background(
-                        RoundedRectangle(cornerRadius: 14)
-                            .stroke(Color.gray.opacity(0.3), lineWidth: 1)
-                    )
-                }
-
-                Button(action: {
-                    HapticManager.shared.notification(type: .success)
-                    onNext()
-                }) {
-                    Text("Continue")
-                        .font(.headline)
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                        .background(
-                            RoundedRectangle(cornerRadius: 14)
-                                .fill(Color.primaryRed)
-                        )
-                }
-            }
-            .padding(.horizontal, 32)
-            .padding(.bottom, 48)
-        }
-        .background(
-            LinearGradient(
-                gradient: Gradient(colors: [Color.gradientStart, Color.gradientEnd]),
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        )
-        .onAppear {
-            withAnimation(.easeOut(duration: 0.8)) {
-                isAnimated = true
-            }
-        }
     }
 }
 
@@ -2819,159 +2591,6 @@ struct FocusBlockCreationView: View {
         print("⏱️ Duration: \(selectedDuration) minutes")
         print("🕐 Time: \(DateFormatter.timeFormatter.string(from: prediction.optimalTime))")
         print("🌀 TCM Phase: \(prediction.tcmPhase)")
-    }
-}
-
-// MARK: - Optional Permissions Step (Step 2)
-struct OptionalPermissionsStepView: View {
-    let onNext: () -> Void
-    let onBack: () -> Void
-    @State private var notificationsEnabled = false
-    @State private var calendarEnabled = false
-
-    var body: some View {
-        VStack(spacing: 0) {
-            // Header with back button
-            HStack {
-                Button(action: {
-                    HapticManager.shared.impact(style: .light)
-                    onBack()
-                }) {
-                    Image(systemName: "chevron.left")
-                        .font(.title3)
-                        .foregroundColor(.primary)
-                }
-
-                Spacer()
-
-                Text("Almost Ready!")
-                    .font(.headline)
-                    .fontWeight(.semibold)
-
-                Spacer()
-
-                // Invisible button for balance
-                Button(action: {}) {
-                    Image(systemName: "chevron.left")
-                        .font(.title3)
-                        .foregroundColor(.clear)
-                }
-                .disabled(true)
-            }
-            .padding(.horizontal, 24)
-            .padding(.top, 20)
-
-            Spacer()
-
-            // Content
-            VStack(spacing: 32) {
-                // Success animation
-                VStack(spacing: 16) {
-                    ZStack {
-                        Circle()
-                            .fill(
-                                LinearGradient(
-                                    gradient: Gradient(colors: [Color.emeraldGreen.opacity(0.2), Color.skyBlue.opacity(0.2)]),
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                            .frame(width: 100, height: 100)
-
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 48))
-                            .foregroundColor(Color.emeraldGreen)
-                    }
-
-                    Text("Your Personal Coach is Ready!")
-                        .font(.title2)
-                        .fontWeight(.bold)
-                        .foregroundColor(.primary)
-
-                    Text("To make your experience even better, you can optionally enable these features:")
-                        .font(.body)
-                        .foregroundColor(.secondary)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(3)
-                }
-
-                // Optional permissions with clear value propositions
-                VStack(spacing: 16) {
-                    // Notifications
-                    OnboardingPermissionCard(
-                        icon: "bell.fill",
-                        title: "Gentle Reminders",
-                        subtitle: "Get notified 5 minutes before your focus blocks",
-                        benefit: "Never miss your optimal energy times",
-                        isEnabled: $notificationsEnabled,
-                        action: {
-                            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound]) { granted, _ in
-                                DispatchQueue.main.async {
-                                    notificationsEnabled = granted
-                                    if granted {
-                                        HapticManager.shared.notification(type: .success)
-                                    }
-                                }
-                            }
-                        }
-                    )
-
-                    // Calendar Integration
-                    OnboardingPermissionCard(
-                        icon: "calendar",
-                        title: "Calendar Sync",
-                        subtitle: "Sync focus blocks with your existing calendar",
-                        benefit: "Avoid conflicts and seamless scheduling",
-                        isEnabled: $calendarEnabled,
-                        action: {
-                            // Calendar permission would be requested here
-                            calendarEnabled.toggle()
-                            HapticManager.shared.impact(style: .light)
-                        }
-                    )
-                }
-            }
-            .padding(.horizontal, 24)
-
-            Spacer()
-
-            // Continue Button
-            VStack(spacing: 12) {
-                Button(action: {
-                    HapticManager.shared.notification(type: .success)
-                    onNext()
-                }) {
-                    Text("Start Using My Coach")
-                        .font(.headline)
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                        .background(
-                            RoundedRectangle(cornerRadius: 14)
-                                .fill(
-                                    LinearGradient(
-                                        gradient: Gradient(colors: [Color.primaryRed, Color.orange]),
-                                        startPoint: .leading,
-                                        endPoint: .trailing
-                                    )
-                                )
-                        )
-                }
-
-                Text("You can always change these settings later")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-            }
-            .padding(.horizontal, 24)
-            .padding(.bottom, 40)
-        }
-        .background(
-            LinearGradient(
-                gradient: Gradient(colors: [Color.gradientStart, Color.gradientEnd]),
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        )
     }
 }
 
@@ -3452,7 +3071,7 @@ struct MainAppView: View {
                     CoachView(focusBlockManager: focusBlockManager, energyDisplayMode: energyDisplayMode)
                         .tag(Tab.coach)
 
-                    ProfileView()
+                    ProfileView(focusBlockManager: focusBlockManager)
                         .tag(Tab.profile)
                 }
                 .tabViewStyle(PageTabViewStyle(indexDisplayMode: .never))
@@ -12522,6 +12141,7 @@ struct SleepRecommendationCard: View {
     }
 }
 struct ProfileView: View {
+    let focusBlockManager: FocusBlockManager
     @State private var notificationsEnabled = true
     @State private var locationEnabled = true
     @State private var healthKitEnabled = true
@@ -12529,6 +12149,7 @@ struct ProfileView: View {
     @State private var darkModeEnabled = false
     @State private var showingEditProfile = false
     @State private var showingPrivacySettings = false
+    @State private var showingEnergyDebug = false
     @Environment(\.colorScheme) var colorScheme
     @AppStorage("isDarkMode") private var isDarkMode = false
     @AppStorage("energyDisplayMode") private var energyDisplayMode = false // false = TCM, true = Smart
@@ -12671,20 +12292,6 @@ struct ProfileView: View {
                     .padding(.horizontal, 24)
                 }
 
-                // Goals Section
-                VStack(alignment: .leading, spacing: 16) {
-                    Text("Your Goals")
-                        .font(.headline)
-                        .padding(.horizontal, 24)
-
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                        ForEach(getUserGoals(), id: \.self) { goal in
-                            GoalProgressCard(goal: goal)
-                        }
-                    }
-                    .padding(.horizontal, 24)
-                }
-
                 // App Info
                 VStack(alignment: .leading, spacing: 16) {
                     Text("About")
@@ -12753,6 +12360,32 @@ struct ProfileView: View {
                     .padding(.horizontal, 24)
                 }
 
+                // Developer Tools
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Developer")
+                        .font(.headline)
+                        .padding(.horizontal, 24)
+
+                    VStack(spacing: 8) {
+                        SettingsRow(
+                            icon: "hammer.fill",
+                            title: "Energy Debug",
+                            subtitle: "View energy scores and initialization",
+                            titleColor: .purple
+                        ) {
+                            Button(action: {
+                                HapticManager.shared.impact(style: .light)
+                                showingEnergyDebug = true
+                            }) {
+                                Image(systemName: "chevron.right")
+                                    .foregroundColor(.secondary)
+                                    .font(.caption)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 24)
+                }
+
                 // Danger Zone
                 VStack(alignment: .leading, spacing: 16) {
                     Text("Data Management")
@@ -12806,6 +12439,14 @@ struct ProfileView: View {
         }
         .sheet(isPresented: $showingPrivacySettings) {
             PrivacySettingsView()
+        }
+        .sheet(isPresented: $showingEnergyDebug) {
+            NavigationView {
+                EnergyDebugView(focusBlockManager: focusBlockManager)
+                    .navigationBarItems(trailing: Button("Done") {
+                        showingEnergyDebug = false
+                    })
+            }
         }
     }
 
@@ -12925,26 +12566,24 @@ struct ProfileView: View {
             return String(name.prefix(2)).uppercased()
         }
     }
-
-    private func getUserGoals() -> [String] {
-        return UserDefaults.standard.stringArray(forKey: "userGoals") ?? ["sleep", "clarity"]
-    }
 }
 
 // MARK: - Edit Profile View
 struct EditProfileView: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var name = UserDefaults.standard.string(forKey: "userName") ?? ""
-    @State private var wakeTime = UserDefaults.standard.object(forKey: "wakeTime") as? Date ?? Date()
-    @State private var sleepTime = UserDefaults.standard.object(forKey: "sleepTime") as? Date ?? Date()
-    @State private var selectedGoals: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "userGoals") ?? ["sleep", "clarity"])
+    @ObservedObject private var prefs = UserPreferencesManager.shared
+    @State private var name: String
+    @State private var wakeTime: Date
+    @State private var sleepTime: Date
+    @State private var selectedGoals: Set<ProductivityGoal>
 
-    let goals = [
-        ("bed.double.fill", "Better Sleep", "sleep"),
-        ("brain.head.profile", "Mental Clarity", "clarity"),
-        ("figure.run", "Peak Performance", "performance"),
-        ("heart.circle", "Stress Management", "stress")
-    ]
+    init() {
+        let preferences = UserPreferencesManager.shared
+        _name = State(initialValue: preferences.userName)
+        _wakeTime = State(initialValue: preferences.wakeTime)
+        _sleepTime = State(initialValue: preferences.sleepTime)
+        _selectedGoals = State(initialValue: preferences.selectedGoals)
+    }
 
     var body: some View {
         NavigationView {
@@ -12988,20 +12627,47 @@ struct EditProfileView: View {
                         Text("Your Goals")
                             .font(.headline)
 
-                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                            ForEach(goals, id: \.2) { icon, title, id in
-                                GoalCard(
-                                    icon: icon,
-                                    title: title,
-                                    isSelected: selectedGoals.contains(id),
-                                    action: {
-                                        if selectedGoals.contains(id) {
-                                            selectedGoals.remove(id)
-                                        } else {
-                                            selectedGoals.insert(id)
+                        VStack(spacing: 12) {
+                            ForEach(ProductivityGoal.allCases, id: \.self) { goal in
+                                Button(action: {
+                                    if selectedGoals.contains(goal) {
+                                        selectedGoals.remove(goal)
+                                    } else {
+                                        selectedGoals.insert(goal)
+                                    }
+                                    HapticManager.shared.impact(style: .light)
+                                }) {
+                                    HStack(spacing: 12) {
+                                        Image(systemName: goal.icon)
+                                            .font(.title3)
+                                            .foregroundColor(selectedGoals.contains(goal) ? .white : .primaryRed)
+                                            .frame(width: 32)
+
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(goal.rawValue)
+                                                .font(.headline)
+                                                .foregroundColor(selectedGoals.contains(goal) ? .white : .primary)
+
+                                            Text(goal.description)
+                                                .font(.caption)
+                                                .foregroundColor(selectedGoals.contains(goal) ? .white.opacity(0.9) : .secondary)
+                                        }
+
+                                        Spacer()
+
+                                        if selectedGoals.contains(goal) {
+                                            Image(systemName: "checkmark.circle.fill")
+                                                .font(.title3)
+                                                .foregroundColor(.white)
                                         }
                                     }
-                                )
+                                    .padding()
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 12)
+                                            .fill(selectedGoals.contains(goal) ? Color.primaryRed : Color(.systemGray6))
+                                    )
+                                }
+                                .buttonStyle(PlainButtonStyle())
                             }
                         }
                     }
@@ -13029,10 +12695,10 @@ struct EditProfileView: View {
     }
 
     private func saveProfile() {
-        UserDefaults.standard.set(name, forKey: "userName")
-        UserDefaults.standard.set(wakeTime, forKey: "wakeTime")
-        UserDefaults.standard.set(sleepTime, forKey: "sleepTime")
-        UserDefaults.standard.set(Array(selectedGoals), forKey: "userGoals")
+        prefs.userName = name
+        prefs.wakeTime = wakeTime
+        prefs.sleepTime = sleepTime
+        prefs.selectedGoals = selectedGoals
         HapticManager.shared.notification(type: .success)
     }
 }
@@ -13092,49 +12758,6 @@ struct SettingsRow<ActionView: View>: View {
                 }
             }
             .frame(height: 80)
-        }
-    }
-}
-
-struct GoalProgressCard: View {
-    let goal: String
-
-    private var goalInfo: (title: String, icon: String, progress: Double) {
-        switch goal {
-        case "sleep":
-            return ("Better Sleep", "bed.double.fill", 0.75)
-        case "clarity":
-            return ("Mental Clarity", "brain.head.profile", 0.60)
-        case "performance":
-            return ("Peak Performance", "figure.run", 0.85)
-        case "stress":
-            return ("Stress Management", "heart.circle", 0.45)
-        default:
-            return ("Wellness", "heart.fill", 0.50)
-        }
-    }
-
-    var body: some View {
-        CardView {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Image(systemName: goalInfo.icon)
-                        .foregroundColor(.primaryRed)
-                        .font(.title3)
-                    Spacer()
-                    Text("\(Int(goalInfo.progress * 100))%")
-                        .font(.caption)
-                        .fontWeight(.semibold)
-                        .foregroundColor(.primaryRed)
-                }
-
-                Text(goalInfo.title)
-                    .font(.headline)
-
-                ProgressView(value: goalInfo.progress)
-                    .progressViewStyle(LinearProgressViewStyle(tint: .primaryRed))
-                    .scaleEffect(y: 0.5)
-            }
         }
     }
 }
@@ -13650,10 +13273,88 @@ class FocusBlockManager: ObservableObject {
         loadEnergyProfiles()
         loadActivityEnergyProfiles()
         generateEnergyInsights()
+        initializeSmartModeBaseline()
     }
 
     func setCalendarManager(_ calendarManager: CalendarManager) {
         self.calendarManager = calendarManager
+    }
+
+    // MARK: - Smart Mode Baseline Initialization
+    func initializeSmartModeBaseline() {
+        // Only initialize once after onboarding
+        guard !UserDefaults.standard.bool(forKey: "smartModeInitialized") else { return }
+
+        let prefs = UserPreferencesManager.shared
+
+        // Only initialize if user has completed onboarding with energy data
+        guard !prefs.personalEnergyPeaks.isEmpty || !prefs.personalEnergySlugs.isEmpty else { return }
+
+        // Map onboarding activity IDs to FocusBlockType
+        let activityMapping: [String: FocusBlockType] = [
+            "deepWork": .deepWork,
+            "creative": .creative,
+            "learning": .learning,
+            "meeting": .meeting,
+            "admin": .admin,
+            "exercise": .exercise
+        ]
+
+        // Get user's high-energy activities
+        let highEnergyFocusTypes = prefs.highEnergyActivities.compactMap { activityMapping[$0] }
+
+        // Initialize activity-specific energy profiles
+        for focusType in highEnergyFocusTypes {
+            // Initialize profile dictionary if needed
+            if activityEnergyProfiles[focusType] == nil {
+                activityEnergyProfiles[focusType] = [:]
+            }
+
+            // Set high energy scores for peak hours
+            for hour in prefs.personalEnergyPeaks {
+                if activityEnergyProfiles[focusType]![hour] == nil {
+                    activityEnergyProfiles[focusType]![hour] = EnergyProfile(hour: hour)
+                }
+                // Initialize with high score (5/6) for peak energy
+                activityEnergyProfiles[focusType]![hour]?.addFeedback(score: 5)
+            }
+
+            // Set low energy scores for sluggish hours
+            for hour in prefs.personalEnergySlugs {
+                if activityEnergyProfiles[focusType]![hour] == nil {
+                    activityEnergyProfiles[focusType]![hour] = EnergyProfile(hour: hour)
+                }
+                // Initialize with low score (2/6) for sluggish energy
+                activityEnergyProfiles[focusType]![hour]?.addFeedback(score: 2)
+            }
+        }
+
+        // Also initialize general energy profiles (not activity-specific)
+        for hour in prefs.personalEnergyPeaks {
+            if energyProfiles[hour] == nil {
+                energyProfiles[hour] = EnergyProfile(hour: hour)
+            }
+            energyProfiles[hour]?.addFeedback(score: 5)
+        }
+
+        for hour in prefs.personalEnergySlugs {
+            if energyProfiles[hour] == nil {
+                energyProfiles[hour] = EnergyProfile(hour: hour)
+            }
+            energyProfiles[hour]?.addFeedback(score: 2)
+        }
+
+        // Save initialized profiles
+        saveEnergyProfiles()
+        saveActivityEnergyProfiles()
+
+        // Mark as initialized
+        UserDefaults.standard.set(true, forKey: "smartModeInitialized")
+
+        print("✅ Smart Mode baseline initialized with user's energy patterns")
+        print("   - Peak hours: \(prefs.personalEnergyPeaks)")
+        print("   - Sluggish hours: \(prefs.personalEnergySlugs)")
+        print("   - High-energy activities: \(prefs.highEnergyActivities)")
     }
 
     struct FocusBlock: Codable, Identifiable {
@@ -14333,7 +14034,7 @@ class FocusBlockManager: ObservableObject {
         return blendedScore
     }
 
-    private func getTCMEnergyScore(for hour: Int) -> Double {
+    func getTCMEnergyScore(for hour: Int) -> Double {
         // Convert existing energy level labels to numeric scores
         switch hour {
         case 0..<6: return 1.5  // Very Low to Low
@@ -15528,6 +15229,213 @@ struct LocationSunInfoSection: View {
     }
 }
 
+
+// MARK: - Energy Debug View
+struct EnergyDebugView: View {
+    let focusBlockManager: FocusBlockManager
+    @State private var selectedMode: EnergyMode = .tcm
+
+    enum EnergyMode: String, CaseIterable {
+        case tcm = "TCM Mode"
+        case smart = "Smart Mode"
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                // Mode Picker
+                Picker("Energy Mode", selection: $selectedMode) {
+                    ForEach(EnergyMode.allCases, id: \.self) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }
+                .pickerStyle(SegmentedPickerStyle())
+                .padding(.horizontal)
+
+                // User's Energy Preferences
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Your Energy Preferences")
+                        .font(.title2)
+                        .fontWeight(.bold)
+                        .padding(.horizontal)
+
+                    CardView {
+                        VStack(alignment: .leading, spacing: 12) {
+                            let prefs = UserPreferencesManager.shared
+
+                            Text("Peak Energy Hours:")
+                                .font(.headline)
+                            Text(prefs.personalEnergyPeaks.isEmpty ? "Not set" : prefs.personalEnergyPeaks.map { "\($0):00" }.joined(separator: ", "))
+                                .foregroundColor(.emeraldGreen)
+
+                            Divider()
+
+                            Text("Sluggish Hours:")
+                                .font(.headline)
+                            Text(prefs.personalEnergySlugs.isEmpty ? "Not set" : prefs.personalEnergySlugs.map { "\($0):00" }.joined(separator: ", "))
+                                .foregroundColor(.orange)
+
+                            Divider()
+
+                            Text("High Energy Activities:")
+                                .font(.headline)
+                            Text(prefs.highEnergyActivities.isEmpty ? "Not set" : prefs.highEnergyActivities.joined(separator: ", "))
+                                .foregroundColor(.primaryRed)
+                        }
+                    }
+                    .padding(.horizontal)
+                }
+
+                // Energy Scores by Hour
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Energy Scores (24 Hours)")
+                        .font(.title2)
+                        .fontWeight(.bold)
+                        .padding(.horizontal)
+
+                    ForEach(0..<24, id: \.self) { hour in
+                        HourEnergyDebugCard(
+                            hour: hour,
+                            focusBlockManager: focusBlockManager,
+                            showSmartMode: selectedMode == .smart
+                        )
+                    }
+                }
+
+                // Activity-Specific Energy (Smart Mode Only)
+                if selectedMode == .smart {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Activity-Specific Energy")
+                            .font(.title2)
+                            .fontWeight(.bold)
+                            .padding(.horizontal)
+
+                        let activityTypes: [FocusBlockManager.FocusBlockType] = [.deepWork, .creative, .learning, .meeting, .admin, .exercise]
+
+                        ForEach(activityTypes, id: \.self) { activityType in
+                            ActivityEnergyDebugCard(
+                                activityType: activityType,
+                                focusBlockManager: focusBlockManager
+                            )
+                        }
+                    }
+                }
+            }
+            .padding(.vertical)
+        }
+        .navigationTitle("Energy Debug")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+// MARK: - Hour Energy Debug Card
+struct HourEnergyDebugCard: View {
+    let hour: Int
+    let focusBlockManager: FocusBlockManager
+    let showSmartMode: Bool
+
+    var body: some View {
+        CardView {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("\(hour):00")
+                        .font(.headline)
+                        .fontWeight(.bold)
+
+                    if showSmartMode {
+                        let smartScore = focusBlockManager.getUserEnergyScore(for: hour)
+                        Text("Smart: \(String(format: "%.1f", smartScore))/6")
+                            .font(.subheadline)
+                            .foregroundColor(energyColor(smartScore))
+                    } else {
+                        let tcmScore = focusBlockManager.getTCMEnergyScore(for: hour)
+                        Text("TCM: \(String(format: "%.1f", tcmScore))/6")
+                            .font(.subheadline)
+                            .foregroundColor(energyColor(tcmScore))
+                    }
+                }
+
+                Spacer()
+
+                // Energy bar
+                let score = showSmartMode ?
+                    focusBlockManager.getUserEnergyScore(for: hour) :
+                    focusBlockManager.getTCMEnergyScore(for: hour)
+
+                GeometryReader { geometry in
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(energyColor(score))
+                        .frame(width: geometry.size.width * CGFloat(score / 6.0))
+                }
+                .frame(height: 20)
+            }
+        }
+        .padding(.horizontal)
+    }
+
+    func energyColor(_ score: Double) -> Color {
+        switch score {
+        case 5...6: return .red
+        case 4..<5: return .orange
+        case 3..<4: return .yellow
+        case 2..<3: return .cyan
+        case 1..<2: return .blue
+        default: return .blue.opacity(0.7)
+        }
+    }
+}
+
+// MARK: - Activity Energy Debug Card
+struct ActivityEnergyDebugCard: View {
+    let activityType: FocusBlockManager.FocusBlockType
+    let focusBlockManager: FocusBlockManager
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: activityType.icon)
+                    .foregroundColor(.primaryRed)
+                Text(activityType.rawValue)
+                    .font(.headline)
+                    .fontWeight(.bold)
+            }
+            .padding(.horizontal)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(0..<24, id: \.self) { hour in
+                        let score = focusBlockManager.getUserActivityEnergyScore(for: activityType, hour: hour)
+                        VStack(spacing: 4) {
+                            Text("\(hour)")
+                                .font(.caption2)
+                            Rectangle()
+                                .fill(energyColor(score))
+                                .frame(width: 30, height: CGFloat(score * 10))
+                            Text(String(format: "%.1f", score))
+                                .font(.caption2)
+                        }
+                    }
+                }
+                .padding(.horizontal)
+            }
+        }
+        .padding(.vertical, 8)
+        .background(Color(.systemGray6))
+        .cornerRadius(12)
+        .padding(.horizontal)
+    }
+
+    func energyColor(_ score: Double) -> Color {
+        switch score {
+        case 5...6: return .red
+        case 4..<5: return .orange
+        case 3..<4: return .yellow
+        case 2..<3: return .cyan
+        case 1..<2: return .blue
+        default: return .blue.opacity(0.7)
+        }
+    }
+}
 
 // MARK: - App Entry Point (Remove @main if using existing App file)
 // @main - Comment out since you already have CircadianOptimizerAppApp.swift with @main

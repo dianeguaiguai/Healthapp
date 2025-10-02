@@ -4,6 +4,7 @@ import SwiftUI
 struct CoachView: View {
     @ObservedObject var focusBlockManager: FocusBlockManager
     let energyDisplayMode: Bool
+    @ObservedObject private var userPrefs = UserPreferencesManager.shared
     @State private var selectedTimeRange: InsightsTimeRange = .week
     @State private var currentTime = Date()
 
@@ -111,6 +112,7 @@ struct EnergyActivityOptimizationCard: View {
     @ObservedObject var focusBlockManager: FocusBlockManager
     let energyDisplayMode: Bool
     let timeRange: CoachView.InsightsTimeRange
+    @ObservedObject private var userPrefs = UserPreferencesManager.shared
 
     var body: some View {
         CardView {
@@ -280,10 +282,11 @@ struct EnergyActivityOptimizationCard: View {
             timeFormatter.timeStyle = .short
             let blockTime = timeFormatter.string(from: block.startTime)
 
+            let peakWindow = userPrefs.peakEnergyWindow
             recommendations.append(OptimizationRecommendation(
                 id: "worst_misalignment",
                 icon: "exclamationmark.triangle.fill",
-                text: "Move \(block.type.rawValue) from \(blockTime) to higher energy period (9-11am or 15-17pm)",
+                text: "Move \(block.type.rawValue) from \(blockTime) to higher energy period (\(peakWindow) based on your wake time)",
                 priority: .high
             ))
         }
@@ -315,10 +318,11 @@ struct EnergyActivityOptimizationCard: View {
 
         // General suggestion if no specific misalignments found
         if recommendations.isEmpty {
+            let peakWindow = userPrefs.peakEnergyWindow
             recommendations.append(OptimizationRecommendation(
                 id: "general",
                 icon: "lightbulb.fill",
-                text: "Schedule demanding work (Deep Work, Learning) during 9-11am peak energy window",
+                text: "Schedule demanding work (Deep Work, Learning) during your \(peakWindow) peak energy window",
                 priority: .medium
             ))
         }
@@ -1984,6 +1988,7 @@ struct CoachingTip: View {
 // MARK: - Energy Optimization Tips Card
 struct EnergyOptimizationTipsCard: View {
     @ObservedObject var focusBlockManager: FocusBlockManager
+    @ObservedObject private var userPrefs = UserPreferencesManager.shared
 
     var body: some View {
         CardView {
@@ -2013,7 +2018,7 @@ struct EnergyOptimizationTipsCard: View {
 
                     OptimizationTip(
                         title: "Peak Performance Window",
-                        description: "Schedule your most challenging tasks during your 9-11 AM peak energy window.",
+                        description: "Schedule your most challenging tasks during your \(userPrefs.peakEnergyWindow) peak energy window (based on your wake time).",
                         action: "Reschedule tasks"
                     )
                 }
@@ -2236,6 +2241,7 @@ struct ActivityPerformanceRow: View {
 struct DailyCoachingMessageCard: View {
     @ObservedObject var focusBlockManager: FocusBlockManager
     let energyDisplayMode: Bool
+    @ObservedObject private var userPrefs = UserPreferencesManager.shared
     @State private var currentTime = Date()
 
     var body: some View {
@@ -2320,12 +2326,28 @@ struct DailyCoachingMessageCard: View {
         let currentPhase = getCurrentTCMPhase()
         let energyLevel = getCurrentEnergyLevel()
 
+        // Personalize with user's name and goals
+        let greeting = userPrefs.userName.isEmpty ? getTimeBasedGreeting() : "\(getTimeBasedGreeting()), \(userPrefs.userName.components(separatedBy: " ").first ?? userPrefs.userName)!"
+        let goalContext = getGoalContextMessage()
+
         // Generate personalized coaching using structured templates (not GenAI)
         // This ensures consistent quality, proper punctuation, privacy, and reliability
         if let recentPerformance = getRecentPerformanceInsight() {
-            return "\(getTimeBasedGreeting()) Based on your recent focus blocks, \(recentPerformance). Right now during \(currentPhase.name), your energy is \(energyLevel.lowercased()) — \(getEnergyBasedAdvice())."
+            return "\(greeting) Based on your recent focus blocks, \(recentPerformance). Right now during \(currentPhase.name), your energy is \(energyLevel.lowercased()) — \(getEnergyBasedAdvice()). \(goalContext)"
         } else {
-            return "\(getTimeBasedGreeting()) Welcome to \(currentPhase.name). Your energy is \(energyLevel.lowercased()) — \(getEnergyBasedAdvice())."
+            return "\(greeting) Welcome to \(currentPhase.name). Your energy is \(energyLevel.lowercased()) — \(getEnergyBasedAdvice()). \(goalContext)"
+        }
+    }
+
+    private func getGoalContextMessage() -> String {
+        let primaryGoal = userPrefs.primaryGoal
+        switch primaryGoal {
+        case .focus:
+            return "Your focus goal: \(primaryGoal.coachingFocus)."
+        case .energy:
+            return "Your energy goal: \(primaryGoal.coachingFocus)."
+        case .balance:
+            return "Your balance goal: \(primaryGoal.coachingFocus)."
         }
     }
 
@@ -2384,15 +2406,31 @@ struct DailyCoachingMessageCard: View {
     private func getActionSuggestion() -> String? {
         let hour = Calendar.current.component(.hour, from: currentTime)
         let energyLevel = getCurrentEnergyLevel()
+        let peakHours = userPrefs.peakEnergyHours
 
-        // Suggest actions based on current time and energy
+        // Check if we're in user's personalized peak energy window
+        let isInPeakWindow = peakHours.contains(hour) || peakHours.contains(hour - 1)
+
+        // Suggest actions based on current time, energy, and user goals
+        let primaryGoal = userPrefs.primaryGoal
+
+        if isInPeakWindow && energyLevel == "High" {
+            switch primaryGoal {
+            case .focus:
+                return "Schedule a 90-minute deep work block now (your peak hours)"
+            case .energy:
+                return "Tackle your most demanding tasks during this energy peak"
+            case .balance:
+                return "Optimize this peak time: deep work or creative projects"
+            }
+        }
+
+        // Other time-based suggestions
         switch hour {
-        case 9..<11 where energyLevel == "High":
-            return "Schedule a 90-minute deep work block now"
         case 13..<15 where energyLevel == "Medium-Low":
             return "Perfect time for a 20-minute NSDR session"
-        case 15..<17 where energyLevel == "Medium-High":
-            return "Great time for learning or skill development"
+        case let h where peakHours.contains(h) && energyLevel != "High":
+            return "Usually your peak time — consider what might be affecting your energy"
         case 19..<21:
             return "Consider gentle reflection or planning tomorrow"
         default:
