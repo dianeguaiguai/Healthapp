@@ -928,14 +928,7 @@ private struct PerformancePreview: View {
 
     // Helper function to convert TCM energy level to numeric score
     private func convertTCMEnergyToScore(_ tcmLevel: String) -> Double {
-        switch tcmLevel {
-        case "High": return 5.0
-        case "Medium-High": return 4.0
-        case "Medium": return 3.0
-        case "Medium-Low": return 2.0
-        case "Low", "Very Low": return 1.0
-        default: return 3.0
-        }
+        return SmartRecommendationEngine.convertEnergyLevelToScore(tcmLevel)
     }
 
     // Helper function to convert numeric score to energy level label
@@ -1236,13 +1229,13 @@ struct SmartRecommendationEngine {
     static func getActivityEnergyDemand(for activity: ActivityType) -> Double {
         switch activity {
         case .deepWork: return 6.0
-        case .creative: return 6.0
-        case .physical: return 6.0
+        case .creative: return 5.0
+        case .physical: return 5.0
         case .learning: return 5.0
-        case .administrative: return 3.5
+        case .administrative: return 3.0
         case .social: return 4.0
-        case .recovery: return 2.0
-        case .meal: return 3.0
+        case .recovery: return 1.0
+        case .meal: return 2.0
         }
     }
 

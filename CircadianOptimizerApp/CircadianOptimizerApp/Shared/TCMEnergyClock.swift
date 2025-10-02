@@ -8,6 +8,7 @@ struct TCMEnergyClock: View {
     let locationManager: LocationManager
     let focusBlockManager: FocusBlockManager
     let energyDisplayMode: Bool // false = TCM, true = Smart
+    let autoSelectCurrentHour: Bool // Auto-select current hour on appear
     @State private var selectedHour: Int? = nil
     @State private var potentialActivityType: ActivityType = .deepWork
 
@@ -89,6 +90,12 @@ struct TCMEnergyClock: View {
 
             // TCM Energy Legend
             TCMEnergyLegend()
+            
+            // Footnote instruction
+            Text("Click the hour circle to see more")
+                .font(.caption2)
+                .foregroundColor(.secondary)
+                .multilineTextAlignment(.center)
 
             // Selected hour details with TCM information
             if let selectedHour = selectedHour {
@@ -102,6 +109,12 @@ struct TCMEnergyClock: View {
                 )
                 .transition(.opacity)
                 .animation(.easeInOut(duration: 0.3), value: selectedHour)
+            }
+        }
+        .onAppear {
+            if autoSelectCurrentHour {
+                let currentHour = Calendar.current.component(.hour, from: currentTime)
+                selectedHour = currentHour
             }
         }
     }

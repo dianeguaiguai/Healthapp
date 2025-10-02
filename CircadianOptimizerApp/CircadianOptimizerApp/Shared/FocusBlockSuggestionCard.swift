@@ -55,14 +55,7 @@ struct FocusBlockSuggestionCard: View {
 
     // Helper function to convert TCM energy level to numeric score
     private func convertTCMEnergyToScore(_ tcmLevel: String) -> Double {
-        switch tcmLevel {
-        case "High": return 5.0
-        case "Medium-High": return 4.0
-        case "Medium": return 3.0
-        case "Medium-Low": return 2.0
-        case "Low", "Very Low": return 1.0
-        default: return 3.0
-        }
+        return SmartRecommendationEngine.convertEnergyLevelToScore(tcmLevel)
     }
 
     // Helper function to convert numeric score to energy level label

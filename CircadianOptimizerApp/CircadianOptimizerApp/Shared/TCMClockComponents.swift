@@ -1,6 +1,227 @@
 import SwiftUI
 import Foundation
 
+// MARK: - Smart Energy Detail Content
+struct SmartEnergyDetailContent: View {
+    let hour: Int
+    let energyLevel: String
+    let energyColor: Color
+    let focusBlockManager: FocusBlockManager
+    
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            // Smart Energy Analysis
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Image(systemName: "person.circle")
+                        .foregroundColor(energyColor)
+                        .font(.caption)
+                    Text("Smart Energy Analysis")
+                        .font(.caption)
+                        .fontWeight(.semibold)
+                        .foregroundColor(energyColor)
+                }
+
+                Text("Based on your smart energy analysis and activity history, your energy level at \(hour):00 is predicted to be \(energyLevel.lowercased()).")
+                    .font(.subheadline)
+                    .foregroundColor(.primary)
+                    .multilineTextAlignment(.leading)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(energyColor.opacity(0.05))
+            .cornerRadius(8)
+            
+            // User's Usual Activities
+            if !getUserUsualActivities().isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Image(systemName: "clock.arrow.circlepath")
+                            .foregroundColor(.blue)
+                            .font(.caption)
+                        Text("Your Usual Activities")
+                            .font(.caption)
+                            .fontWeight(.semibold)
+                            .foregroundColor(.blue)
+                    }
+                    
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(getUserUsualActivities(), id: \.activity) { activity in
+                            HStack {
+                                Text("• \(activity.activity)")
+                                    .font(.caption)
+                                    .foregroundColor(.primary)
+                                Spacer()
+                                Text(activity.times)
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Color.blue.opacity(0.05))
+                .cornerRadius(8)
+            }
+            
+            // Recommended Activities for Now
+            let recommendations = getActivityRecommendations(for: hour)
+            if !recommendations.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Image(systemName: "lightbulb.fill")
+                            .foregroundColor(.orange)
+                            .font(.caption)
+                        Text("Recommended Activities for Now")
+                            .font(.caption)
+                            .fontWeight(.semibold)
+                            .foregroundColor(.orange)
+                    }
+                    
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(recommendations, id: \.activity) { recommendation in
+                            HStack(alignment: .top) {
+                                Text("• \(recommendation.activity)")
+                                    .font(.caption)
+                                    .foregroundColor(.primary)
+                                Spacer()
+                                Text(recommendation.reason)
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                                    .multilineTextAlignment(.trailing)
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Color.orange.opacity(0.05))
+                .cornerRadius(8)
+            }
+        }
+    }
+    
+    // MARK: - Helper Functions
+    
+    private func getUserUsualActivities() -> [(activity: String, times: String)] {
+        let recentBlocks = focusBlockManager.focusBlocks.filter { block in
+            // Get blocks from last 30 days
+            let thirtyDaysAgo = Calendar.current.date(byAdding: .day, value: -30, to: Date()) ?? Date()
+            return block.startTime >= thirtyDaysAgo
+        }
+        
+        // Group by activity type and hour
+        var activityHours: [FocusBlockManager.FocusBlockType: Set<Int>] = [:]
+        
+        for block in recentBlocks {
+            let hour = Calendar.current.component(.hour, from: block.startTime)
+            activityHours[block.type, default: Set<Int>()].insert(hour)
+        }
+        
+        // Convert to display format
+        var usualActivities: [(activity: String, times: String)] = []
+        
+        for (activityType, hours) in activityHours {
+            if hours.count >= 3 { // Only show if user has done this activity 3+ times
+                let sortedHours = hours.sorted()
+                let timeRanges = groupConsecutiveHours(sortedHours)
+                let timeString = timeRanges.map { range in
+                    if range.count == 1 {
+                        return "\(range.first!):00"
+                    } else {
+                        return "\(range.first!)-\(range.last!):00"
+                    }
+                }.joined(separator: ", ")
+                
+                usualActivities.append((
+                    activity: activityType.rawValue,
+                    times: timeString
+                ))
+            }
+        }
+        
+        return usualActivities.sorted { $0.activity < $1.activity }
+    }
+    
+    private func groupConsecutiveHours(_ hours: [Int]) -> [[Int]] {
+        var groups: [[Int]] = []
+        var currentGroup: [Int] = []
+        
+        for hour in hours {
+            if currentGroup.isEmpty || hour == currentGroup.last! + 1 {
+                currentGroup.append(hour)
+            } else {
+                if !currentGroup.isEmpty {
+                    groups.append(currentGroup)
+                }
+                currentGroup = [hour]
+            }
+        }
+        
+        if !currentGroup.isEmpty {
+            groups.append(currentGroup)
+        }
+        
+        return groups
+    }
+    
+    private func getActivityRecommendations(for hour: Int) -> [(activity: String, reason: String)] {
+        let currentEnergyScore = focusBlockManager.getUserEnergyScore(for: hour)
+        var recommendations: [(activity: String, reason: String)] = []
+        
+        // Get all activity types and their energy requirements
+        let activityTypes: [(type: FocusBlockManager.FocusBlockType, name: String, requirement: Double)] = [
+            (.deepWork, "Deep Work", 6.0),
+            (.creative, "Creative Work", 5.0),
+            (.exercise, "Physical Activity", 5.0),
+            (.learning, "Learning", 5.0),
+            (.meeting, "Social Activity", 4.0),
+            (.admin, "Administrative Tasks", 3.0),
+            (.meal, "Meal Time", 2.0),
+            (.recovery, "Recovery", 1.0)
+        ]
+        
+        // Find activities that match current energy level
+        for activity in activityTypes {
+            let energyDifference = abs(currentEnergyScore - activity.requirement)
+            let matchScore = max(0.0, 1.0 - (energyDifference / 5.0)) * 100
+            
+            if matchScore >= 70 { // Good match
+                let reason = getRecommendationReason(for: activity.type, hour: hour, matchScore: matchScore)
+                recommendations.append((
+                    activity: activity.name,
+                    reason: reason
+                ))
+            }
+        }
+        
+        // Sort by match score and return top 3
+        return Array(recommendations.prefix(3))
+    }
+    
+    private func getRecommendationReason(for activityType: FocusBlockManager.FocusBlockType, hour: Int, matchScore: Double) -> String {
+        switch activityType {
+        case .deepWork:
+            return "High energy period"
+        case .creative:
+            return "Creative peak time"
+        case .exercise:
+            return "Physical energy optimal"
+        case .learning:
+            return "Learning window"
+        case .meeting:
+            return "Social energy good"
+        case .admin:
+            return "Light task time"
+        case .meal:
+            return "Meal timing"
+        case .recovery:
+            return "Rest period"
+        }
+    }
+}
+
 // MARK: - TCM Energy Clock Components
 
 struct TCMClockTickMarksView: View {
@@ -425,26 +646,12 @@ struct TCMHourDetailView: View {
 
             // Description section
             if showSmartEnergy {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Image(systemName: "person.circle")
-                            .foregroundColor(energyColor)
-                            .font(.caption)
-                        Text("Smart Energy Analysis")
-                            .font(.caption)
-                            .fontWeight(.semibold)
-                            .foregroundColor(energyColor)
-                    }
-
-                    Text("Based on your smart energy analysis and activity history, your energy level at \(hour):00 is predicted to be \(energyLevel.lowercased()). This assessment uses AI to analyze your individual circadian rhythm and past performance data.")
-                        .font(.subheadline)
-                        .foregroundColor(.primary)
-                        .multilineTextAlignment(.leading)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(energyColor.opacity(0.05))
-                .cornerRadius(8)
+                SmartEnergyDetailContent(
+                    hour: hour,
+                    energyLevel: energyLevel,
+                    energyColor: energyColor,
+                    focusBlockManager: focusBlockManager
+                )
             } else {
                 Text(tcmInfo.description)
                     .font(.subheadline)
@@ -477,25 +684,25 @@ struct TCMHourDetailView: View {
                 .background(Color.blue.opacity(0.05))
                 .cornerRadius(8)
 
-                // Key Actions
+                // Recommended Activities (data-driven for both TCM and Smart modes)
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Image(systemName: "checkmark.circle")
+                        Image(systemName: "star.circle.fill")
                             .foregroundColor(.green)
                             .font(.caption)
-                        Text("Key Actions")
+                        Text("Recommended Activities")
                             .font(.caption)
                             .fontWeight(.semibold)
                             .foregroundColor(.green)
                     }
 
                     VStack(alignment: .leading, spacing: 4) {
-                        ForEach(tcmInfo.keyActions, id: \.self) { action in
+                        ForEach(getRecommendedActivities(for: hour), id: \.self) { activity in
                             HStack(alignment: .top, spacing: 8) {
                                 Text("•")
                                     .foregroundColor(.green)
                                     .font(.caption)
-                                Text(action)
+                                Text(activity)
                                     .font(.caption)
                                     .foregroundColor(.secondary)
                                     .multilineTextAlignment(.leading)
@@ -506,6 +713,31 @@ struct TCMHourDetailView: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .background(Color.green.opacity(0.05))
+                .cornerRadius(8)
+            }
+
+            // Smart Energy-specific sections (show when in smart energy mode)
+            if showSmartEnergy {
+                // Neuroscience Context for Smart Mode
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Image(systemName: "brain.head.profile")
+                            .foregroundColor(.blue)
+                            .font(.caption)
+                        Text("Neuroscience Context")
+                            .font(.caption)
+                            .fontWeight(.semibold)
+                            .foregroundColor(.blue)
+                    }
+
+                    Text(getSmartNeuroscienceContext(for: hour))
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .multilineTextAlignment(.leading)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Color.blue.opacity(0.05))
                 .cornerRadius(8)
             }
 
@@ -548,7 +780,65 @@ struct TCMHourDetailView: View {
         case .creative: return 6.0      // High energy for creativity
         }
     }
-    
+
+    // Get data-driven activity recommendations based on historical performance
+    private func getRecommendedActivities(for hour: Int) -> [String] {
+        // All possible activity types
+        let allActivities: [FocusBlockManager.FocusBlockType] = [.deepWork, .creative, .admin, .learning, .meeting, .exercise, .recovery]
+
+        // Calculate performance score for each activity at this hour
+        var activityScores: [(activity: FocusBlockManager.FocusBlockType, score: Double)] = []
+
+        for activityType in allActivities {
+            let score = focusBlockManager.getUserActivityEnergyScore(for: activityType, hour: hour)
+            activityScores.append((activity: activityType, score: score))
+        }
+
+        // Sort by score descending and take top 4
+        let topActivities = activityScores
+            .sorted { $0.score > $1.score }
+            .prefix(4)
+
+        // Convert to displayable strings with performance indicators
+        return topActivities.map { item in
+            let activityName = getActivityDisplayName(item.activity)
+            let percentage = Int(item.score / 6.0 * 100)
+            return "\(activityName) (\(percentage)% match)"
+        }
+    }
+
+    private func getActivityDisplayName(_ activity: FocusBlockManager.FocusBlockType) -> String {
+        switch activity {
+        case .deepWork: return "Deep Work"
+        case .creative: return "Creative Tasks"
+        case .admin: return "Administrative Work"
+        case .learning: return "Learning & Study"
+        case .exercise: return "Physical Exercise"
+        case .meeting: return "Meetings & Social"
+        case .recovery: return "Rest & Recovery"
+        case .meal: return "Meal Time"
+        }
+    }
+
+    // Get neuroscience context for Smart Energy mode
+    private func getSmartNeuroscienceContext(for hour: Int) -> String {
+        switch hour {
+        case 5..<7: return "Temperature minimum and critical circadian reset window. Cortisol begins rising to promote wakefulness."
+        case 7..<9: return "Post-cortisol peak optimal feeding window. Ghrelin (hunger hormone) naturally elevated, supporting nutrient absorption."
+        case 9..<11: return "4-6 hours post-temperature minimum. Peak alertness and dopamine sensitivity support complex cognitive tasks."
+        case 11..<13: return "Sustained cognitive peak period. Cortisol levels remain elevated, maintaining focus and alertness."
+        case 13..<15: return "Natural post-lunch adenosine accumulation causes alertness dip. Body temperature plateaus, reducing arousal."
+        case 15..<17: return "Afternoon body temperature peak. Optimal cardiovascular efficiency and muscle strength for physical performance."
+        case 17..<19: return "Secondary cognitive alertness window. Cortisol declining but still sufficient for learning and skill acquisition."
+        case 19..<21: return "Evening transition begins. Melatonin onset approaching. Light activities support natural wind-down."
+        case 21..<23: return "Melatonin production increases. Body temperature drops. Sleep pressure accumulates for optimal rest."
+        case 23, 0: return "Deep sleep phase. Growth hormone release peaks. Cellular repair and memory consolidation active."
+        case 1..<3: return "Deepest sleep stage. Liver detoxification active. Lowest body temperature of circadian cycle."
+        case 3..<5: return "REM sleep predominates. Breathing regulation critical. Preparing for natural circadian temperature rise."
+        default: return "Circadian rhythm transition period. Energy levels adjusting based on your personal patterns."
+        }
+    }
+
     private func getTCMInfo(for hour: Int) -> (organName: String, phaseName: String, character: String, description: String, hubermanContext: String, keyActions: [String], energyLevel: String) {
         switch hour {
         case 5..<7: return (
