@@ -102,24 +102,27 @@ struct WorkSchedule: Codable {
 
 // MARK: - Onboarding Models
 
-enum ProductivityGoal: String, CaseIterable {
-    case focus = "Focus & Deep Work"
-    case energy = "Energy Optimization"
-    case balance = "Work-Life Balance"
+enum ProductivityGoal: String, CaseIterable, Codable {
+    case sleep = "Better Sleep"
+    case clarity = "Mental Clarity"
+    case performance = "Peak Performance"
+    case stress = "Stress Management"
 
     var icon: String {
         switch self {
-        case .focus: return "brain.head.profile"
-        case .energy: return "bolt.fill"
-        case .balance: return "scale.3d"
+        case .sleep: return "bed.double.fill"
+        case .clarity: return "brain.head.profile"
+        case .performance: return "figure.run"
+        case .stress: return "heart.circle"
         }
     }
 
     var description: String {
         switch self {
-        case .focus: return "Maximize deep work and concentration"
-        case .energy: return "Optimize energy levels throughout the day"
-        case .balance: return "Balance productivity with well-being"
+        case .sleep: return "Improve sleep quality and duration"
+        case .clarity: return "Enhance focus and mental sharpness"
+        case .performance: return "Maximize productivity and achievement"
+        case .stress: return "Reduce stress and find balance"
         }
     }
 }

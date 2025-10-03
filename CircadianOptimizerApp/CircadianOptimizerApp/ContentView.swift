@@ -68,11 +68,13 @@ class TCMEnergyCalculator {
         var optimalHours: [Int] = []
 
         switch goal {
-        case .focus:
+        case .sleep:
+            optimalHours = [7, 15, 19, 21] // Active times for better sleep later
+        case .clarity:
             optimalHours = [9, 11, 15, 17] // Spleen, Heart, Bladder, Kidney times
-        case .energy:
+        case .performance:
             optimalHours = [7, 9, 19] // Stomach, Spleen, Pericardium times
-        case .balance:
+        case .stress:
             optimalHours = [9, 13, 17, 21] // Balanced throughout day
         }
 
@@ -122,21 +124,29 @@ class TCMEnergyCalculator {
         if hoursAfterWake < 0 { hoursAfterWake += 24 }
 
         switch goal {
-        case .focus:
+        case .sleep:
+            switch hoursAfterWake {
+            case 2..<4: return "Exercise & Movement"
+            case 4..<8: return "Active Work"
+            case 8..<10: return "Light Physical Activity"
+            case 10..<14: return "Relaxing Activities"
+            default: return "Restful Tasks"
+            }
+        case .clarity:
             switch hoursAfterWake {
             case 2..<4: return "Deep Work & Analysis"
             case 4..<6: return "Creative Projects"
             case 8..<10: return "Learning & Problem Solving"
             default: return "Focused Tasks"
             }
-        case .energy:
+        case .performance:
             switch tcmPhase.energyLevel {
-            case "High": return "High-Energy Activities"
+            case "High": return "High-Priority Tasks"
             case "Medium-High": return "Moderate Intensity Work"
             case "Medium": return "Steady Progress Tasks"
             default: return "Light Activities"
             }
-        case .balance:
+        case .stress:
             switch hoursAfterWake {
             case 2..<4: return "Important Work"
             case 6..<8: return "Administrative Tasks"

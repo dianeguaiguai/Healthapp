@@ -2342,12 +2342,14 @@ struct DailyCoachingMessageCard: View {
     private func getGoalContextMessage() -> String {
         let primaryGoal = userPrefs.primaryGoal
         switch primaryGoal {
-        case .focus:
-            return "Your focus goal: \(primaryGoal.coachingFocus)."
-        case .energy:
-            return "Your energy goal: \(primaryGoal.coachingFocus)."
-        case .balance:
-            return "Your balance goal: \(primaryGoal.coachingFocus)."
+        case .sleep:
+            return "Your sleep goal: \(primaryGoal.coachingFocus)."
+        case .clarity:
+            return "Your clarity goal: \(primaryGoal.coachingFocus)."
+        case .performance:
+            return "Your performance goal: \(primaryGoal.coachingFocus)."
+        case .stress:
+            return "Your stress management goal: \(primaryGoal.coachingFocus)."
         }
     }
 
@@ -2416,12 +2418,14 @@ struct DailyCoachingMessageCard: View {
 
         if isInPeakWindow && energyLevel == "High" {
             switch primaryGoal {
-            case .focus:
+            case .sleep:
+                return "Great energy for exercise - improves sleep quality later"
+            case .clarity:
                 return "Schedule a 90-minute deep work block now (your peak hours)"
-            case .energy:
+            case .performance:
                 return "Tackle your most demanding tasks during this energy peak"
-            case .balance:
-                return "Optimize this peak time: deep work or creative projects"
+            case .stress:
+                return "Optimize this peak time: focus work to reduce later stress"
             }
         }
 

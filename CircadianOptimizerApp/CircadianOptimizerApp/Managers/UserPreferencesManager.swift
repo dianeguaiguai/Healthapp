@@ -103,7 +103,7 @@ class UserPreferencesManager: ObservableObject {
 
     // MARK: - Computed Properties
     var primaryGoal: ProductivityGoal {
-        return selectedGoals.first ?? .focus
+        return selectedGoals.first ?? .clarity
     }
 
     var hoursOfSleep: Double {
@@ -236,16 +236,16 @@ class UserPreferencesManager: ObservableObject {
 
             for legacyGoal in legacyGoals {
                 switch legacyGoal.lowercased() {
-                case "focus", "deep work", "concentration":
-                    migratedGoals.insert(.focus)
+                case "sleep", "rest", "better sleep":
+                    migratedGoals.insert(.sleep)
+                case "clarity", "mental clarity", "focus", "deep work", "concentration":
+                    migratedGoals.insert(.clarity)
+                case "performance", "peak performance", "productivity":
+                    migratedGoals.insert(.performance)
+                case "stress", "stress management", "balance", "wellness", "harmony":
+                    migratedGoals.insert(.stress)
                 case "energy", "vitality", "stamina":
-                    migratedGoals.insert(.energy)
-                case "balance", "wellness", "harmony":
-                    migratedGoals.insert(.balance)
-                case "sleep", "rest":
-                    migratedGoals.insert(.balance) // Map sleep to balance
-                case "clarity", "mental clarity":
-                    migratedGoals.insert(.focus) // Map clarity to focus
+                    migratedGoals.insert(.performance) // Map energy to performance
                 default:
                     break
                 }
@@ -323,8 +323,8 @@ class UserPreferencesManager: ObservableObject {
         guard !userName.isEmpty else { return }
 
         // Generate energy prediction based on current time and wake schedule
-        // Use first selected goal, or default to focus if none selected
-        let primaryGoal = selectedGoals.first ?? .focus
+        // Use first selected goal, or default to clarity if none selected
+        let primaryGoal = selectedGoals.first ?? .clarity
         let prediction = TCMEnergyCalculator.generateEnergyPrediction(
             wakeTime: wakeTime,
             goal: primaryGoal,
@@ -397,23 +397,27 @@ class UserPreferencesManager: ObservableObject {
 extension ProductivityGoal {
     var displayDescription: String {
         switch self {
-        case .focus:
-            return "Maximize deep work sessions and maintain high concentration"
-        case .energy:
-            return "Optimize energy levels and maintain vitality throughout the day"
-        case .balance:
-            return "Balance productivity with rest, recovery, and well-being"
+        case .sleep:
+            return "Improve sleep quality, duration, and consistency for better rest"
+        case .clarity:
+            return "Maximize mental focus, concentration, and cognitive performance"
+        case .performance:
+            return "Achieve peak productivity and maximize task accomplishment"
+        case .stress:
+            return "Reduce stress levels and maintain emotional well-being"
         }
     }
 
     var coachingFocus: String {
         switch self {
-        case .focus:
-            return "deep work blocks, distraction management, and peak performance timing"
-        case .energy:
-            return "energy patterns, strategic breaks, and circadian rhythm optimization"
-        case .balance:
-            return "work-life harmony, stress management, and sustainable productivity"
+        case .sleep:
+            return "sleep schedule optimization, bedtime routines, and rest quality"
+        case .clarity:
+            return "deep work blocks, distraction management, and mental focus"
+        case .performance:
+            return "energy patterns, strategic breaks, and peak performance timing"
+        case .stress:
+            return "stress management, work-life balance, and mindful breaks"
         }
     }
 }

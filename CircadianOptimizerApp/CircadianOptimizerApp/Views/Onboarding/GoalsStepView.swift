@@ -5,14 +5,8 @@ import SwiftUI
 struct GoalsStepView: View {
     let onNext: () -> Void
     let onBack: () -> Void
-    @State private var selectedGoals: Set<String> = []
-
-    let goals = [
-        ("bed.double.fill", "Better Sleep", "sleep"),
-        ("brain.head.profile", "Mental Clarity", "clarity"),
-        ("figure.run", "Peak Performance", "performance"),
-        ("heart.circle", "Stress Management", "stress")
-    ]
+    @State private var selectedGoals: Set<ProductivityGoal> = []
+    @ObservedObject private var prefs = UserPreferencesManager.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -59,17 +53,17 @@ struct GoalsStepView: View {
                             .padding(.horizontal, 4)
 
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                            ForEach(goals, id: \.2) { icon, title, id in
+                            ForEach(ProductivityGoal.allCases, id: \.self) { goal in
                                 GoalCard(
-                                    icon: icon,
-                                    title: title,
-                                    isSelected: selectedGoals.contains(id),
+                                    icon: goal.icon,
+                                    title: goal.rawValue,
+                                    isSelected: selectedGoals.contains(goal),
                                     action: {
                                         HapticManager.shared.impact(style: .light)
-                                        if selectedGoals.contains(id) {
-                                            selectedGoals.remove(id)
+                                        if selectedGoals.contains(goal) {
+                                            selectedGoals.remove(goal)
                                         } else {
-                                            selectedGoals.insert(id)
+                                            selectedGoals.insert(goal)
                                         }
                                     }
                                 )
@@ -85,8 +79,8 @@ struct GoalsStepView: View {
             VStack {
                 Button(action: {
                     HapticManager.shared.notification(type: .success)
-                    // Save user goals
-                    UserDefaults.standard.set(Array(selectedGoals), forKey: "userGoals")
+                    // Save user goals to UserPreferencesManager
+                    prefs.selectedGoals = selectedGoals
                     onNext()
                 }) {
                     Text("Continue")
@@ -101,6 +95,10 @@ struct GoalsStepView: View {
                 .padding(.vertical, 20)
             }
             .background(Color(UIColor.systemBackground))
+        }
+        .onAppear {
+            // Load existing goals if user is editing
+            selectedGoals = prefs.selectedGoals
         }
     }
 }
