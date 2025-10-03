@@ -16,14 +16,14 @@ struct TCMEnergyClock: View {
         VStack(spacing: 32) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(energyDisplayMode ? "Smart Energy Clock" : "TCM Energy Clock")
+                    Text("Your Energy Flow")
                         .font(.headline)
                         .foregroundColor(.primaryRed)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
 
                     // Fixed height container to prevent layout jumping
-                    Text(energyDisplayMode ? "Tap hours to see smart energy info" : "Tap hours to see TCM organ info")
+                    Text("Tap hours to see personalized energy info")
                         .font(.caption)
                         .foregroundColor(.secondary)
                         .lineLimit(1)

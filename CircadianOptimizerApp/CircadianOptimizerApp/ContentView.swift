@@ -1848,17 +1848,60 @@ struct WelcomeStepView: View {
                 }
 
                 // Welcome Message
-                VStack(spacing: 16) {
-                    Text("Welcome to Your Personal Coach")
-                        .font(.system(size: 34, weight: .bold))
+                VStack(spacing: 20) {
+                    Text("Ancient Wisdom Meets Modern Neuroscience")
+                        .font(.system(size: 28, weight: .bold))
                         .foregroundColor(.primary)
                         .multilineTextAlignment(.center)
 
-                    Text("Optimize your energy and productivity using 5000-year-old Traditional Chinese Medicine wisdom")
-                        .font(.title3)
-                        .foregroundColor(.secondary)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(3)
+                    VStack(spacing: 16) {
+                        Text("For 5,000 years, Traditional Chinese Medicine observed energy patterns in the body.")
+                            .font(.body)
+                            .foregroundColor(.secondary)
+                            .multilineTextAlignment(.center)
+
+                        Text("Today, neuroscience reveals WHY those patterns exist:")
+                            .font(.body)
+                            .fontWeight(.semibold)
+                            .foregroundColor(.primary)
+                            .multilineTextAlignment(.center)
+
+                        VStack(spacing: 8) {
+                            HStack(spacing: 12) {
+                                Image(systemName: "waveform.path.ecg")
+                                    .foregroundColor(.primaryRed)
+                                Text("Cortisol rhythms")
+                                    .font(.subheadline)
+                                    .foregroundColor(.secondary)
+                                Spacer()
+                            }
+
+                            HStack(spacing: 12) {
+                                Image(systemName: "brain")
+                                    .foregroundColor(.primaryRed)
+                                Text("Adenosine buildup")
+                                    .font(.subheadline)
+                                    .foregroundColor(.secondary)
+                                Spacer()
+                            }
+
+                            HStack(spacing: 12) {
+                                Image(systemName: "thermometer")
+                                    .foregroundColor(.primaryRed)
+                                Text("Body temperature cycles")
+                                    .font(.subheadline)
+                                    .foregroundColor(.secondary)
+                                Spacer()
+                            }
+                        }
+                        .padding(.horizontal, 8)
+
+                        Text("Our app combines both + AI to create the smartest energy coach, personalized to YOUR unique rhythm.")
+                            .font(.body)
+                            .fontWeight(.medium)
+                            .foregroundColor(.primaryRed)
+                            .multilineTextAlignment(.center)
+                    }
                 }
             }
             .padding(.horizontal, 32)
@@ -3028,7 +3071,7 @@ struct MainAppView: View {
     @StateObject private var focusBlockManager = FocusBlockManager()
     @Environment(\.colorScheme) var colorScheme
     @AppStorage("isDarkMode") private var isDarkMode = false
-    @AppStorage("energyDisplayMode") private var energyDisplayMode = false // false = TCM, true = Smart
+    @AppStorage("energyDisplayMode") private var energyDisplayMode = true // Unified system (always true)
 
     // Energy feedback management
     @State private var showingEnergyFeedback = false
@@ -12152,7 +12195,7 @@ struct ProfileView: View {
     @State private var showingEnergyDebug = false
     @Environment(\.colorScheme) var colorScheme
     @AppStorage("isDarkMode") private var isDarkMode = false
-    @AppStorage("energyDisplayMode") private var energyDisplayMode = false // false = TCM, true = Smart
+    @AppStorage("energyDisplayMode") private var energyDisplayMode = true // Unified system (always true)
 
     var body: some View {
         ScrollView {
@@ -12279,15 +12322,61 @@ struct ProfileView: View {
                             }
                         )
 
-                        SettingsRow(
-                            icon: "brain.head.profile",
-                            title: "Energy Display Mode",
-                            subtitle: energyDisplayMode ? "Smart (Personalized)" : "TCM (Traditional)",
-                            action: {
-                                Toggle("", isOn: $energyDisplayMode)
-                                    .toggleStyle(SwitchToggleStyle(tint: .primaryRed))
+                        // Energy System Info (no toggle - unified system)
+                        VStack(alignment: .leading, spacing: 12) {
+                            HStack(spacing: 12) {
+                                Image(systemName: "brain.head.profile")
+                                    .font(.title3)
+                                    .foregroundColor(.white)
+                                    .frame(width: 32, height: 32)
+                                    .background(Color.primaryRed.opacity(0.2))
+                                    .cornerRadius(8)
+
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Energy System")
+                                        .font(.headline)
+                                    Text("TCM + Neuroscience")
+                                        .font(.subheadline)
+                                        .foregroundColor(.secondary)
+                                }
+
+                                Spacer()
                             }
-                        )
+
+                            // Additional info
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .font(.caption)
+                                        .foregroundColor(.emeraldGreen)
+                                    Text("Personalized to your unique rhythm")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                }
+
+                                HStack {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .font(.caption)
+                                        .foregroundColor(.emeraldGreen)
+                                    Text("Adapts to your wake/sleep schedule")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                }
+
+                                HStack {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .font(.caption)
+                                        .foregroundColor(.emeraldGreen)
+                                    Text("Learns from your activity feedback")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                }
+                            }
+                            .padding(.leading, 44)
+                        }
+                        .padding()
+                        .background(Color(.systemGray6))
+                        .cornerRadius(12)
                     }
                     .padding(.horizontal, 24)
                 }
@@ -14035,18 +14124,27 @@ class FocusBlockManager: ObservableObject {
     }
 
     func getTCMEnergyScore(for hour: Int) -> Double {
-        // Convert existing energy level labels to numeric scores
-        switch hour {
-        case 0..<6: return 1.5  // Very Low to Low
-        case 6..<9: return 2.5  // Low to Medium
-        case 9..<11: return 4.5 // High (Peak mental clarity)
-        case 11..<13: return 4.0 // High
-        case 13..<15: return 3.0 // Medium
-        case 15..<17: return 4.0 // High (Deep focus)
-        case 17..<19: return 3.5 // Medium-High
-        case 19..<21: return 2.5 // Medium
-        case 21..<24: return 1.5 // Low
-        default: return 3.0 // Default medium
+        // TCM + Neuroscience: Energy pattern relative to wake time
+        // Based on Huberman Lab research + TCM circadian principles
+        let calendar = Calendar.current
+        let wakeHour = calendar.component(.hour, from: UserPreferencesManager.shared.wakeTime)
+
+        // Calculate hours since waking
+        var hoursAfterWake = hour - wakeHour
+        if hoursAfterWake < 0 { hoursAfterWake += 24 }
+
+        // Energy pattern follows circadian rhythm relative to wake time
+        switch hoursAfterWake {
+        case 0..<1: return 1.5   // Sleep inertia (just woke up)
+        case 1..<2: return 2.5   // Cortisol surge begins, warming up
+        case 2..<4: return 4.5   // Peak alertness (cortisol peak + rising body temp)
+        case 4..<6: return 4.0   // Still high (optimal for analytical work)
+        case 6..<8: return 3.0   // Afternoon dip (adenosine accumulation)
+        case 8..<10: return 4.0  // Second peak (optimal for creative work)
+        case 10..<12: return 3.5 // Evening decline
+        case 12..<14: return 2.5 // Pre-sleep wind down
+        case 14..<16: return 1.5 // Sleep window (14-15 hours awake)
+        default: return 1.5      // Deep sleep period
         }
     }
 
