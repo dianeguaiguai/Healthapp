@@ -794,17 +794,37 @@ class FocusBlockManager: ObservableObject {
     }
 
     func getUserEnergyScore(for hour: Int) -> Double {
+        // 1. Base TCM energy score (50% weight in final calculation)
         let systemScore = getTCMEnergyScore(for: hour)
 
+        // 2. Onboarding preferences adjustment (15% weight)
+        let onboardingAdjustment = getOnboardingEnergyAdjustmentGeneral(for: hour)
+        let onboardingAdjustedScore = systemScore + (onboardingAdjustment * 0.15)
+
+        // 3. Try user feedback (35% weight, grows with more samples)
         guard let userProfile = energyProfiles[hour], userProfile.samples > 0 else {
-            return systemScore
+            // No user feedback yet, return onboarding-adjusted score
+            print("📊 General energy score for \(hour):00 (no feedback yet)")
+            print("   TCM base: \(String(format: "%.2f", systemScore))")
+            print("   + Onboarding adjustment: \(String(format: "%.2f", onboardingAdjustment * 0.15))")
+            print("   = Final: \(String(format: "%.2f", onboardingAdjustedScore))")
+            return onboardingAdjustedScore
         }
 
-        // Dynamic blending ratio: start with 10% user data, grow to 40% with more samples
-        let maxUserWeight = 0.4
+        // Dynamic blending ratio: start with 10% user data, grow to 35% with more samples
+        let maxUserWeight = 0.35  // Reduced from 0.4 to make room for onboarding
         let blendRatio = min(maxUserWeight, Double(userProfile.samples) / 20.0 * maxUserWeight)
 
-        let blendedScore = (1.0 - blendRatio) * systemScore + blendRatio * userProfile.avgReportedScore
+        // Blend: Onboarding-adjusted base + User feedback
+        let blendedScore = (1.0 - blendRatio) * onboardingAdjustedScore + blendRatio * userProfile.avgReportedScore
+
+        print("📊 General energy score for \(hour):00")
+        print("   TCM base: \(String(format: "%.2f", systemScore))")
+        print("   + Onboarding adjustment: \(String(format: "%.2f", onboardingAdjustment * 0.15))")
+        print("   → Onboarding-adjusted: \(String(format: "%.2f", onboardingAdjustedScore))")
+        print("   + Feedback (\(userProfile.samples) samples, \(String(format: "%.1f%%", blendRatio*100))): \(String(format: "%.2f", userProfile.avgReportedScore))")
+        print("   = Final: \(String(format: "%.2f", blendedScore))")
+
         return blendedScore
     }
 
@@ -914,15 +934,93 @@ class FocusBlockManager: ObservableObject {
     }
 
     func getUserActivityEnergyScore(for activityType: FocusBlockType, hour: Int) -> Double {
-        // Try activity-specific profile first
+        // 1. Base TCM energy score (50% weight in final calculation)
+        let systemScore = getTCMEnergyScore(for: hour)
+
+        // 2. Onboarding preferences adjustment (15% weight)
+        let onboardingAdjustment = getOnboardingEnergyAdjustment(for: hour, activityType: activityType)
+        let onboardingScore = systemScore + onboardingAdjustment
+
+        // 3. Try activity-specific user feedback (35% weight, grows with more samples)
         if let activityProfile = activityEnergyProfiles[activityType]?[hour], activityProfile.samples > 0 {
-            let systemScore = getTCMEnergyScore(for: hour)
-            let blendRatio = min(0.6, Double(activityProfile.samples) / 15.0 * 0.6) // Up to 60% for activity-specific
-            return (1.0 - blendRatio) * systemScore + blendRatio * activityProfile.avgReportedScore
+            let maxFeedbackWeight = 0.35  // Reduced from 0.6 to make room for onboarding
+            let feedbackWeight = min(maxFeedbackWeight, Double(activityProfile.samples) / 15.0 * maxFeedbackWeight)
+
+            // Blend: Onboarding-adjusted base (65%) + User feedback (35% max)
+            let blendedScore = (1.0 - feedbackWeight) * onboardingScore + feedbackWeight * activityProfile.avgReportedScore
+
+            print("📊 Energy score for \(activityType.rawValue) at \(hour):00")
+            print("   TCM base: \(String(format: "%.2f", systemScore))")
+            print("   + Onboarding: \(String(format: "%.2f", onboardingAdjustment)) → \(String(format: "%.2f", onboardingScore))")
+            print("   + Feedback (\(activityProfile.samples) samples, \(String(format: "%.1f%%", feedbackWeight*100))): \(String(format: "%.2f", activityProfile.avgReportedScore))")
+            print("   = Final: \(String(format: "%.2f", blendedScore))")
+
+            return blendedScore
         }
 
-        // Fall back to general personalized score
-        return getUserEnergyScore(for: hour)
+        // 4. Fall back to general personalized score if no activity-specific data
+        return getUserEnergyScore(for: hour) + (onboardingAdjustment * 0.15)  // Apply 15% of onboarding adjustment
+    }
+
+    // MARK: - Onboarding Data Integration
+
+    /// Calculate energy adjustment based on user's onboarding preferences
+    /// Returns: -1.0 to +1.0 adjustment to add to base energy score
+    private func getOnboardingEnergyAdjustment(for hour: Int, activityType: FocusBlockType) -> Double {
+        let prefs = UserPreferencesManager.shared
+        var adjustment: Double = 0.0
+
+        // 1. Personal Energy Peaks adjustment (+0.5 to +1.0 boost)
+        if prefs.personalEnergyPeaks.contains(hour) {
+            adjustment += 0.75  // Significant boost for user-declared peak hours
+            print("📊 Onboarding boost: Hour \(hour) is in personalEnergyPeaks (+0.75)")
+        }
+
+        // 2. Personal Energy Slugs adjustment (-0.5 to -1.0 reduction)
+        if prefs.personalEnergySlugs.contains(hour) {
+            adjustment -= 0.75  // Significant reduction for user-declared low hours
+            print("📊 Onboarding penalty: Hour \(hour) is in personalEnergySlugs (-0.75)")
+        }
+
+        // 3. High Energy Activities adjustment (+0.3 boost for matching activities)
+        // Map FocusBlockType to activity IDs used in onboarding
+        let activityMapping: [FocusBlockType: String] = [
+            .deepWork: "deepWork",
+            .creative: "creative",
+            .learning: "learning",
+            .meeting: "meeting",
+            .admin: "admin",
+            .exercise: "exercise"
+        ]
+
+        if let activityId = activityMapping[activityType],
+           prefs.highEnergyActivities.contains(activityId) {
+            adjustment += 0.3  // Moderate boost for activities user excels at
+            print("📊 Onboarding boost: \(activityType.rawValue) is in highEnergyActivities (+0.3)")
+        }
+
+        // Cap adjustment to reasonable range
+        return max(-1.0, min(1.0, adjustment))
+    }
+
+    /// Calculate general energy adjustment based on user's onboarding time preferences (for non-activity-specific queries)
+    /// Returns: -1.0 to +1.0 adjustment (lighter than activity-specific)
+    private func getOnboardingEnergyAdjustmentGeneral(for hour: Int) -> Double {
+        let prefs = UserPreferencesManager.shared
+        var adjustment: Double = 0.0
+
+        // Personal Energy Peaks adjustment (+0.5 boost for general queries)
+        if prefs.personalEnergyPeaks.contains(hour) {
+            adjustment += 0.5  // Lighter boost than activity-specific queries
+        }
+
+        // Personal Energy Slugs adjustment (-0.5 reduction for general queries)
+        if prefs.personalEnergySlugs.contains(hour) {
+            adjustment -= 0.5  // Lighter reduction than activity-specific queries
+        }
+
+        // Note: We don't check highEnergyActivities here since this is a general energy query without specific activity context
+        return adjustment
     }
 
     private func analyzeContextPatterns(energyLevel: Int, tags: [ContextTag], activityType: FocusBlockType, hour: Int) {
