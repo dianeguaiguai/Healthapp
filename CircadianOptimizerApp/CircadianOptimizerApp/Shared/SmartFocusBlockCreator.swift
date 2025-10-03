@@ -1065,7 +1065,7 @@ struct SmartRecommendationEngine {
 
         let recommendations: [TimeRecommendation] = candidateTimes.compactMap { candidate in
             let hour = Calendar.current.component(.hour, from: candidate)
-            let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
+            let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour, focusBlockManager: focusBlockManager)
             // Use personalized energy score but convert to static energy level for display consistency
             let personalizedEnergyScore = focusBlockManager.getUserActivityEnergyScore(for: type, hour: hour)
             let performancePercent = SmartRecommendationEngine.calculateActivityMatch(energyScore: personalizedEnergyScore, activityType: activityType)
@@ -1195,21 +1195,52 @@ struct SmartRecommendationEngine {
         return SmartRecommendationEngine.calculateActivityMatch(energyScore: personalizedEnergyScore, activityType: activity)
     }
     
-    static func getTCMEnergyLevel(for hour: Int) -> String {
-        switch hour {
-        case 0...5: return "Very Low"
-        case 6...7: return "Medium-Low"
-        case 8: return "Medium"
-        case 9...11: return "High"
-        case 12: return "Medium-High"
-        case 13: return "Medium-Low"
-        case 14: return "Medium"
-        case 15...16: return "High"
-        case 17: return "Medium-High"
-        case 18: return "Medium"
-        case 19...20: return "Medium-Low"
-        case 21: return "Low"
-        case 22...23: return "Very Low"
+    static func getTCMEnergyLevel(for hour: Int, focusBlockManager: FocusBlockManager? = nil) -> String {
+        // Get wake-time-adapted energy score
+        let energyScore: Double
+        if let manager = focusBlockManager {
+            energyScore = manager.getTCMEnergyScore(for: hour)
+        } else {
+            // Calculate directly using wake time from UserPreferences
+            energyScore = calculateTCMEnergyScore(for: hour)
+        }
+        // Convert score to level string
+        return convertEnergyScoreToLevel(energyScore)
+    }
+
+    // Direct calculation without FocusBlockManager (for components that don't have it)
+    private static func calculateTCMEnergyScore(for hour: Int) -> Double {
+        let calendar = Calendar.current
+        let wakeHour = calendar.component(.hour, from: UserPreferencesManager.shared.wakeTime)
+
+        // Calculate hours since waking
+        var hoursAfterWake = hour - wakeHour
+        if hoursAfterWake < 0 { hoursAfterWake += 24 }
+
+        // Energy pattern follows circadian rhythm relative to wake time
+        switch hoursAfterWake {
+        case 0..<1: return 1.5   // Sleep inertia (just woke up)
+        case 1..<2: return 2.5   // Cortisol surge begins, warming up
+        case 2..<4: return 4.5   // Peak alertness (cortisol peak + rising body temp)
+        case 4..<6: return 4.0   // Still high (optimal for analytical work)
+        case 6..<8: return 3.0   // Afternoon dip (adenosine accumulation)
+        case 8..<10: return 4.0  // Second peak (optimal for creative work)
+        case 10..<12: return 3.5 // Evening decline
+        case 12..<14: return 2.5 // Pre-sleep wind down
+        case 14..<16: return 1.5 // Sleep window (14-15 hours awake)
+        default: return 1.5      // Deep sleep period
+        }
+    }
+
+    // Helper to convert numeric score (0-6) to level string
+    static func convertEnergyScoreToLevel(_ score: Double) -> String {
+        switch score {
+        case 0..<1.5: return "Very Low"
+        case 1.5..<2.5: return "Low"
+        case 2.5..<3.5: return "Medium-Low"
+        case 3.5..<4.5: return "Medium"
+        case 4.5..<5.5: return "High"
+        case 5.5...6.0: return "Very High"
         default: return "Medium"
         }
     }

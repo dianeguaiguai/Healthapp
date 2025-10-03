@@ -229,29 +229,41 @@ class TCMEnergyCalculator {
     }
 
     private static func getTCMPhase(for hour: Int) -> (name: String, character: String, energyLevel: String) {
-        switch hour {
-        case 5..<7: return ("Large Intestine Time", "大", "Medium")
-        case 7..<9: return ("Stomach Time", "胃", "High")
-        case 9..<11: return ("Spleen Time", "脾", "High")
-        case 11..<13: return ("Heart Time", "心", "High")
-        case 13..<15: return ("Small Intestine Time", "小", "Medium")
-        case 15..<17: return ("Bladder Time", "膀", "Medium-High")
-        case 17..<19: return ("Kidney Time", "腎", "Medium-High")
-        case 19..<21: return ("Pericardium Time", "包", "Medium")
-        case 21..<23: return ("Triple Burner Time", "三", "Low")
+        let calendar = Calendar.current
+        let wakeHour = calendar.component(.hour, from: UserPreferencesManager.shared.wakeTime)
+        var hoursAfterWake = hour - wakeHour
+        if hoursAfterWake < 0 { hoursAfterWake += 24 }
+
+        switch hoursAfterWake {
+        case 0..<2: return ("Large Intestine Time", "大", "Medium")
+        case 2..<4: return ("Spleen Time", "脾", "High")
+        case 4..<6: return ("Heart Time", "心", "High")
+        case 6..<8: return ("Small Intestine Time", "小", "Medium")
+        case 8..<10: return ("Bladder Time", "膀", "Medium-High")
+        case 10..<12: return ("Kidney Time", "腎", "Medium-High")
+        case 12..<14: return ("Pericardium Time", "包", "Medium")
+        case 14..<16: return ("Triple Burner Time", "三", "Low")
+        case 16..<18: return ("Gallbladder Time", "胆", "Very Low")
+        case 18..<20: return ("Liver Time", "肝", "Very Low")
+        case 20..<22: return ("Lung Time", "肺", "Very Low")
+        case 22..<24: return ("Stomach Time", "胃", "Low")
         default: return ("Rest Time", "休", "Low")
         }
     }
 
     private static func getOptimalActivity(for goal: ProductivityGoal, hour: Int) -> String {
         let tcmPhase = getTCMPhase(for: hour)
+        let calendar = Calendar.current
+        let wakeHour = calendar.component(.hour, from: UserPreferencesManager.shared.wakeTime)
+        var hoursAfterWake = hour - wakeHour
+        if hoursAfterWake < 0 { hoursAfterWake += 24 }
 
         switch goal {
         case .focus:
-            switch hour {
-            case 9..<11: return "Deep Work & Analysis"
-            case 11..<13: return "Creative Projects"
-            case 15..<17: return "Learning & Problem Solving"
+            switch hoursAfterWake {
+            case 2..<4: return "Deep Work & Analysis"
+            case 4..<6: return "Creative Projects"
+            case 8..<10: return "Learning & Problem Solving"
             default: return "Focused Tasks"
             }
         case .energy:
@@ -262,11 +274,11 @@ class TCMEnergyCalculator {
             default: return "Light Activities"
             }
         case .balance:
-            switch hour {
-            case 9..<11: return "Important Work"
-            case 13..<15: return "Administrative Tasks"
-            case 17..<19: return "Creative Projects"
-            case 19..<21: return "Reflection & Planning"
+            switch hoursAfterWake {
+            case 2..<4: return "Important Work"
+            case 6..<8: return "Administrative Tasks"
+            case 10..<12: return "Creative Projects"
+            case 12..<14: return "Reflection & Planning"
             default: return "Balanced Activities"
             }
         }
@@ -3342,55 +3354,74 @@ struct HomeView: View {
     }
     
     private func getTCMPhaseForHour(_ hour: Int) -> String {
-        switch hour {
-        case 5..<7: return "Large Intestine Time"
-        case 7..<9: return "Stomach Time"
-        case 9..<11: return "Spleen Time"
-        case 11..<13: return "Heart Time"
-        case 13..<15: return "Small Intestine Time"
-        case 15..<17: return "Bladder Time"
-        case 17..<19: return "Kidney Time"
-        case 19..<21: return "Pericardium Time"
-        case 21..<23: return "Triple Burner Time"
-        case 23, 0: return "Gallbladder Time"
-        case 1..<3: return "Liver Time"
-        case 3..<5: return "Lung Time"
+        // Calculate hours since wake for personalized TCM phases
+        let calendar = Calendar.current
+        let wakeHour = calendar.component(.hour, from: UserPreferencesManager.shared.wakeTime)
+        var hoursAfterWake = hour - wakeHour
+        if hoursAfterWake < 0 { hoursAfterWake += 24 }
+
+        // TCM phases relative to wake time
+        switch hoursAfterWake {
+        case 0..<2: return "Large Intestine Time"  // 0-2 hrs: Elimination
+        case 2..<4: return "Spleen Time"           // 2-4 hrs: Peak mental clarity
+        case 4..<6: return "Heart Time"            // 4-6 hrs: Social energy
+        case 6..<8: return "Small Intestine Time"  // 6-8 hrs: Processing
+        case 8..<10: return "Bladder Time"         // 8-10 hrs: Deep focus
+        case 10..<12: return "Kidney Time"         // 10-12 hrs: Wind down
+        case 12..<14: return "Pericardium Time"    // 12-14 hrs: Social time
+        case 14..<16: return "Triple Burner Time"  // 14-16 hrs: Sleep prep
+        case 16..<18: return "Gallbladder Time"    // 16-18 hrs: Sleep window
+        case 18..<20: return "Liver Time"          // 18-20 hrs: Deep sleep
+        case 20..<22: return "Lung Time"           // 20-22 hrs: Deep restoration
+        case 22..<24: return "Stomach Time"        // 22-24 hrs: Pre-wake prep
         default: return "Transition Phase"
         }
     }
 
     private func getPhaseDescription() -> String {
-        let hour = Calendar.current.component(.hour, from: currentTime)
-        switch hour {
-        case 5..<7: return "Ideal for elimination and starting your day"
-        case 7..<9: return "Best time for breakfast and digestion"
-        case 9..<11: return "Peak mental clarity and focus"
-        case 11..<13: return "Heart energy peaks, good for meetings"
-        case 13..<15: return "Time for lunch and light activity"
-        case 15..<17: return "Optimal for deep work and study"
-        case 17..<19: return "Wind down and prepare for evening"
-        case 19..<21: return "Social time and light activities"
-        case 21..<23: return "Begin sleep preparation"
-        case 23, 0, 1, 2: return "Sleep, rest, and recovery"
-        case 3..<5: return "Deep sleep, dream phase, and restoration"
+        let calendar = Calendar.current
+        let hour = calendar.component(.hour, from: currentTime)
+        let wakeHour = calendar.component(.hour, from: UserPreferencesManager.shared.wakeTime)
+        var hoursAfterWake = hour - wakeHour
+        if hoursAfterWake < 0 { hoursAfterWake += 24 }
+
+        switch hoursAfterWake {
+        case 0..<2: return "Ideal for elimination and starting your day"
+        case 2..<4: return "Peak mental clarity and focus"
+        case 4..<6: return "Heart energy peaks, good for meetings"
+        case 6..<8: return "Time for meals and light activity"
+        case 8..<10: return "Optimal for deep work and study"
+        case 10..<12: return "Wind down and prepare for evening"
+        case 12..<14: return "Social time and light activities"
+        case 14..<16: return "Begin sleep preparation"
+        case 16..<18: return "Sleep window - time to rest"
+        case 18..<20: return "Deep sleep and detoxification"
+        case 20..<22: return "Deep restoration and dream phase"
+        case 22..<24: return "Final sleep cycle, prepare to wake"
         default: return "Time for rest and recovery"
         }
     }
 
     private func getCurrentRecommendations() -> [String] {
-        let hour = Calendar.current.component(.hour, from: currentTime)
-        switch hour {
-        case 5..<7: return ["Drink warm water", "Light stretching", "Bathroom routine"]
-        case 7..<9: return ["Eat breakfast", "Plan your day", "Light exercise"]
-        case 9..<11: return ["Deep work", "Problem solving", "Creative tasks"]
-        case 11..<13: return ["Important meetings", "Collaboration", "Social interaction"]
-        case 13..<15: return ["Lunch break", "Short walk", "Power nap"]
-        case 15..<17: return ["Focused work", "Data analysis", "Study"]
-        case 17..<19: return ["Wrap up work", "Exercise", "Prepare dinner"]
-        case 19..<21: return ["Family time", "Light reading", "Relaxation"]
-        case 21..<23: return ["Dim lights", "Meditation", "Prepare for bed"]
-        case 23, 0, 1, 2: return ["Sleep", "Rest", "Recovery"]
-        case 3..<5: return ["Deep sleep", "Dream phase", "Restoration"]
+        let calendar = Calendar.current
+        let hour = calendar.component(.hour, from: currentTime)
+        let wakeHour = calendar.component(.hour, from: UserPreferencesManager.shared.wakeTime)
+        var hoursAfterWake = hour - wakeHour
+        if hoursAfterWake < 0 { hoursAfterWake += 24 }
+
+        switch hoursAfterWake {
+        case 0..<2: return ["Drink warm water", "Light stretching", "Bathroom routine"]
+        case 2..<4: return ["Deep work", "Problem solving", "Creative tasks"]
+        case 4..<6: return ["Important meetings", "Collaboration", "Social interaction"]
+        case 6..<8: return ["Meal break", "Short walk", "Light tasks"]
+        case 8..<10: return ["Focused work", "Data analysis", "Study"]
+        case 10..<12: return ["Wrap up work", "Exercise", "Prepare meals"]
+        case 12..<14: return ["Family time", "Light reading", "Relaxation"]
+        case 14..<16: return ["Dim lights", "Meditation", "Prepare for bed"]
+        case 16..<18: return ["Sleep", "Rest", "Recovery"]
+        case 18..<20: return ["Deep sleep", "Detoxification", "Restoration"]
+        case 20..<22: return ["Deep rest", "Dream phase", "Restoration"]
+        case 22..<24: return ["Final sleep cycle", "Prepare to wake", "Recovery"]
         default: return ["Rest", "Recover", "Prepare"]
         }
     }
@@ -3861,13 +3892,18 @@ struct EnergyNowCard: View {
     }
 
     private func getOptimalActivityType() -> String {
-        let hour = Calendar.current.component(.hour, from: currentTime)
-        switch hour {
-        case 9..<11: return "deep work"
-        case 11..<13: return "meetings"
-        case 15..<17: return "focused learning"
-        case 7..<9: return "planning tasks"
-        case 17..<19: return "creative work"
+        let calendar = Calendar.current
+        let hour = calendar.component(.hour, from: currentTime)
+        let wakeHour = calendar.component(.hour, from: UserPreferencesManager.shared.wakeTime)
+        var hoursAfterWake = hour - wakeHour
+        if hoursAfterWake < 0 { hoursAfterWake += 24 }
+
+        switch hoursAfterWake {
+        case 2..<4: return "deep work"
+        case 4..<6: return "meetings"
+        case 8..<10: return "focused learning"
+        case 0..<2: return "planning tasks"
+        case 10..<12: return "creative work"
         default: return "recovery"
         }
     }
@@ -3966,65 +4002,81 @@ struct CurrentMealGuidanceCard: View {
 
     private func getCurrentMealInfo() -> (emoji: String, friendlyTitle: String, friendlyDescription: String, timeRange: String, icon: String, color: Color, calories: String, tcmRationale: String, isActive: Bool)? {
         let calendar = Calendar.current
-        let hour = calendar.component(.hour, from: currentTime)
-        let minute = calendar.component(.minute, from: currentTime)
-        let totalMinutes = hour * 60 + minute
+        let currentHour = calendar.component(.hour, from: currentTime)
+        let currentMinute = calendar.component(.minute, from: currentTime)
+        let wakeHour = calendar.component(.hour, from: UserPreferencesManager.shared.wakeTime)
 
-        // Breakfast Window: 7:00 AM - 9:00 AM (show from 6:30 AM)
-        let breakfastWindowStart = 6 * 60 + 30  // 6:30 AM
-        let breakfastWindowEnd = 9 * 60         // 9:00 AM
-        if totalMinutes >= breakfastWindowStart && totalMinutes < breakfastWindowEnd {
-            let isActive = totalMinutes >= 7 * 60 && totalMinutes < 8 * 60 + 30
+        // Calculate hours since wake (with fractional hours for minutes)
+        var hoursAfterWake = Double(currentHour) - Double(wakeHour) + Double(currentMinute) / 60.0
+        if hoursAfterWake < 0 { hoursAfterWake += 24 }
+
+        // Breakfast Window: 0.5-2.5 hours after wake (based on Huberman - cortisol peak)
+        if hoursAfterWake >= 0.5 && hoursAfterWake < 2.5 {
+            let breakfastStartHour = (wakeHour + 1) % 24
+            let breakfastEndHour = (wakeHour + 2) % 24
+            let isActive = hoursAfterWake >= 1.0 && hoursAfterWake < 2.0
             return (
                 emoji: "🌅",
                 friendlyTitle: isActive ? "Hey, time for breakfast!" : "Breakfast window opening soon",
                 friendlyDescription: isActive ? "Your digestive fire is at its peak right now. Make this your biggest, most nourishing meal of the day!" : "Get ready! Your body will be primed for a substantial breakfast soon.",
-                timeRange: "7:30 AM - 8:30 AM",
+                timeRange: formatTimeRange(start: breakfastStartHour, end: breakfastEndHour),
                 icon: "sun.and.horizon.fill",
                 color: .orange,
                 calories: "30-40% of daily calories",
-                tcmRationale: "Stomach Time (7-9 AM): Peak digestive fire. Make this your largest meal for optimal energy throughout the day.",
+                tcmRationale: "Peak digestive fire 1-2 hours after waking. Make this your largest meal for optimal energy throughout the day.",
                 isActive: isActive
             )
         }
 
-        // Lunch Window: 11:30 AM - 1:30 PM (show from 11:00 AM)
-        let lunchWindowStart = 11 * 60         // 11:00 AM
-        let lunchWindowEnd = 13 * 60 + 30      // 1:30 PM
-        if totalMinutes >= lunchWindowStart && totalMinutes < lunchWindowEnd {
-            let isActive = totalMinutes >= 12 * 60 && totalMinutes < 13 * 60
+        // Lunch Window: 4-6 hours after wake
+        if hoursAfterWake >= 4.0 && hoursAfterWake < 6.0 {
+            let lunchStartHour = (wakeHour + 4) % 24
+            let lunchEndHour = (wakeHour + 5) % 24
+            let isActive = hoursAfterWake >= 4.5 && hoursAfterWake < 5.5
             return (
                 emoji: "🍽️",
                 friendlyTitle: isActive ? "Lunch break! 🌟" : "Lunch time approaching",
-                friendlyDescription: isActive ? "Perfect timing for a social meal. Your heart energy is peaking—enjoy good food with good company!" : "Lunch window opens soon. A great time for connection and nourishment.",
-                timeRange: "12:00 PM - 1:00 PM",
+                friendlyDescription: isActive ? "Perfect timing for a social meal. Your midday energy is strong—enjoy good food with good company!" : "Lunch window opens soon. A great time for connection and nourishment.",
+                timeRange: formatTimeRange(start: lunchStartHour, end: lunchEndHour),
                 icon: "heart.fill",
                 color: .red,
                 calories: "20-30% of daily calories",
-                tcmRationale: "Heart Time (11 AM-1 PM): Energy peaks for social connection. Perfect for collaborative meals and lighter portions.",
+                tcmRationale: "Midday energy peaks. Perfect for collaborative meals and social connection.",
                 isActive: isActive
             )
         }
 
-        // Dinner Window: 6:00 PM - 7:30 PM (show from 5:30 PM)
-        let dinnerWindowStart = 17 * 60 + 30   // 5:30 PM
-        let dinnerWindowEnd = 19 * 60 + 30     // 7:30 PM
-        if totalMinutes >= dinnerWindowStart && totalMinutes < dinnerWindowEnd {
-            let isActive = totalMinutes >= 18 * 60 + 30 && totalMinutes < 19 * 60 + 30
+        // Dinner Window: 10-12 hours after wake (before wind-down)
+        if hoursAfterWake >= 10.0 && hoursAfterWake < 12.0 {
+            let dinnerStartHour = (wakeHour + 10) % 24
+            let dinnerEndHour = (wakeHour + 11) % 24
+            let isActive = hoursAfterWake >= 10.5 && hoursAfterWake < 11.5
             return (
                 emoji: "🌙",
                 friendlyTitle: isActive ? "Light dinner window 💫" : "Dinner time approaching",
                 friendlyDescription: isActive ? "Keep it light and easy to digest. Your body is winding down for rest—a lighter meal means better sleep!" : "Dinner window opens soon. Remember: light and early is best for quality sleep.",
-                timeRange: "6:30 PM - 7:30 PM",
+                timeRange: formatTimeRange(start: dinnerStartHour, end: dinnerEndHour),
                 icon: "moon.fill",
                 color: .blue,
                 calories: "20-25% of daily calories",
-                tcmRationale: "Kidney Time (5-7 PM): Digestion slows as body prepares for rest. Keep this meal light and early for better sleep.",
+                tcmRationale: "Digestion slows as body prepares for rest. Keep this meal light and early for better sleep.",
                 isActive: isActive
             )
         }
 
         return nil
+    }
+
+    // Helper function to format time ranges dynamically
+    private func formatTimeRange(start: Int, end: Int) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "h:mm a"
+
+        let calendar = Calendar.current
+        let startDate = calendar.date(bySettingHour: start, minute: 0, second: 0, of: Date()) ?? Date()
+        let endDate = calendar.date(bySettingHour: end, minute: 0, second: 0, of: Date()) ?? Date()
+
+        return "\(formatter.string(from: startDate)) - \(formatter.string(from: endDate))"
     }
 }
 
@@ -4732,13 +4784,18 @@ struct CurrentStateHeroSection: View {
     }
 
     private func getOptimalActivityType() -> String {
-        let hour = Calendar.current.component(.hour, from: currentTime)
-        switch hour {
-        case 9..<11: return "deep work"
-        case 11..<13: return "meetings"
-        case 15..<17: return "focused learning"
-        case 7..<9: return "planning tasks"
-        case 17..<19: return "creative work"
+        let calendar = Calendar.current
+        let hour = calendar.component(.hour, from: currentTime)
+        let wakeHour = calendar.component(.hour, from: UserPreferencesManager.shared.wakeTime)
+        var hoursAfterWake = hour - wakeHour
+        if hoursAfterWake < 0 { hoursAfterWake += 24 }
+
+        switch hoursAfterWake {
+        case 2..<4: return "deep work"
+        case 4..<6: return "meetings"
+        case 8..<10: return "focused learning"
+        case 0..<2: return "planning tasks"
+        case 10..<12: return "creative work"
         default: return "recovery"
         }
     }
@@ -5096,26 +5153,34 @@ struct SmartActionsSection: View {
         var optimalTimes: [Date] = []
         let currentHour = calendar.component(.hour, from: currentTime)
         let currentMinute = calendar.component(.minute, from: currentTime)
+        let wakeHour = calendar.component(.hour, from: UserPreferencesManager.shared.wakeTime)
 
-        // Define optimal time slots throughout the day
-        let optimalHours = [9, 11, 14, 15, 16, 17, 18] // Peak productivity hours
+        // Define optimal time slots relative to wake time (hours after waking)
+        // Based on circadian rhythm: peak energy at 2-6 hours, second peak at 8-10 hours
+        let optimalHoursAfterWake = [2, 4, 5, 6, 7, 8, 9, 10, 11] // Peak productivity periods
 
-        for hour in optimalHours {
-            // Only suggest times that are at least 30 minutes in the future
-            if hour > currentHour || (hour == currentHour && currentMinute < 30) {
-                if let time = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: currentTime) {
+        for hoursAfterWake in optimalHoursAfterWake {
+            let absoluteHour = (wakeHour + hoursAfterWake) % 24
+
+            // Only suggest times that are at least 30 minutes in the future and still today
+            if absoluteHour > currentHour || (absoluteHour == currentHour && currentMinute < 30) {
+                if let time = calendar.date(bySettingHour: absoluteHour, minute: 0, second: 0, of: currentTime) {
                     optimalTimes.append(time)
                 }
             }
         }
 
-        // If it's late in the day (after 6 PM), suggest evening activities
-        if currentHour >= 18 {
-            let eveningHours = [19, 20, 21]
-            for hour in eveningHours {
+        // If it's late in the day (12+ hours after wake), suggest evening wind-down activities
+        var currentHoursAfterWake = currentHour - wakeHour
+        if currentHoursAfterWake < 0 { currentHoursAfterWake += 24 }
+
+        if currentHoursAfterWake >= 12 {
+            let eveningHoursAfterWake = [12, 13, 14] // Wind-down period
+            for hoursAfterWake in eveningHoursAfterWake {
+                let absoluteHour = (wakeHour + hoursAfterWake) % 24
                 // Only suggest times that are in the future
-                if hour > currentHour || (hour == currentHour && currentMinute < 30) {
-                    if let time = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: currentTime) {
+                if absoluteHour > currentHour || (absoluteHour == currentHour && currentMinute < 30) {
+                    if let time = calendar.date(bySettingHour: absoluteHour, minute: 0, second: 0, of: currentTime) {
                         optimalTimes.append(time)
                     }
                 }
@@ -5146,41 +5211,55 @@ struct SmartActionsSection: View {
     }
 
     private func getTCMPhaseForHour(_ hour: Int) -> String {
-        switch hour {
-        case 5..<7: return "Large Intestine Time"
-        case 7..<9: return "Stomach Time"
-        case 9..<11: return "Spleen Time"
-        case 11..<13: return "Heart Time"
-        case 13..<15: return "Small Intestine Time"
-        case 15..<17: return "Bladder Time"
-        case 17..<19: return "Kidney Time"
-        case 19..<21: return "Pericardium Time"
-        case 21..<23: return "Triple Burner Time"
-        case 23, 0: return "Gallbladder Time"
-        case 1..<3: return "Liver Time"
-        case 3..<5: return "Lung Time"
+        // Calculate hours since wake for personalized TCM phases
+        let calendar = Calendar.current
+        let wakeHour = calendar.component(.hour, from: UserPreferencesManager.shared.wakeTime)
+        var hoursAfterWake = hour - wakeHour
+        if hoursAfterWake < 0 { hoursAfterWake += 24 }
+
+        // TCM phases relative to wake time
+        switch hoursAfterWake {
+        case 0..<2: return "Large Intestine Time"  // 0-2 hrs: Elimination
+        case 2..<4: return "Spleen Time"           // 2-4 hrs: Peak mental clarity
+        case 4..<6: return "Heart Time"            // 4-6 hrs: Social energy
+        case 6..<8: return "Small Intestine Time"  // 6-8 hrs: Processing
+        case 8..<10: return "Bladder Time"         // 8-10 hrs: Deep focus
+        case 10..<12: return "Kidney Time"         // 10-12 hrs: Wind down
+        case 12..<14: return "Pericardium Time"    // 12-14 hrs: Social time
+        case 14..<16: return "Triple Burner Time"  // 14-16 hrs: Sleep prep
+        case 16..<18: return "Gallbladder Time"    // 16-18 hrs: Sleep window
+        case 18..<20: return "Liver Time"          // 18-20 hrs: Deep sleep
+        case 20..<22: return "Lung Time"           // 20-22 hrs: Deep restoration
+        case 22..<24: return "Stomach Time"        // 22-24 hrs: Pre-wake prep
         default: return "Transition Phase"
         }
     }
 
     private func getSuggestionForHour(_ hour: Int, tcmPhase: String, priority: Int) -> (ActivityType, String, TimeInterval, String) {
-        switch hour {
-        case 9..<11: // Spleen Time - Peak mental clarity
+        // Calculate hours since wake for wake-time-relative suggestions
+        let calendar = Calendar.current
+        let wakeHour = calendar.component(.hour, from: UserPreferencesManager.shared.wakeTime)
+        var hoursAfterWake = hour - wakeHour
+        if hoursAfterWake < 0 { hoursAfterWake += 24 }
+
+        // Circadian-based activity suggestions relative to wake time
+        switch hoursAfterWake {
+        case 2..<6: // Peak mental clarity (cortisol peak + rising body temp)
             return (.deepWork, "Deep Work Session", 90 * 60, "Peak mental clarity during \(tcmPhase)")
-        case 11..<13: // Heart Time - Social energy
-            return (.social, "Team Meeting", 60 * 60, "Heart energy peaks - perfect for collaboration")
-        case 14..<15: // Small Intestine Time - Processing
-            return (.administrative, "Admin & Planning", 60 * 60, "Good for organizing and light tasks")
-        case 15..<17: // Bladder Time - Deep focus
+        case 6..<8: // Still high energy but starting to dip
+            return (.social, "Team Meeting", 60 * 60, "Good energy for collaboration during \(tcmPhase)")
+        case 8..<10: // Second peak - creative hours
             switch priority {
             case 0:
-                return (.learning, "Learning Session", 90 * 60, "Bladder time - optimal for study and focus")
+                return (.learning, "Learning Session", 90 * 60, "Optimal for study and focus during \(tcmPhase)")
             default:
                 return (.deepWork, "Creative Work", 75 * 60, "Great time for creative problem solving")
             }
-        case 17..<19: // Kidney Time - Wind down
-            return (.deepWork, "Creative Project", 60 * 60, "Kidney time - good for creative work")
-        default:
+        case 10..<12: // Evening - creative projects
+            return (.deepWork, "Creative Project", 60 * 60, "Good for creative work during \(tcmPhase)")
+        case 12..<14: // Wind-down period
+            return (.administrative, "Admin & Planning", 60 * 60, "Good for organizing and light tasks")
+        default: // Early morning (0-2 hrs) or late evening (14+ hrs)
             return (.recovery, "Light Tasks", 45 * 60, "Good time for easier activities")
         }
     }
@@ -6881,7 +6960,7 @@ struct ScheduleView: View {
                                         .font(.subheadline)
                                         .foregroundColor(.primary)
 
-                                    Text("Optimal window: 7:30 AM - 2:00 PM")
+                                    Text(getOptimalCaffeineWindow())
                                         .font(.caption)
                                         .foregroundColor(.secondary)
                                 }
@@ -8068,23 +8147,34 @@ struct ScheduleView: View {
     // MARK: - Activity Optimization Functions
 
     private func getOptimalTimeForActivity(_ activityType: ActivityType) -> [Int] {
+        let calendar = Calendar.current
+        let wakeHour = calendar.component(.hour, from: UserPreferencesManager.shared.wakeTime)
+
         switch activityType {
         case .deepWork:
-            return [9, 10] // 9:00-10:30 AM peak
+            // 2-4 hours after wake (cortisol peak + rising body temp)
+            return [(wakeHour + 2) % 24, (wakeHour + 3) % 24]
         case .creative:
-            return [9, 10] // 9:00-10:30 AM peak creativity
+            // 2-4 hours OR 8-10 hours after wake (two creative peaks)
+            return [(wakeHour + 2) % 24, (wakeHour + 3) % 24, (wakeHour + 8) % 24, (wakeHour + 9) % 24]
         case .administrative:
-            return [10, 11] // 10:30-12:00 PM sustained energy
+            // 4-6 hours after wake (sustained energy, post-peak)
+            return [(wakeHour + 4) % 24, (wakeHour + 5) % 24]
         case .physical:
-            return [15, 16] // 15:00-16:30 PM exercise peak
+            // 8-10 hours after wake (afternoon peak for exercise)
+            return [(wakeHour + 8) % 24, (wakeHour + 9) % 24]
         case .social:
-            return [12, 19] // 12:00 PM lunch, 19:00 PM family time
+            // 5-6 hours (lunch) OR 12-13 hours after wake (evening)
+            return [(wakeHour + 5) % 24, (wakeHour + 12) % 24]
         case .learning:
-            return [17, 18] // 17:00-18:30 PM memory enhancement
+            // 10-11 hours after wake (memory consolidation window)
+            return [(wakeHour + 10) % 24, (wakeHour + 11) % 24]
         case .recovery:
-            return [13, 14] // 13:00-14:00 PM natural dip
+            // 6-7 hours after wake (natural afternoon dip)
+            return [(wakeHour + 6) % 24, (wakeHour + 7) % 24]
         case .meal:
-            return [7, 8, 12, 18, 19] // Optimal eating windows
+            // 1, 2 (breakfast), 5 (lunch), 11, 12 hours after wake (dinner)
+            return [(wakeHour + 1) % 24, (wakeHour + 2) % 24, (wakeHour + 5) % 24, (wakeHour + 11) % 24, (wakeHour + 12) % 24]
         }
     }
 
@@ -8094,7 +8184,7 @@ struct ScheduleView: View {
         return optimalHours.contains(hour) || optimalHours.contains(hour - 1) // Allow 1-hour window
     }
     private func getEnergyMismatchWarning(for activityType: ActivityType, at hour: Int) -> String? {
-        let currentEnergyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
+        let currentEnergyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour, focusBlockManager: focusBlockManager)
         let optimalEnergyLevel = activityType.optimalEnergyLevel
 
         if currentEnergyLevel != optimalEnergyLevel {
@@ -8174,20 +8264,51 @@ struct ScheduleView: View {
     }
 
     private func getCaffeineTimingWarning() -> String? {
-        let currentHour = Calendar.current.component(.hour, from: currentTime)
-        let currentMinute = Calendar.current.component(.minute, from: currentTime)
+        let calendar = Calendar.current
+        let currentHour = calendar.component(.hour, from: currentTime)
+        let currentMinute = calendar.component(.minute, from: currentTime)
+        let wakeHour = calendar.component(.hour, from: UserPreferencesManager.shared.wakeTime)
 
-        // Check if it's before 7:30 AM
-        if currentHour < 7 || (currentHour == 7 && currentMinute < 30) {
-            return "☕ Wait until 7:30 AM for optimal caffeine timing"
+        // Calculate hours since wake (with fractional hours for minutes)
+        var hoursAfterWake = Double(currentHour) - Double(wakeHour) + Double(currentMinute) / 60.0
+        if hoursAfterWake < 0 { hoursAfterWake += 24 }
+
+        // Huberman protocol: Wait 90-120 minutes after waking (cortisol peak)
+        if hoursAfterWake < 1.5 {
+            let optimalStartHour = (wakeHour + 2) % 24
+            let optimalStartMinute = 0
+            let formatter = DateFormatter()
+            formatter.dateFormat = "h:mm a"
+            if let optimalTime = calendar.date(bySettingHour: optimalStartHour, minute: optimalStartMinute, second: 0, of: currentTime) {
+                return "☕ Wait until \(formatter.string(from: optimalTime)) for optimal caffeine timing"
+            }
         }
 
-        // Check if it's after 2:00 PM (avoid late caffeine)
-        if currentHour >= 14 {
-            return "⚠️ Avoid caffeine after 2:00 PM to protect sleep quality"
+        // Avoid caffeine 8-10 hours after wake (caffeine half-life + sleep protection)
+        if hoursAfterWake >= 8 {
+            return "⚠️ Avoid caffeine this late to protect sleep quality"
         }
 
         return nil
+    }
+
+    private func getOptimalCaffeineWindow() -> String {
+        let calendar = Calendar.current
+        let wakeHour = calendar.component(.hour, from: UserPreferencesManager.shared.wakeTime)
+
+        // Optimal window: 1.5-8 hours after wake (Huberman protocol)
+        let startHour = (wakeHour + 2) % 24  // ~2 hours after wake
+        let endHour = (wakeHour + 8) % 24    // 8 hours after wake
+
+        let formatter = DateFormatter()
+        formatter.dateFormat = "h:mm a"
+
+        if let startTime = calendar.date(bySettingHour: startHour, minute: 0, second: 0, of: currentTime),
+           let endTime = calendar.date(bySettingHour: endHour, minute: 0, second: 0, of: currentTime) {
+            return "Optimal window: \(formatter.string(from: startTime)) - \(formatter.string(from: endTime))"
+        }
+
+        return "Optimal window: 1.5-8 hours after waking"
     }
 
     private func getMealConflictWarning(for focusBlock: SuggestedFocusBlock) -> String? {
