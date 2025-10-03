@@ -171,122 +171,7 @@ enum OnboardingStep: Int, CaseIterable {
     }
 }
 
-// MARK: - Onboarding Manager
-class OnboardingManager: ObservableObject {
-    @Published var isFirstTime: Bool
-    @Published var currentStep: Int = 0
-    @Published var hasCompletedOnboarding: Bool = false
-    @Published var performanceProfile: UserPerformanceProfile = UserPerformanceProfile()
 
-    // Magic Moment essential data
-    @Published var userName: String = ""
-    @Published var wakeTime: Date = Date()
-    @Published var selectedGoals: Set<ProductivityGoal> = []
-    @Published var hasGeneratedMagicMoment: Bool = false
-    @Published var magicMomentResult: EnergyPrediction?
-    @Published var hasCreatedFirstFocusBlock: Bool = false
-
-    init() {
-        self.isFirstTime = !UserDefaults.standard.bool(forKey: "hasCompletedOnboarding")
-        loadEssentialData()
-    }
-
-    func completeOnboarding() {
-        // Save performance profile
-        savePerformanceProfile()
-        UserDefaults.standard.set(true, forKey: "hasCompletedOnboarding")
-        hasCompletedOnboarding = true
-        isFirstTime = false
-    }
-    
-    func savePerformanceProfile() {
-        if let encoded = try? JSONEncoder().encode(performanceProfile) {
-            UserDefaults.standard.set(encoded, forKey: "userPerformanceProfile")
-        }
-    }
-    
-    func loadPerformanceProfile() {
-        if let data = UserDefaults.standard.data(forKey: "userPerformanceProfile"),
-           let decoded = try? JSONDecoder().decode(UserPerformanceProfile.self, from: data) {
-            performanceProfile = decoded
-        }
-    }
-
-    func nextStep() {
-        withAnimation(.easeInOut(duration: 0.3)) {
-            if currentStep < OnboardingStep.allCases.count - 1 {
-                currentStep += 1
-            } else {
-                completeOnboarding()
-            }
-        }
-    }
-
-    func previousStep() {
-        withAnimation(.easeInOut(duration: 0.3)) {
-            if currentStep > 0 {
-                currentStep -= 1
-            }
-        }
-    }
-
-    var progress: Double {
-        return Double(currentStep + 1) / Double(OnboardingStep.allCases.count)
-    }
-
-    var currentStepEnum: OnboardingStep {
-        return OnboardingStep(rawValue: currentStep) ?? .welcome
-    }
-
-    // MARK: - Essential Data Management
-    func loadEssentialData() {
-        let prefs = UserPreferencesManager.shared
-        userName = prefs.userName
-        wakeTime = prefs.wakeTime
-        selectedGoals = prefs.selectedGoals
-    }
-
-    func saveEssentialData() {
-        let prefs = UserPreferencesManager.shared
-        prefs.userName = userName
-        prefs.wakeTime = wakeTime
-        prefs.selectedGoals = selectedGoals
-    }
-
-    func generateMagicMoment() {
-        guard !userName.isEmpty else { return }
-
-        // Generate energy prediction based on current time and wake schedule
-        // Use first selected goal, or default to focus if none selected
-        let primaryGoal = selectedGoals.first ?? .focus
-        let prediction = TCMEnergyCalculator.generateEnergyPrediction(
-            wakeTime: wakeTime,
-            goal: primaryGoal,
-            currentTime: Date()
-        )
-
-        magicMomentResult = prediction
-        hasGeneratedMagicMoment = true
-
-        // Save the magic moment generation
-        UserDefaults.standard.set(true, forKey: "hasGeneratedMagicMoment")
-    }
-}
-
-// MARK: - Haptic Manager
-class HapticManager {
-    static let shared = HapticManager()
-
-    func impact(style: UIImpactFeedbackGenerator.FeedbackStyle) {
-        let generator = UIImpactFeedbackGenerator(style: style)
-        generator.impactOccurred()
-    }
-
-    func notification(type: UINotificationFeedbackGenerator.FeedbackType) {
-        let generator = UINotificationFeedbackGenerator()
-        generator.notificationOccurred(type)
-    }
-}
 
 // MARK: - Card Component
 struct CardView<Content: View>: View {
@@ -1137,7 +1022,7 @@ struct GoalCard: View {
 }
 // MARK: - Performance Baseline Questionnaire
 struct PerformanceBaselineStepView: View {
-    @ObservedObject var onboardingManager: OnboardingManager
+    @ObservedObject var onboardingManager: UserPreferencesManager
     let onNext: () -> Void
     let onBack: () -> Void
     @State private var currentQuestionIndex = 0
@@ -1296,7 +1181,7 @@ enum QuestionType {
 
 // MARK: - Question Views
 struct BasicInfoQuestionView: View {
-    @ObservedObject var onboardingManager: OnboardingManager
+    @ObservedObject var onboardingManager: UserPreferencesManager
     @State private var userName = ""
     
     var body: some View {
@@ -1583,7 +1468,7 @@ struct WorkScheduleQuestionView: View {
 
 // MARK: - Onboarding Flow Container
 struct OnboardingFlowView: View {
-    @StateObject private var onboardingManager = OnboardingManager()
+    @ObservedObject private var userPreferences = UserPreferencesManager.shared
     @Binding var isFirstTime: Bool
     let locationManager: LocationManager
     let focusBlockManager: FocusBlockManager
@@ -1592,11 +1477,11 @@ struct OnboardingFlowView: View {
     var body: some View {
         ZStack {
             // Current Step View
-            switch onboardingManager.currentStepEnum {
+            switch userPreferences.currentStepEnum {
             case .videoDemo:
                 VideoPlayerDemoView(
-                    onContinue: onboardingManager.nextStep,
-                    onSkip: onboardingManager.nextStep
+                    onContinue: userPreferences.nextStep,
+                    onSkip: userPreferences.nextStep
                 )
                 .transition(.asymmetric(
                     insertion: .move(edge: .trailing).combined(with: .opacity),
@@ -1604,7 +1489,7 @@ struct OnboardingFlowView: View {
                 ))
             case .welcome:
                 WelcomeStepView(
-                    onNext: onboardingManager.nextStep
+                    onNext: userPreferences.nextStep
                 )
                 .transition(.asymmetric(
                     insertion: .move(edge: .trailing).combined(with: .opacity),
@@ -1612,9 +1497,9 @@ struct OnboardingFlowView: View {
                 ))
             case .name:
                 NameStepView(
-                    onboardingManager: onboardingManager,
-                    onNext: onboardingManager.nextStep,
-                    onBack: onboardingManager.previousStep
+                    onboardingManager: userPreferences,
+                    onNext: userPreferences.nextStep,
+                    onBack: userPreferences.previousStep
                 )
                 .transition(.asymmetric(
                     insertion: .move(edge: .trailing).combined(with: .opacity),
@@ -1622,9 +1507,9 @@ struct OnboardingFlowView: View {
                 ))
             case .sleepSchedule:
                 SleepScheduleStepView(
-                    onboardingManager: onboardingManager,
-                    onNext: onboardingManager.nextStep,
-                    onBack: onboardingManager.previousStep
+                    onboardingManager: userPreferences,
+                    onNext: userPreferences.nextStep,
+                    onBack: userPreferences.previousStep
                 )
                 .transition(.asymmetric(
                     insertion: .move(edge: .trailing).combined(with: .opacity),
@@ -1632,9 +1517,9 @@ struct OnboardingFlowView: View {
                 ))
             case .goals:
                 GoalsStepView(
-                    onboardingManager: onboardingManager,
-                    onNext: onboardingManager.nextStep,
-                    onBack: onboardingManager.previousStep
+                    onboardingManager: userPreferences,
+                    onNext: userPreferences.nextStep,
+                    onBack: userPreferences.previousStep
                 )
                 .transition(.asymmetric(
                     insertion: .move(edge: .trailing).combined(with: .opacity),
@@ -1642,9 +1527,9 @@ struct OnboardingFlowView: View {
                 ))
             case .energyPatterns:
                 PersonalEnergyPatternsStepView(
-                    onboardingManager: onboardingManager,
-                    onNext: onboardingManager.nextStep,
-                    onBack: onboardingManager.previousStep
+                    onboardingManager: userPreferences,
+                    onNext: userPreferences.nextStep,
+                    onBack: userPreferences.previousStep
                 )
                 .transition(.asymmetric(
                     insertion: .move(edge: .trailing).combined(with: .opacity),
@@ -1652,12 +1537,12 @@ struct OnboardingFlowView: View {
                 ))
             case .activityRequirements:
                 ActivityEnergyRequirementsStepView(
-                    onboardingManager: onboardingManager,
+                    onboardingManager: userPreferences,
                     onNext: {
-                        onboardingManager.completeOnboarding()
+                        userPreferences.completeOnboarding()
                         isFirstTime = false
                     },
-                    onBack: onboardingManager.previousStep
+                    onBack: userPreferences.previousStep
                 )
                 .transition(.asymmetric(
                     insertion: .move(edge: .trailing).combined(with: .opacity),
@@ -1666,7 +1551,7 @@ struct OnboardingFlowView: View {
             }
 
             // Progress Indicator (except for welcome) - positioned at top
-            if onboardingManager.currentStep > 0 {
+            if userPreferences.currentStep > 0 {
                 VStack {
                     VStack(spacing: 8) {
                         HStack {
@@ -1676,12 +1561,12 @@ struct OnboardingFlowView: View {
 
                             Spacer()
 
-                            Text("\(onboardingManager.currentStep)/6")
+                            Text("\(userPreferences.currentStep)/6")
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                         }
 
-                        ProgressBar(value: onboardingManager.progress)
+                        ProgressBar(value: userPreferences.progress)
                     }
                     .padding(.horizontal, 24)
                     .padding(.top, 20)
@@ -1819,7 +1704,7 @@ struct WelcomeStepView: View {
 
 // MARK: - Step 1: Name Question
 struct NameStepView: View {
-    @ObservedObject var onboardingManager: OnboardingManager
+    @ObservedObject var onboardingManager: UserPreferencesManager
     let onNext: () -> Void
     let onBack: () -> Void
 
@@ -1920,7 +1805,7 @@ struct NameStepView: View {
 
 // MARK: - Step 3: Sleep Schedule Question
 struct SleepScheduleStepView: View {
-    @ObservedObject var onboardingManager: OnboardingManager
+    @ObservedObject var onboardingManager: UserPreferencesManager
     let onNext: () -> Void
     let onBack: () -> Void
     @State private var refreshID = UUID()
@@ -2224,7 +2109,7 @@ struct SleepScheduleStepView: View {
 
 // MARK: - Step 3: Goals Question
 struct GoalsStepView: View {
-    @ObservedObject var onboardingManager: OnboardingManager
+    @ObservedObject var onboardingManager: UserPreferencesManager
     let onNext: () -> Void
     let onBack: () -> Void
 
@@ -2369,7 +2254,7 @@ struct GoalsStepView: View {
 
 // MARK: - Focus Block Creation View (for Onboarding)
 struct FocusBlockCreationView: View {
-    @ObservedObject var onboardingManager: OnboardingManager
+    @ObservedObject var onboardingManager: UserPreferencesManager
     let prediction: EnergyPrediction
     let onComplete: () -> Void
     @State private var taskTitle: String = ""
@@ -12322,491 +12207,6 @@ struct SettingsRow<ActionView: View>: View {
 
 // MARK: - Data Managers (from FIGMA_FUNCTIONAL_VERSION.swift)
 
-class LocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
-    private let locationManager = CLLocationManager()
-
-    @Published var location: CLLocation?
-    @Published var authorizationStatus: CLAuthorizationStatus = .notDetermined
-    @Published var sunrise: Date?
-    @Published var sunset: Date?
-    @Published var locationString = "Unknown location"
-
-    override init() {
-        super.init()
-        locationManager.delegate = self
-        locationManager.desiredAccuracy = kCLLocationAccuracyReduced
-        // Don't automatically request permission on init - let user control when to request
-        authorizationStatus = locationManager.authorizationStatus
-    }
-
-    func requestLocationPermission() {
-        print("📍 Requesting location permission...")
-        print("📍 Current authorization status: \(authorizationStatus.rawValue)")
-        locationManager.requestWhenInUseAuthorization()
-    }
-
-    func requestLocation() {
-        locationManager.requestLocation()
-    }
-
-    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let location = locations.last else { return }
-        DispatchQueue.main.async {
-            self.location = location
-            print("📍 Location updated: \(location.coordinate.latitude), \(location.coordinate.longitude)")
-            self.calculateSunriseSunset(for: location)
-            self.getLocationString(for: location)
-        }
-    }
-
-    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        print("Location error: \(error.localizedDescription)")
-    }
-
-    func locationManager(_ manager: CLLocationManager, didChangeAuthorization status: CLAuthorizationStatus) {
-        DispatchQueue.main.async {
-            self.authorizationStatus = status
-            print("📍 Location authorization changed to: \(status)")
-
-            if status == .authorizedWhenInUse || status == .authorizedAlways {
-                self.requestLocation()
-            } else if status == .denied {
-                print("📍 Location access denied")
-                self.locationString = "Location access denied"
-            }
-        }
-    }
-
-    private func calculateSunriseSunset(for location: CLLocation) {
-        let calendar = Calendar.current
-        let today = Date()
-
-        let latitude = location.coordinate.latitude
-        let dayOfYear = calendar.ordinality(of: .day, in: .year, for: today) ?? 1
-
-        let sunriseHour = calculateSunriseHour(latitude: latitude, dayOfYear: dayOfYear)
-        let sunsetHour = calculateSunsetHour(latitude: latitude, dayOfYear: dayOfYear)
-
-        var sunriseComponents = calendar.dateComponents([.year, .month, .day], from: today)
-        sunriseComponents.hour = Int(sunriseHour)
-        sunriseComponents.minute = Int((sunriseHour - floor(sunriseHour)) * 60)
-
-        var sunsetComponents = calendar.dateComponents([.year, .month, .day], from: today)
-        sunsetComponents.hour = Int(sunsetHour)
-        sunsetComponents.minute = Int((sunsetHour - floor(sunsetHour)) * 60)
-
-        sunrise = calendar.date(from: sunriseComponents)
-        sunset = calendar.date(from: sunsetComponents)
-    }
-
-    private func calculateSunriseHour(latitude: Double, dayOfYear: Int) -> Double {
-        let seasonalVariation = Foundation.sin(2 * .pi * Double(dayOfYear) / 365.0) * 2.0
-        let result = 6.0 - seasonalVariation - (latitude / 90.0) * 2.0
-        return max(4.0, min(8.0, result))
-    }
-
-    private func calculateSunsetHour(latitude: Double, dayOfYear: Int) -> Double {
-        let seasonalVariation = Foundation.sin(2 * .pi * Double(dayOfYear) / 365.0) * 2.0
-        let result = 18.0 + seasonalVariation + (latitude / 90.0) * 2.0
-        return max(16.0, min(22.0, result))
-    }
-
-    private func getLocationString(for location: CLLocation) {
-        let geocoder = CLGeocoder()
-        geocoder.reverseGeocodeLocation(location) { [weak self] placemarks, error in
-            DispatchQueue.main.async {
-                if let placemark = placemarks?.first {
-                    let city = placemark.locality ?? "Unknown"
-                    let country = placemark.country ?? "Unknown"
-                    self?.locationString = "\(city), \(country)"
-                    print("📍 Location geocoded: \(city), \(country)")
-                } else {
-                    self?.locationString = "Location found"
-                    print("📍 Geocoding failed: \(error?.localizedDescription ?? "Unknown error")")
-                }
-            }
-        }
-    }
-
-    func forceLocationUpdate() {
-        print("📍 Force requesting new location...")
-        print("📍 Current authorization status: \(authorizationStatus)")
-
-        if authorizationStatus == .authorizedWhenInUse || authorizationStatus == .authorizedAlways {
-            print("📍 Authorization granted, requesting location...")
-            locationManager.requestLocation()
-        } else {
-            print("📍 No authorization, requesting permission first...")
-            requestLocationPermission()
-        }
-    }
-}
-class HealthKitManager: ObservableObject {
-    private let healthStore = HKHealthStore()
-
-    @Published var isHealthKitAvailable = false
-    @Published var authorizationStatus: HKAuthorizationStatus = .notDetermined
-    @Published var lastNightSleep: TimeInterval = 0
-    @Published var sleepQuality: String = "Unknown"
-    @Published var bedtime: Date?
-    @Published var wakeTime: Date?
-    @Published var heartRateVariability: Double = 0
-    @Published var restingHeartRate: Double = 0
-    @Published var sleepDebt: TimeInterval = 0
-
-    init() {
-        isHealthKitAvailable = HKHealthStore.isHealthDataAvailable()
-    }
-
-    func requestHealthKitPermissions() {
-        guard isHealthKitAvailable else {
-            print("HealthKit is not available on this device")
-            return
-        }
-
-        let sleepAnalysis = HKObjectType.categoryType(forIdentifier: .sleepAnalysis)!
-        let heartRateVariability = HKObjectType.quantityType(forIdentifier: .heartRateVariabilitySDNN)!
-        let restingHeartRate = HKObjectType.quantityType(forIdentifier: .restingHeartRate)!
-        let activeEnergyBurned = HKObjectType.quantityType(forIdentifier: .activeEnergyBurned)!
-
-        let typesToRead: Set<HKObjectType> = [
-            sleepAnalysis,
-            heartRateVariability,
-            restingHeartRate,
-            activeEnergyBurned
-        ]
-
-        healthStore.requestAuthorization(toShare: [], read: typesToRead) { [weak self] success, error in
-            DispatchQueue.main.async {
-                if success {
-                    self?.authorizationStatus = .sharingAuthorized
-                    self?.loadHealthData()
-                } else {
-                    self?.authorizationStatus = .sharingDenied
-                    print("HealthKit authorization failed: \(error?.localizedDescription ?? "Unknown error")")
-                }
-            }
-        }
-    }
-
-    func loadDataIfAuthorized() {
-        if authorizationStatus == .sharingAuthorized {
-            loadHealthData()
-        }
-    }
-
-    private func loadHealthData() {
-        loadSleepData()
-        loadHeartRateVariability()
-        loadRestingHeartRate()
-    }
-
-    private func loadSleepData() {
-        guard let sleepType = HKObjectType.categoryType(forIdentifier: .sleepAnalysis) else { return }
-
-        let now = Date()
-        let startDate = Calendar.current.date(byAdding: .day, value: -7, to: now)!
-        let predicate = HKQuery.predicateForSamples(withStart: startDate, end: now, options: .strictEndDate)
-
-        let query = HKSampleQuery(sampleType: sleepType, predicate: predicate, limit: HKObjectQueryNoLimit, sortDescriptors: nil) { [weak self] _, samples, error in
-            guard let samples = samples as? [HKCategorySample], error == nil else {
-                print("❤️ Error loading sleep data: \(error?.localizedDescription ?? "Unknown error")")
-                DispatchQueue.main.async {
-                    self?.sleepQuality = "No data"
-                    self?.sleepDebt = 0
-                }
-                return
-            }
-
-            DispatchQueue.main.async {
-                let sleepSamples = samples.filter { sample in
-                    if #available(iOS 16.0, *) {
-                        return sample.value == HKCategoryValueSleepAnalysis.inBed.rawValue ||
-                               sample.value == HKCategoryValueSleepAnalysis.asleepUnspecified.rawValue
-                    } else {
-                        return sample.value == HKCategoryValueSleepAnalysis.inBed.rawValue ||
-                               sample.value == HKCategoryValueSleepAnalysis.asleep.rawValue
-                    }
-                }
-
-                if !sleepSamples.isEmpty {
-                    print("❤️ Found \(sleepSamples.count) sleep samples")
-                    let totalSleep = sleepSamples.reduce(0) { total, sample in
-                        total + sample.endDate.timeIntervalSince(sample.startDate)
-                    }
-                    self?.lastNightSleep = totalSleep
-                    self?.bedtime = sleepSamples.first?.startDate
-                    self?.wakeTime = sleepSamples.last?.endDate
-
-                    // Calculate sleep debt (assuming 8 hours target)
-                    let targetSleep: TimeInterval = 8 * 3600
-                    self?.sleepDebt = max(0, targetSleep - totalSleep)
-
-                    // Determine sleep quality
-                    if totalSleep >= 7.5 * 3600 {
-                        self?.sleepQuality = "Good"
-                    } else if totalSleep >= 6 * 3600 {
-                        self?.sleepQuality = "Fair"
-                    } else {
-                        self?.sleepQuality = "Poor"
-                    }
-
-                    print("❤️ Sleep data loaded: \(self?.formatDuration(totalSleep) ?? "0h 0m"), Quality: \(self?.sleepQuality ?? "Unknown")")
-                } else {
-                    print("❤️ No sleep samples found in last 7 days")
-                    self?.sleepQuality = "No data"
-                    self?.sleepDebt = 0
-                }
-            }
-        }
-
-        healthStore.execute(query)
-    }
-
-    private func formatDuration(_ seconds: TimeInterval) -> String {
-        let hours = Int(seconds) / 3600
-        let minutes = Int(seconds) % 3600 / 60
-        return "\(hours)h \(minutes)m"
-    }
-
-    private func loadHeartRateVariability() {
-        guard let hrvType = HKObjectType.quantityType(forIdentifier: .heartRateVariabilitySDNN) else { return }
-
-        let now = Date()
-        let startDate = Calendar.current.date(byAdding: .day, value: -1, to: now)!
-        let predicate = HKQuery.predicateForSamples(withStart: startDate, end: now, options: .strictEndDate)
-
-        let query = HKSampleQuery(sampleType: hrvType, predicate: predicate, limit: 1, sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierEndDate, ascending: false)]) { [weak self] _, samples, error in
-            guard let sample = samples?.first as? HKQuantitySample, error == nil else {
-                print("Error loading HRV data: \(error?.localizedDescription ?? "No data available")")
-                return
-            }
-
-            DispatchQueue.main.async {
-                self?.heartRateVariability = sample.quantity.doubleValue(for: HKUnit.secondUnit(with: .milli))
-            }
-        }
-
-        healthStore.execute(query)
-    }
-
-    private func loadRestingHeartRate() {
-        guard let rhrType = HKObjectType.quantityType(forIdentifier: .restingHeartRate) else { return }
-
-        let now = Date()
-        let startDate = Calendar.current.date(byAdding: .day, value: -1, to: now)!
-        let predicate = HKQuery.predicateForSamples(withStart: startDate, end: now, options: .strictEndDate)
-
-        let query = HKSampleQuery(sampleType: rhrType, predicate: predicate, limit: 1, sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierEndDate, ascending: false)]) { [weak self] _, samples, error in
-            guard let sample = samples?.first as? HKQuantitySample, error == nil else {
-                print("Error loading resting heart rate: \(error?.localizedDescription ?? "No data available")")
-                return
-            }
-
-            DispatchQueue.main.async {
-                self?.restingHeartRate = sample.quantity.doubleValue(for: HKUnit.count().unitDivided(by: HKUnit.minute()))
-            }
-        }
-
-        healthStore.execute(query)
-    }
-}
-class CalendarManager: ObservableObject {
-    private let eventStore = EKEventStore()
-
-    @Published var authorizationStatus: EKAuthorizationStatus = .notDetermined
-    @Published var todayEvents: [EKEvent] = []
-
-    init() {
-        authorizationStatus = EKEventStore.authorizationStatus(for: .event)
-        print("📅 Initial calendar authorization status: \(authorizationStatus.rawValue)")
-        print("📅 Status meanings: 0=notDetermined, 1=restricted, 2=denied, 3=authorized, 4=fullAccess")
-    }
-
-    func requestCalendarAccess() {
-        if #available(iOS 17.0, *) {
-            eventStore.requestFullAccessToEvents { [weak self] granted, error in
-                DispatchQueue.main.async {
-                    self?.authorizationStatus = granted ? .fullAccess : .denied
-                    if granted {
-                        self?.loadTodayEvents()
-                    }
-                }
-            }
-        } else {
-            eventStore.requestAccess(to: .event) { [weak self] granted, error in
-                DispatchQueue.main.async {
-                    self?.authorizationStatus = granted ? .authorized : .denied
-                    if granted {
-                        self?.loadTodayEvents()
-                    }
-                }
-            }
-        }
-    }
-
-    private func loadTodayEvents() {
-        let calendar = Calendar.current
-        let startOfDay = calendar.startOfDay(for: Date())
-        let endOfDay = calendar.date(byAdding: .day, value: 1, to: startOfDay)!
-
-        let predicate = eventStore.predicateForEvents(withStart: startOfDay, end: endOfDay, calendars: nil)
-        let events = eventStore.events(matching: predicate)
-
-        DispatchQueue.main.async {
-            self.todayEvents = events
-        }
-    }
-
-    // MARK: - Focus Block Calendar Sync
-
-    func addFocusBlockToCalendar(_ focusBlock: FocusBlockManager.FocusBlock) -> String? {
-        // Check if user has enabled calendar sync
-        guard UserDefaults.standard.bool(forKey: "calendarSyncEnabled") else {
-            print("📅 Calendar sync disabled by user")
-            return nil
-        }
-
-        guard authorizationStatus == .fullAccess || authorizationStatus == .writeOnly else {
-            print("📅 Calendar access not authorized")
-            return nil
-        }
-
-        let event = EKEvent(eventStore: eventStore)
-        event.title = "🎯 \(focusBlock.title)"
-        event.startDate = focusBlock.startTime
-        event.endDate = focusBlock.endTime
-        event.notes = "Focus Block - \(focusBlock.tcmPhase)\n\nCreated by Circadian Optimizer"
-        event.calendar = eventStore.defaultCalendarForNewEvents
-
-        // Add alert 5 minutes before
-        let alarm = EKAlarm(relativeOffset: -300) // 5 minutes
-        event.addAlarm(alarm)
-
-        do {
-            try eventStore.save(event, span: .thisEvent)
-            print("📅 Added focus block '\(focusBlock.title)' to calendar")
-            return event.eventIdentifier
-        } catch {
-            print("📅 Error adding focus block to calendar: \(error)")
-            return nil
-        }
-    }
-
-    func updateFocusBlockInCalendar(_ focusBlock: FocusBlockManager.FocusBlock) -> Bool {
-        guard let eventIdentifier = focusBlock.eventIdentifier,
-              authorizationStatus == .fullAccess || authorizationStatus == .writeOnly else {
-            print("📅 Calendar update failed - No event identifier or insufficient permissions")
-            print("📅 - Event identifier: \(focusBlock.eventIdentifier ?? "nil")")
-            print("📅 - Authorization status: \(authorizationStatus.rawValue)")
-            return false
-        }
-
-        guard let event = eventStore.event(withIdentifier: eventIdentifier) else {
-            print("📅 Could not find calendar event with identifier: \(eventIdentifier)")
-            return false
-        }
-
-        let originalEndDate = event.endDate
-        event.title = "🎯 \(focusBlock.title)"
-        event.startDate = focusBlock.startTime
-        event.endDate = focusBlock.actualEndTime
-        event.notes = "Focus Block - \(focusBlock.tcmPhase)\n\nCreated by Circadian Optimizer"
-
-        print("📅 Updating calendar event:")
-        print("📅 - Event identifier: \(eventIdentifier)")
-        print("📅 - Original end time: \(focusBlock.endTime)")
-        print("📅 - Actual end time: \(focusBlock.actualEndTime)")
-        print("📅 - Was stopped early: \(focusBlock.wasStoppedEarly)")
-        print("📅 - Actual duration: \(focusBlock.actualDuration ?? 0)")
-        print("📅 - Calendar event original end: \(originalEndDate)")
-        print("📅 - Calendar event new end: \(event.endDate)")
-
-        do {
-            try eventStore.save(event, span: .thisEvent)
-            print("📅 Successfully updated focus block '\(focusBlock.title)' in calendar")
-            print("📅 - Event saved with new end time: \(event.endDate)")
-            return true
-        } catch {
-            print("📅 Error updating focus block in calendar: \(error)")
-            print("📅 - Error details: \(error.localizedDescription)")
-            return false
-        }
-    }
-
-    func removeFocusBlockFromCalendar(_ focusBlock: FocusBlockManager.FocusBlock) -> Bool {
-        // Check if user has enabled calendar sync
-        guard UserDefaults.standard.bool(forKey: "calendarSyncEnabled") else {
-            print("📅 Calendar sync disabled by user")
-            return true // Return true since deletion "succeeded" (no action needed)
-        }
-
-        guard let eventIdentifier = focusBlock.eventIdentifier,
-              authorizationStatus == .fullAccess || authorizationStatus == .writeOnly else {
-            return false
-        }
-
-        guard let event = eventStore.event(withIdentifier: eventIdentifier) else {
-            print("📅 Could not find calendar event with identifier: \(eventIdentifier)")
-            return false
-        }
-
-        do {
-            try eventStore.remove(event, span: .thisEvent)
-            print("📅 Removed focus block '\(focusBlock.title)' from calendar")
-            return true
-        } catch {
-            print("📅 Error removing focus block from calendar: \(error)")
-            return false
-        }
-    }
-
-    func hasCalendarConflict(startTime: Date, duration: TimeInterval, excludingEventId: String? = nil) -> Bool {
-        let endTime = startTime.addingTimeInterval(duration)
-        let predicate = eventStore.predicateForEvents(withStart: startTime, end: endTime, calendars: nil)
-        let conflictingEvents = eventStore.events(matching: predicate)
-
-        return conflictingEvents.contains { event in
-            // Skip the event we're editing
-            if let excludingEventId = excludingEventId, event.eventIdentifier == excludingEventId {
-                return false
-            }
-            
-            // Skip all-day events from conflict detection
-            if event.isAllDay {
-                return false
-            }
-
-            // Check for overlap
-            let eventStart = event.startDate!
-            let eventEnd = event.endDate!
-            return max(startTime, eventStart) < min(endTime, eventEnd)
-        }
-    }
-
-    func hasCalendarConflictExcluding(startTime: Date, duration: TimeInterval, excludingEventIds: Set<String>) -> Bool {
-        let endTime = startTime.addingTimeInterval(duration)
-        let predicate = eventStore.predicateForEvents(withStart: startTime, end: endTime, calendars: nil)
-        let conflictingEvents = eventStore.events(matching: predicate)
-
-        return conflictingEvents.contains { event in
-            // Skip any events in our exclusion list (focus block events)
-            if let eventId = event.eventIdentifier, excludingEventIds.contains(eventId) {
-                return false
-            }
-            
-            // Skip all-day events from conflict detection
-            if event.isAllDay {
-                return false
-            }
-
-            // Check for overlap with non-focus-block events only
-            let eventStart = event.startDate!
-            let eventEnd = event.endDate!
-            return max(startTime, eventStart) < min(endTime, eventEnd)
-        }
-    }
-}
 class FocusBlockManager: ObservableObject {
     @Published var focusBlocks: [FocusBlock] = []
     private let saveKey = "focusBlocks.v1"

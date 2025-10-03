@@ -124,7 +124,7 @@ enum ProductivityGoal: String, CaseIterable {
     }
 }
 
-struct EnergyPrediction {
+struct EnergyPrediction: Codable {
     let optimalTime: Date
     let tcmPhase: String
     let tcmCharacter: String

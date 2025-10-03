@@ -2,7 +2,7 @@ import SwiftUI
 
 // MARK: - Personal Energy Patterns Step View
 struct PersonalEnergyPatternsStepView: View {
-    @ObservedObject var onboardingManager: OnboardingManager
+    @ObservedObject var onboardingManager: UserPreferencesManager
     let onNext: () -> Void
     let onBack: () -> Void
 

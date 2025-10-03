@@ -2,7 +2,7 @@ import SwiftUI
 
 // MARK: - Activity Energy Requirements Step View
 struct ActivityEnergyRequirementsStepView: View {
-    @ObservedObject var onboardingManager: OnboardingManager
+    @ObservedObject var onboardingManager: UserPreferencesManager
     let onNext: () -> Void
     let onBack: () -> Void
 

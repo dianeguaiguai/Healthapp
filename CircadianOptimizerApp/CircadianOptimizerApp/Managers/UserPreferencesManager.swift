@@ -46,6 +46,36 @@ class UserPreferencesManager: ObservableObject {
         didSet { UserDefaults.standard.set(highEnergyActivities, forKey: Keys.highEnergyActivities) }
     }
 
+    // MARK: - Onboarding Flow State
+    @Published var isFirstTime: Bool {
+        didSet { UserDefaults.standard.set(isFirstTime, forKey: Keys.isFirstTime) }
+    }
+    
+    @Published var currentStep: Int = 0 {
+        didSet { UserDefaults.standard.set(currentStep, forKey: Keys.currentStep) }
+    }
+    
+    @Published var hasCompletedOnboarding: Bool = false {
+        didSet { UserDefaults.standard.set(hasCompletedOnboarding, forKey: Keys.hasCompletedOnboarding) }
+    }
+    
+    @Published var performanceProfile: UserPerformanceProfile = UserPerformanceProfile() {
+        didSet { savePerformanceProfile() }
+    }
+    
+    // Magic Moment specific
+    @Published var hasGeneratedMagicMoment: Bool = false {
+        didSet { UserDefaults.standard.set(hasGeneratedMagicMoment, forKey: Keys.hasGeneratedMagicMoment) }
+    }
+    
+    @Published var magicMomentResult: EnergyPrediction? {
+        didSet { saveMagicMomentResult() }
+    }
+    
+    @Published var hasCreatedFirstFocusBlock: Bool = false {
+        didSet { UserDefaults.standard.set(hasCreatedFirstFocusBlock, forKey: Keys.hasCreatedFirstFocusBlock) }
+    }
+
     // MARK: - UserDefaults Keys
     private enum Keys {
         static let userName = "userName"
@@ -60,6 +90,15 @@ class UserPreferencesManager: ObservableObject {
         static let highEnergyActivities = "highEnergyActivities"
         static let legacyUserGoals = "userGoals" // For migration
         static let hasMigratedGoals = "hasMigratedGoals"
+        
+        // Onboarding flow keys
+        static let isFirstTime = "isFirstTime"
+        static let currentStep = "currentStep"
+        static let hasCompletedOnboarding = "hasCompletedOnboarding"
+        static let performanceProfile = "performanceProfile"
+        static let hasGeneratedMagicMoment = "hasGeneratedMagicMoment"
+        static let magicMomentResult = "magicMomentResult"
+        static let hasCreatedFirstFocusBlock = "hasCreatedFirstFocusBlock"
     }
 
     // MARK: - Computed Properties
@@ -113,6 +152,15 @@ class UserPreferencesManager: ObservableObject {
         }
         return "9-11" // Fallback
     }
+    
+    // MARK: - Onboarding Computed Properties
+    var currentStepEnum: OnboardingStep {
+        return OnboardingStep(rawValue: currentStep) ?? .videoDemo
+    }
+    
+    var progress: Double {
+        return Double(currentStep) / Double(OnboardingStep.allCases.count - 1)
+    }
 
     // MARK: - Initialization
     private init() {
@@ -140,6 +188,19 @@ class UserPreferencesManager: ObservableObject {
 
         // Load goals
         self.selectedGoals = Self.loadGoals()
+
+        // Load onboarding state
+        self.isFirstTime = !UserDefaults.standard.bool(forKey: Keys.hasCompletedOnboarding)
+        self.currentStep = UserDefaults.standard.integer(forKey: Keys.currentStep)
+        self.hasCompletedOnboarding = UserDefaults.standard.bool(forKey: Keys.hasCompletedOnboarding)
+        self.hasGeneratedMagicMoment = UserDefaults.standard.bool(forKey: Keys.hasGeneratedMagicMoment)
+        self.hasCreatedFirstFocusBlock = UserDefaults.standard.bool(forKey: Keys.hasCreatedFirstFocusBlock)
+        
+        // Load performance profile
+        self.performanceProfile = Self.loadPerformanceProfile()
+        
+        // Load magic moment result
+        self.magicMomentResult = Self.loadMagicMomentResult()
 
         // Migrate legacy goals if needed
         migrateGoalsIfNeeded()
@@ -249,6 +310,86 @@ class UserPreferencesManager: ObservableObject {
     // Get formatted goal names for display
     func getGoalNames() -> [String] {
         return selectedGoals.map { $0.rawValue }
+    }
+    
+    // MARK: - Essential Data Management
+    func saveEssentialData() {
+        // This method is called from onboarding steps to save essential data
+        // The data is already automatically saved via didSet observers
+        // This method exists for compatibility with existing onboarding code
+    }
+    
+    func generateMagicMoment() {
+        guard !userName.isEmpty else { return }
+
+        // Generate energy prediction based on current time and wake schedule
+        // Use first selected goal, or default to focus if none selected
+        let primaryGoal = selectedGoals.first ?? .focus
+        let prediction = TCMEnergyCalculator.generateEnergyPrediction(
+            wakeTime: wakeTime,
+            goal: primaryGoal,
+            currentTime: Date()
+        )
+
+        magicMomentResult = prediction
+        hasGeneratedMagicMoment = true
+    }
+    
+    // MARK: - Onboarding Flow Management
+    func nextStep() {
+        withAnimation(.easeInOut(duration: 0.3)) {
+            if currentStep < OnboardingStep.allCases.count - 1 {
+                currentStep += 1
+            } else {
+                completeOnboarding()
+            }
+        }
+    }
+    
+    func previousStep() {
+        withAnimation(.easeInOut(duration: 0.3)) {
+            if currentStep > 0 {
+                currentStep -= 1
+            }
+        }
+    }
+    
+    func completeOnboarding() {
+        // Save performance profile
+        savePerformanceProfile()
+        hasCompletedOnboarding = true
+        isFirstTime = false
+    }
+    
+    func savePerformanceProfile() {
+        if let encoded = try? JSONEncoder().encode(performanceProfile) {
+            UserDefaults.standard.set(encoded, forKey: Keys.performanceProfile)
+        }
+    }
+    
+    private static func loadPerformanceProfile() -> UserPerformanceProfile {
+        if let data = UserDefaults.standard.data(forKey: Keys.performanceProfile),
+           let decoded = try? JSONDecoder().decode(UserPerformanceProfile.self, from: data) {
+            return decoded
+        }
+        return UserPerformanceProfile()
+    }
+    
+    private func saveMagicMomentResult() {
+        if let result = magicMomentResult,
+           let encoded = try? JSONEncoder().encode(result) {
+            UserDefaults.standard.set(encoded, forKey: Keys.magicMomentResult)
+        } else {
+            UserDefaults.standard.removeObject(forKey: Keys.magicMomentResult)
+        }
+    }
+    
+    private static func loadMagicMomentResult() -> EnergyPrediction? {
+        if let data = UserDefaults.standard.data(forKey: Keys.magicMomentResult),
+           let decoded = try? JSONDecoder().decode(EnergyPrediction.self, from: data) {
+            return decoded
+        }
+        return nil
     }
 }
 
