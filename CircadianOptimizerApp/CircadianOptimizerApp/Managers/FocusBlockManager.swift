@@ -1,0 +1,1656 @@
+import Foundation
+import SwiftUI
+import EventKit
+
+// MARK: - Focus Block Manager
+// Handles focus block management, energy profiles, and analytics
+
+class FocusBlockManager: ObservableObject {
+    @Published var focusBlocks: [FocusBlock] = []
+    private let saveKey = "focusBlocks.v1"
+    private var saveTimer: Timer?
+    var calendarManager: CalendarManager?
+
+    // Energy profile management
+    @Published var energyProfiles: [Int: EnergyProfile] = [:]
+    private let energyProfilesKey = "energyProfiles.v1"
+
+    // Activity-specific energy profiles
+    @Published var activityEnergyProfiles: [FocusBlockType: [Int: EnergyProfile]] = [:]
+    private let activityEnergyProfilesKey = "activityEnergyProfiles.v1"
+
+    // Energy insights and analytics
+    @Published var weeklyEnergyPatterns: [String: Double] = [:]
+    @Published var energyInsights: [EnergyInsight] = []
+
+    init(calendarManager: CalendarManager? = nil) {
+        self.calendarManager = calendarManager
+        loadFocusBlocks()
+        loadEnergyProfiles()
+        loadActivityEnergyProfiles()
+        generateEnergyInsights()
+        initializeSmartModeBaseline()
+    }
+
+    func setCalendarManager(_ calendarManager: CalendarManager) {
+        self.calendarManager = calendarManager
+    }
+
+    // MARK: - Smart Mode Baseline Initialization
+    func initializeSmartModeBaseline() {
+        // Only initialize once after onboarding
+        guard !UserDefaults.standard.bool(forKey: "smartModeInitialized") else { return }
+
+        let prefs = UserPreferencesManager.shared
+
+        // Only initialize if user has completed onboarding with energy data
+        guard !prefs.personalEnergyPeaks.isEmpty || !prefs.personalEnergySlugs.isEmpty else { return }
+
+        // Map onboarding activity IDs to FocusBlockType
+        let activityMapping: [String: FocusBlockType] = [
+            "deepWork": .deepWork,
+            "creative": .creative,
+            "learning": .learning,
+            "meeting": .meeting,
+            "admin": .admin,
+            "exercise": .exercise
+        ]
+
+        // Get user's high-energy activities
+        let highEnergyFocusTypes = prefs.highEnergyActivities.compactMap { activityMapping[$0] }
+
+        // Initialize activity-specific energy profiles
+        for focusType in highEnergyFocusTypes {
+            // Initialize profile dictionary if needed
+            if activityEnergyProfiles[focusType] == nil {
+                activityEnergyProfiles[focusType] = [:]
+            }
+
+            // Set high energy scores for peak hours
+            for hour in prefs.personalEnergyPeaks {
+                if activityEnergyProfiles[focusType]![hour] == nil {
+                    activityEnergyProfiles[focusType]![hour] = EnergyProfile(hour: hour)
+                }
+                // Initialize with high score (5/6) for peak energy
+                activityEnergyProfiles[focusType]![hour]?.addFeedback(score: 5)
+            }
+
+            // Set low energy scores for sluggish hours
+            for hour in prefs.personalEnergySlugs {
+                if activityEnergyProfiles[focusType]![hour] == nil {
+                    activityEnergyProfiles[focusType]![hour] = EnergyProfile(hour: hour)
+                }
+                // Initialize with low score (2/6) for sluggish energy
+                activityEnergyProfiles[focusType]![hour]?.addFeedback(score: 2)
+            }
+        }
+
+        // Also initialize general energy profiles (not activity-specific)
+        for hour in prefs.personalEnergyPeaks {
+            if energyProfiles[hour] == nil {
+                energyProfiles[hour] = EnergyProfile(hour: hour)
+            }
+            energyProfiles[hour]?.addFeedback(score: 5)
+        }
+
+        for hour in prefs.personalEnergySlugs {
+            if energyProfiles[hour] == nil {
+                energyProfiles[hour] = EnergyProfile(hour: hour)
+            }
+            energyProfiles[hour]?.addFeedback(score: 2)
+        }
+
+        // Save initialized profiles
+        saveEnergyProfiles()
+        saveActivityEnergyProfiles()
+
+        // Mark as initialized
+        UserDefaults.standard.set(true, forKey: "smartModeInitialized")
+
+        print("✅ Smart Mode baseline initialized with user's energy patterns")
+        print("   - Peak hours: \(prefs.personalEnergyPeaks)")
+        print("   - Sluggish hours: \(prefs.personalEnergySlugs)")
+        print("   - High-energy activities: \(prefs.highEnergyActivities)")
+    }
+
+    // MARK: - Data Models
+    
+    struct FocusBlock: Codable, Identifiable {
+        let id: UUID
+        let title: String
+        let startTime: Date
+        let duration: TimeInterval
+        let tcmPhase: String
+        let type: FocusBlockType
+        let eventIdentifier: String? // For calendar sync
+        let reminderOffsetMinutes: Int? // For notifications
+        let createdAt: Date
+
+        // Energy feedback data
+        var reportedEnergyLevel: Int? // 1-5 scale
+        var contextTags: [ContextTag] = []
+        var feedbackSubmittedAt: Date?
+        
+        // Actual duration tracking
+        var actualDuration: TimeInterval? // Actual duration when stopped early
+        var stoppedAt: Date? // When the block was stopped early
+
+        // Computed properties
+        var endTime: Date {
+            return startTime.addingTimeInterval(duration)
+        }
+        
+        var actualEndTime: Date {
+            if let actualDuration = actualDuration {
+                return startTime.addingTimeInterval(actualDuration)
+            }
+            return endTime
+        }
+        
+        var wasStoppedEarly: Bool {
+            return actualDuration != nil
+        }
+
+        init(title: String, startTime: Date, duration: TimeInterval, tcmPhase: String, type: FocusBlockType, eventIdentifier: String? = nil, reminderOffsetMinutes: Int? = nil) {
+            self.id = UUID()
+            self.title = title
+            self.startTime = startTime
+            self.duration = duration
+            self.tcmPhase = tcmPhase
+            self.type = type
+            self.eventIdentifier = eventIdentifier
+            self.reminderOffsetMinutes = reminderOffsetMinutes
+            self.createdAt = Date()
+        }
+        
+        // Initializer for updating existing blocks with actual duration
+        init(id: UUID, title: String, startTime: Date, duration: TimeInterval, tcmPhase: String, type: FocusBlockType, eventIdentifier: String? = nil, reminderOffsetMinutes: Int? = nil, createdAt: Date, reportedEnergyLevel: Int? = nil, contextTags: [ContextTag] = [], feedbackSubmittedAt: Date? = nil, actualDuration: TimeInterval? = nil, stoppedAt: Date? = nil) {
+            self.id = id
+            self.title = title
+            self.startTime = startTime
+            self.duration = duration
+            self.tcmPhase = tcmPhase
+            self.type = type
+            self.eventIdentifier = eventIdentifier
+            self.reminderOffsetMinutes = reminderOffsetMinutes
+            self.createdAt = createdAt
+            self.reportedEnergyLevel = reportedEnergyLevel
+            self.contextTags = contextTags
+            self.feedbackSubmittedAt = feedbackSubmittedAt
+            self.actualDuration = actualDuration
+            self.stoppedAt = stoppedAt
+        }
+        
+        // Full initializer for updates (preserving all properties)
+        init(id: UUID, title: String, startTime: Date, duration: TimeInterval, tcmPhase: String, type: FocusBlockType, eventIdentifier: String? = nil, reminderOffsetMinutes: Int? = nil, createdAt: Date, reportedEnergyLevel: Int? = nil, contextTags: [ContextTag] = [], feedbackSubmittedAt: Date? = nil) {
+            self.id = id
+            self.title = title
+            self.startTime = startTime
+            self.duration = duration
+            self.tcmPhase = tcmPhase
+            self.type = type
+            self.eventIdentifier = eventIdentifier
+            self.reminderOffsetMinutes = reminderOffsetMinutes
+            self.createdAt = createdAt
+            self.reportedEnergyLevel = reportedEnergyLevel
+            self.contextTags = contextTags
+            self.feedbackSubmittedAt = feedbackSubmittedAt
+        }
+
+        // Copy constructor with modified start time
+        init(copying existing: FocusBlock, newStartTime: Date) {
+            self.id = existing.id
+            self.title = existing.title
+            self.startTime = newStartTime
+            self.duration = existing.duration
+            self.tcmPhase = existing.tcmPhase
+            self.type = existing.type
+            self.eventIdentifier = existing.eventIdentifier
+            self.reminderOffsetMinutes = existing.reminderOffsetMinutes
+            self.createdAt = existing.createdAt
+        }
+
+        var status: FocusBlockStatus {
+            let now = Date()
+            if now >= startTime && now <= endTime {
+                return .active
+            } else if now > endTime {
+                return .completed
+            } else {
+                return .scheduled
+            }
+        }
+    }
+
+    enum FocusBlockType: String, CaseIterable, Codable {
+        case deepWork = "Deep Work"
+        case creative = "Creative"
+        case admin = "Admin"
+        case learning = "Learning"
+        case meeting = "Meeting"
+        case exercise = "Exercise"
+        case recovery = "Recovery"
+        case meal = "Meal"
+
+        var icon: String {
+            switch self {
+            case .deepWork: return "brain.head.profile"
+            case .creative: return "paintbrush.fill"
+            case .admin: return "doc.text.fill"
+            case .learning: return "book.fill"
+            case .meeting: return "person.2.fill"
+            case .exercise: return "figure.run"
+            case .recovery: return "leaf.fill"
+            case .meal: return "fork.knife"
+            }
+        }
+
+        var color: Color {
+            switch self {
+            case .deepWork: return .blue
+            case .creative: return .purple
+            case .admin: return .orange
+            case .learning: return .green
+            case .meeting: return .red
+            case .exercise: return .pink
+            case .recovery: return .mint
+            case .meal: return .brown
+            }
+        }
+    }
+
+    enum ContextTag: String, CaseIterable, Codable {
+        // Sleep factors
+        case goodSleep = "Good Sleep"
+        case poorSleep = "Poor Sleep"
+        case earlyWakeup = "Early Wakeup"
+
+        // Physical factors
+        case hadCoffee = "Had Coffee"
+        case postMeal = "Post Meal"
+        case dehydrated = "Dehydrated"
+        case exercised = "Exercised Today"
+
+        // Mental factors
+        case stressed = "Stressed"
+        case motivated = "Motivated"
+        case distracted = "Distracted"
+        case flowState = "In Flow"
+
+        // Environmental
+        case noisyEnvironment = "Noisy"
+        case perfectSetup = "Perfect Setup"
+        case interruptions = "Many Interruptions"
+
+        var icon: String {
+            switch self {
+            case .goodSleep: return "bed.double.fill"
+            case .poorSleep: return "bed.double"
+            case .earlyWakeup: return "sun.min"
+            case .hadCoffee: return "cup.and.saucer.fill"
+            case .postMeal: return "fork.knife"
+            case .dehydrated: return "drop"
+            case .exercised: return "figure.run"
+            case .stressed: return "exclamationmark.triangle.fill"
+            case .motivated: return "flame.fill"
+            case .distracted: return "brain.head.profile"
+            case .flowState: return "bolt.fill"
+            case .noisyEnvironment: return "speaker.wave.2.fill"
+            case .perfectSetup: return "checkmark.circle.fill"
+            case .interruptions: return "phone.fill"
+            }
+        }
+
+        var color: Color {
+            switch self {
+            case .goodSleep, .perfectSetup, .motivated, .flowState: return .green
+            case .poorSleep, .stressed, .noisyEnvironment, .interruptions, .distracted: return .red
+            case .hadCoffee, .exercised: return .blue
+            case .earlyWakeup, .postMeal: return .orange
+            case .dehydrated: return .cyan
+            }
+        }
+    }
+
+    struct EnergyProfile: Codable {
+        let hour: Int
+        var avgReportedScore: Double
+        var samples: Int
+        var lastUpdated: Date
+
+        init(hour: Int) {
+            self.hour = hour
+            self.avgReportedScore = 3.0 // Default to middle energy
+            self.samples = 0
+            self.lastUpdated = Date()
+        }
+
+        mutating func addFeedback(score: Int) {
+            let weight = 1.0
+            let timeDecayFactor = max(0.1, 1.0 - (Date().timeIntervalSince(lastUpdated) / (30 * 24 * 3600))) // 30 day decay
+
+            avgReportedScore = (avgReportedScore * Double(samples) * timeDecayFactor + Double(score) * weight) / (Double(samples) * timeDecayFactor + weight)
+            samples += 1
+            lastUpdated = Date()
+        }
+    }
+
+    struct EnergyInsight: Identifiable, Codable {
+        let id: UUID
+        let type: InsightType
+        let title: String
+        let message: String
+        let confidence: Double // 0.0-1.0
+        let actionable: Bool
+        let createdAt: Date
+        let relevantHours: [Int]
+        let relevantTags: [ContextTag]
+
+        init(type: InsightType, title: String, message: String, confidence: Double, actionable: Bool = true, relevantHours: [Int] = [], relevantTags: [ContextTag] = []) {
+            self.id = UUID()
+            self.type = type
+            self.title = title
+            self.message = message
+            self.confidence = confidence
+            self.actionable = actionable
+            self.createdAt = Date()
+            self.relevantHours = relevantHours
+            self.relevantTags = relevantTags
+        }
+    }
+
+    enum InsightType: String, Codable, CaseIterable {
+        case energyPeak = "Energy Peak"
+        case energyDip = "Energy Dip"
+        case contextualPattern = "Contextual Pattern"
+        case activityMismatch = "Activity Mismatch"
+        case weeklyPattern = "Weekly Pattern"
+        case improvement = "Improvement"
+
+        var icon: String {
+            switch self {
+            case .energyPeak: return "arrow.up.circle.fill"
+            case .energyDip: return "arrow.down.circle.fill"
+            case .contextualPattern: return "lightbulb.fill"
+            case .activityMismatch: return "exclamationmark.triangle.fill"
+            case .weeklyPattern: return "calendar.circle.fill"
+            case .improvement: return "checkmark.circle.fill"
+            }
+        }
+
+        var color: Color {
+            switch self {
+            case .energyPeak, .improvement: return .green
+            case .energyDip, .activityMismatch: return .orange
+            case .contextualPattern, .weeklyPattern: return .blue
+            }
+        }
+    }
+
+    enum FocusBlockStatus {
+        case scheduled
+        case active
+        case completed
+    }
+
+    struct IntelligentSuggestion: Identifiable {
+        let id = UUID()
+        let type: SuggestionType
+        let activityType: FocusBlockType
+        let suggestedHour: Int
+        let confidence: Double
+        let reason: String
+        let energyScore: Double
+
+        enum SuggestionType {
+            case optimalTiming
+            case contextualNudge
+            case energyBoost
+        }
+    }
+
+    // MARK: - Persistence Methods
+
+    private func loadFocusBlocks() {
+        guard let data = UserDefaults.standard.data(forKey: saveKey) else {
+            print("📋 No saved focus blocks found")
+            return
+        }
+
+        do {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            focusBlocks = try decoder.decode([FocusBlock].self, from: data)
+            print("📋 Loaded \(focusBlocks.count) focus blocks")
+
+            // Clean up old blocks (older than 7 days)
+            self.cleanupOldBlocks()
+        } catch {
+            print("📋 Error loading focus blocks: \(error)")
+            focusBlocks = []
+        }
+    }
+
+    private func saveFocusBlocks() {
+        // Debounce saves to avoid excessive writes
+        saveTimer?.invalidate()
+        saveTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { _ in
+            self.performSave()
+        }
+    }
+
+    private func performSave() {
+        do {
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            let data = try encoder.encode(focusBlocks)
+            UserDefaults.standard.set(data, forKey: saveKey)
+            print("📋 Saved \(focusBlocks.count) focus blocks")
+        } catch {
+            print("📋 Error saving focus blocks: \(error)")
+        }
+    }
+
+    private func cleanupOldBlocks() {
+        let sevenDaysAgo = Calendar.current.date(byAdding: .day, value: -7, to: Date()) ?? Date()
+        let initialCount = focusBlocks.count
+        focusBlocks.removeAll { block in
+            block.endTime < sevenDaysAgo
+        }
+
+        if focusBlocks.count != initialCount {
+            print("📋 Cleaned up \(initialCount - focusBlocks.count) old focus blocks")
+            saveFocusBlocks()
+        }
+    }
+
+    // MARK: - CRUD Operations
+
+    func addFocusBlock(_ block: FocusBlock) {
+        var newBlock = block
+
+        // Add to calendar if calendar manager is available
+        if let calendarManager = calendarManager {
+            if let eventIdentifier = calendarManager.addFocusBlockToCalendar(block) {
+                // Create new block with calendar event identifier
+                newBlock = FocusBlock(
+                    title: block.title,
+                    startTime: block.startTime,
+                    duration: block.duration,
+                    tcmPhase: block.tcmPhase,
+                    type: block.type,
+                    eventIdentifier: eventIdentifier,
+                    reminderOffsetMinutes: block.reminderOffsetMinutes
+                )
+            }
+        }
+
+        focusBlocks.append(newBlock)
+        focusBlocks.sort { $0.startTime < $1.startTime }
+        saveFocusBlocks()
+        print("📋 Added focus block: \(newBlock.title) at \(newBlock.startTime)")
+    }
+
+    func updateFocusBlock(_ block: FocusBlock) {
+        if let index = focusBlocks.firstIndex(where: { $0.id == block.id }) {
+            // Update calendar event if calendar manager is available
+            if let calendarManager = calendarManager {
+                _ = calendarManager.updateFocusBlockInCalendar(block)
+            }
+
+            focusBlocks[index] = block
+            focusBlocks.sort { $0.startTime < $1.startTime }
+            saveFocusBlocks()
+            print("📋 Updated focus block: \(block.title)")
+        }
+    }
+
+    func extendFocusBlock(_ blockId: UUID, byMinutes: Int) {
+        if let index = focusBlocks.firstIndex(where: { $0.id == blockId }) {
+            let block = focusBlocks[index]
+            let extensionTime = TimeInterval(byMinutes * 60) // Convert minutes to seconds
+            
+            // Create updated block with extended duration
+            let updatedBlock = FocusBlock(
+                id: block.id,
+                title: block.title,
+                startTime: block.startTime,
+                duration: block.duration + extensionTime,
+                tcmPhase: block.tcmPhase,
+                type: block.type,
+                eventIdentifier: block.eventIdentifier,
+                reminderOffsetMinutes: block.reminderOffsetMinutes,
+                createdAt: block.createdAt,
+                reportedEnergyLevel: block.reportedEnergyLevel,
+                contextTags: block.contextTags,
+                feedbackSubmittedAt: block.feedbackSubmittedAt,
+                actualDuration: block.actualDuration,
+                stoppedAt: block.stoppedAt
+            )
+            
+            // Update the block in the array
+            focusBlocks[index] = updatedBlock
+            
+            // Update calendar event if calendar manager is available
+            if let calendarManager = calendarManager {
+                _ = calendarManager.updateFocusBlockInCalendar(updatedBlock)
+            }
+            
+            // Save the changes
+            saveFocusBlocks()
+            
+            // Force UI update
+            DispatchQueue.main.async {
+                self.objectWillChange.send()
+            }
+            
+            print("📋 Extended focus block '\(updatedBlock.title)' by \(byMinutes) minutes")
+            print("📋 New duration: \(Int(updatedBlock.duration/60)) minutes")
+        } else {
+            print("📋 Focus block with ID \(blockId) not found for extension")
+        }
+    }
+
+    func deleteFocusBlock(_ block: FocusBlock) {
+        // Remove from calendar if calendar manager is available
+        if let calendarManager = calendarManager {
+            _ = calendarManager.removeFocusBlockFromCalendar(block)
+        }
+
+        focusBlocks.removeAll { $0.id == block.id }
+        saveFocusBlocks()
+        print("📋 Deleted focus block: \(block.title)")
+    }
+
+    func deleteFocusBlock(withId id: UUID) {
+        // Find the block first to remove from calendar
+        if let block = focusBlocks.first(where: { $0.id == id }) {
+            if let calendarManager = calendarManager {
+                _ = calendarManager.removeFocusBlockFromCalendar(block)
+            }
+        }
+
+        focusBlocks.removeAll { $0.id == id }
+        saveFocusBlocks()
+        print("📋 Deleted focus block with ID: \(id)")
+    }
+    
+    func stopFocusBlock(withId id: UUID) {
+        guard let index = focusBlocks.firstIndex(where: { $0.id == id }) else {
+            print("📋 Focus block with ID \(id) not found")
+            return
+        }
+        
+        let block = focusBlocks[index]
+        let now = Date()
+        let actualDuration = now.timeIntervalSince(block.startTime)
+        
+        print("📋 Stopping focus block '\(block.title)' - Duration: \(Int(actualDuration/60)) minutes")
+        
+        // Create updated block with actual duration
+        let updatedBlock = FocusBlock(
+            id: block.id,
+            title: block.title,
+            startTime: block.startTime,
+            duration: block.duration,
+            tcmPhase: block.tcmPhase,
+            type: block.type,
+            eventIdentifier: block.eventIdentifier,
+            reminderOffsetMinutes: block.reminderOffsetMinutes,
+            createdAt: block.createdAt,
+            reportedEnergyLevel: block.reportedEnergyLevel,
+            contextTags: block.contextTags,
+            feedbackSubmittedAt: block.feedbackSubmittedAt,
+            actualDuration: actualDuration,
+            stoppedAt: now
+        )
+        
+        // Update the block in the array
+        focusBlocks[index] = updatedBlock
+        
+        // Immediately save the changes (don't use debounced save for stop operations)
+        performSave()
+        
+        // Update calendar event if needed
+        if let calendarManager = calendarManager {
+            let success = calendarManager.updateFocusBlockInCalendar(updatedBlock)
+            print("📅 Calendar update result: \(success)")
+        }
+        
+        // Force UI update by triggering objectWillChange after all updates are complete
+        DispatchQueue.main.async {
+            self.objectWillChange.send()
+        }
+        
+        print("📋 Stopped focus block: \(block.title) - Actual duration: \(Int(actualDuration/60)) minutes")
+        print("📋 Original duration: \(Int(block.duration/60)) minutes")
+        print("📋 Actual end time: \(updatedBlock.actualEndTime)")
+        print("📋 Original end time: \(block.endTime)")
+        
+        // Debug: Check if the updated block is actually in the array
+        if let updatedBlockInArray = focusBlocks.first(where: { $0.id == updatedBlock.id }) {
+            print("📋 Updated block in array - Was stopped early: \(updatedBlockInArray.wasStoppedEarly)")
+            print("📋 Updated block in array - Actual duration: \(updatedBlockInArray.actualDuration ?? 0)")
+        } else {
+            print("📋 ERROR: Updated block not found in array!")
+        }
+    }
+
+    // MARK: - Conflict Detection
+
+    func hasConflict(startTime: Date, duration: TimeInterval, excludingId: UUID? = nil) -> Bool {
+        let endTime = startTime.addingTimeInterval(duration)
+
+        // Check conflicts with existing focus blocks
+        let focusBlockConflict = focusBlocks.contains { block in
+            // Skip the block we're editing
+            if let excludingId = excludingId, block.id == excludingId {
+                return false
+            }
+
+            // Only check conflicts on the same day
+            guard Calendar.current.isDate(startTime, inSameDayAs: block.startTime) else {
+                return false
+            }
+
+            // Check for time overlap: two intervals overlap if max(start1, start2) < min(end1, end2)
+            let overlapStart = max(startTime, block.startTime)
+            let overlapEnd = min(endTime, block.actualEndTime)
+            return overlapStart < overlapEnd
+        }
+
+        // Only check calendar conflicts if we have a calendar manager and we're scheduling for today
+        // AND we don't already have a focus block conflict (to avoid double-counting)
+        let calendarConflict: Bool
+        if !focusBlockConflict, // Only check calendar if no focus block conflict
+           let calendarManager = calendarManager,
+           Calendar.current.isDateInToday(startTime) {
+
+            // Get list of focus block event IDs to exclude (avoid conflicts with our own events)
+            let focusBlockEventIds = focusBlocks.compactMap { $0.eventIdentifier }
+
+            // Use improved calendar conflict detection that excludes focus block events
+            calendarConflict = calendarManager.hasCalendarConflictExcluding(
+            startTime: startTime,
+            duration: duration,
+                excludingEventIds: Set(focusBlockEventIds)
+            )
+        } else {
+            calendarConflict = false
+        }
+
+        let hasConflict = focusBlockConflict || calendarConflict
+
+        // Reduced debug logging - only log when there's an actual conflict and it's a new check
+        if hasConflict {
+            let formatter = DateFormatter()
+            formatter.timeStyle = .short
+            print("⚠️ Conflict: \(formatter.string(from: startTime))-\(formatter.string(from: endTime)) (FB:\(focusBlockConflict) CAL:\(calendarConflict))")
+        }
+
+        return hasConflict
+    }
+
+    func getUpcomingBlocks() -> [FocusBlock] {
+        let now = Date()
+        return focusBlocks.filter { $0.endTime > now }
+    }
+
+    func getActiveBlock() -> FocusBlock? {
+        let now = Date()
+        return focusBlocks.first { block in
+            // If block was stopped early, it's no longer active
+            if block.wasStoppedEarly {
+                return false
+            }
+            // Otherwise, check if current time is within the planned duration
+            return now >= block.startTime && now <= block.endTime
+        }
+    }
+    
+    func markFocusBlockCompleted(_ block: FocusBlock) {
+        // Remove the completed block
+        deleteFocusBlock(block)
+        
+        // Could add analytics or completion tracking here
+        print("📋 Focus block '\(block.title)' marked as completed")
+    }
+
+    // MARK: - Smart Suggestions
+
+    func getNextAvailableSlot(duration: TimeInterval = 90 * 60, preferredTimes: [Int] = [9, 15, 19]) -> Date {
+        let now = Date()
+        let calendar = Calendar.current
+
+        // Try today first
+        for hour in preferredTimes {
+            if let slot = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: now) {
+                if slot > now && !hasConflict(startTime: slot, duration: duration) {
+                    return slot
+                }
+            }
+        }
+
+        // Try tomorrow at 9 AM
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
+           let slot = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrow) {
+            return slot
+        }
+
+        // Fallback to now + 1 hour
+        return now.addingTimeInterval(3600)
+    }
+
+    func getTCMRecommendation(for time: Date) -> String {
+        let hour = Calendar.current.component(.hour, from: time)
+        switch hour {
+        case 9..<11: return "Spleen Time - Peak mental clarity"
+        case 11..<13: return "Heart Time - Social interactions"
+        case 13..<15: return "Small Intestine Time - Processing work"
+        case 15..<17: return "Bladder Time - Deep focus"
+        case 17..<19: return "Kidney Time - Creative work"
+        case 19..<21: return "Pericardium Time - Reflection"
+        default: return "Energy transition period"
+        }
+    }
+
+    // MARK: - Energy Profile Management
+
+    private func loadEnergyProfiles() {
+        guard let data = UserDefaults.standard.data(forKey: energyProfilesKey) else {
+            print("📊 No stored energy profiles found")
+            return
+        }
+
+        do {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            energyProfiles = try decoder.decode([Int: EnergyProfile].self, from: data)
+            print("📊 Loaded \(energyProfiles.count) energy profiles")
+        } catch {
+            print("📊 Error loading energy profiles: \(error)")
+            energyProfiles = [:]
+        }
+    }
+
+    private func saveEnergyProfiles() {
+        do {
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            let data = try encoder.encode(energyProfiles)
+            UserDefaults.standard.set(data, forKey: energyProfilesKey)
+            print("📊 Saved \(energyProfiles.count) energy profiles")
+        } catch {
+            print("📊 Error saving energy profiles: \(error)")
+        }
+    }
+
+    private func updateEnergyProfile(for hour: Int, with energyLevel: Int) {
+        if energyProfiles[hour] == nil {
+            energyProfiles[hour] = EnergyProfile(hour: hour)
+        }
+        energyProfiles[hour]?.addFeedback(score: energyLevel)
+        saveEnergyProfiles()
+    }
+
+    func getUserEnergyScore(for hour: Int) -> Double {
+        let systemScore = getTCMEnergyScore(for: hour)
+
+        guard let userProfile = energyProfiles[hour], userProfile.samples > 0 else {
+            return systemScore
+        }
+
+        // Dynamic blending ratio: start with 10% user data, grow to 40% with more samples
+        let maxUserWeight = 0.4
+        let blendRatio = min(maxUserWeight, Double(userProfile.samples) / 20.0 * maxUserWeight)
+
+        let blendedScore = (1.0 - blendRatio) * systemScore + blendRatio * userProfile.avgReportedScore
+        return blendedScore
+    }
+
+    func getTCMEnergyScore(for hour: Int) -> Double {
+        // TCM + Neuroscience: Energy pattern relative to wake time
+        // Based on Huberman Lab research + TCM circadian principles
+        let calendar = Calendar.current
+        let wakeHour = calendar.component(.hour, from: UserPreferencesManager.shared.wakeTime)
+
+        // Calculate hours since waking
+        var hoursAfterWake = hour - wakeHour
+        if hoursAfterWake < 0 { hoursAfterWake += 24 }
+
+        // Energy pattern follows circadian rhythm relative to wake time
+        switch hoursAfterWake {
+        case 0..<1: return 1.5   // Sleep inertia (just woke up)
+        case 1..<2: return 2.5   // Cortisol surge begins, warming up
+        case 2..<4: return 4.5   // Peak alertness (cortisol peak + rising body temp)
+        case 4..<6: return 4.0   // Still high (optimal for analytical work)
+        case 6..<8: return 3.0   // Afternoon dip (adenosine accumulation)
+        case 8..<10: return 4.0  // Second peak (optimal for creative work)
+        case 10..<12: return 3.5 // Evening decline
+        case 12..<14: return 2.5 // Pre-sleep wind down
+        case 14..<16: return 1.5 // Sleep window (14-15 hours awake)
+        default: return 1.5      // Deep sleep period
+        }
+    }
+
+    func getCompletedBlocksAwaitingFeedback() -> [FocusBlock] {
+        let now = Date()
+        return focusBlocks.filter { block in
+            let blockEndTime = block.actualEndTime
+            return blockEndTime < now && // Block has ended
+                   now.timeIntervalSince(blockEndTime) < 3600 && // Within 1 hour of completion
+                   block.reportedEnergyLevel == nil // No feedback yet
+        }
+    }
+
+    // MARK: - Activity-Specific Energy Management
+
+    private func loadActivityEnergyProfiles() {
+        guard let data = UserDefaults.standard.data(forKey: activityEnergyProfilesKey) else {
+            print("📊 No stored activity energy profiles found")
+            return
+        }
+
+        do {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            activityEnergyProfiles = try decoder.decode([FocusBlockType: [Int: EnergyProfile]].self, from: data)
+            print("📊 Loaded activity profiles for \(activityEnergyProfiles.count) activity types")
+        } catch {
+            print("📊 Error loading activity energy profiles: \(error)")
+            activityEnergyProfiles = [:]
+        }
+    }
+
+    private func saveActivityEnergyProfiles() {
+        do {
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            let data = try encoder.encode(activityEnergyProfiles)
+            UserDefaults.standard.set(data, forKey: activityEnergyProfilesKey)
+            print("📊 Saved activity profiles for \(activityEnergyProfiles.count) activity types")
+        } catch {
+            print("📊 Error saving activity energy profiles: \(error)")
+        }
+    }
+
+    func submitEnergyFeedback(for blockId: UUID, energyLevel: Int, contextTags: [ContextTag]) {
+        // Find and update the focus block
+        if let index = focusBlocks.firstIndex(where: { $0.id == blockId }) {
+            let block = focusBlocks[index]
+            focusBlocks[index].reportedEnergyLevel = energyLevel
+            focusBlocks[index].contextTags = contextTags
+            focusBlocks[index].feedbackSubmittedAt = Date()
+            saveFocusBlocks()
+
+            // Update general energy profile
+            let hour = Calendar.current.component(.hour, from: block.startTime)
+            updateEnergyProfile(for: hour, with: energyLevel)
+
+            // Update activity-specific energy profile
+            updateActivityEnergyProfile(for: block.type, hour: hour, energyLevel: energyLevel)
+
+            // Analyze context patterns
+            analyzeContextPatterns(energyLevel: energyLevel, tags: contextTags, activityType: block.type, hour: hour)
+
+            // Regenerate insights
+            generateEnergyInsights()
+
+            print("📊 Enhanced energy feedback submitted for \(block.title)")
+        }
+    }
+
+    private func updateActivityEnergyProfile(for activityType: FocusBlockType, hour: Int, energyLevel: Int) {
+        if activityEnergyProfiles[activityType] == nil {
+            activityEnergyProfiles[activityType] = [:]
+        }
+
+        if activityEnergyProfiles[activityType]![hour] == nil {
+            activityEnergyProfiles[activityType]![hour] = EnergyProfile(hour: hour)
+        }
+
+        activityEnergyProfiles[activityType]![hour]?.addFeedback(score: energyLevel)
+        saveActivityEnergyProfiles()
+    }
+
+    func getUserActivityEnergyScore(for activityType: FocusBlockType, hour: Int) -> Double {
+        // Try activity-specific profile first
+        if let activityProfile = activityEnergyProfiles[activityType]?[hour], activityProfile.samples > 0 {
+            let systemScore = getTCMEnergyScore(for: hour)
+            let blendRatio = min(0.6, Double(activityProfile.samples) / 15.0 * 0.6) // Up to 60% for activity-specific
+            return (1.0 - blendRatio) * systemScore + blendRatio * activityProfile.avgReportedScore
+        }
+
+        // Fall back to general personalized score
+        return getUserEnergyScore(for: hour)
+    }
+
+    private func analyzeContextPatterns(energyLevel: Int, tags: [ContextTag], activityType: FocusBlockType, hour: Int) {
+        // Store context correlation data for future pattern analysis
+        let _ = "\(activityType.rawValue)_\(hour)"
+
+        // Simple pattern detection: if consistently low energy with specific tags
+        let recentBlocks = focusBlocks.filter { block in
+            Calendar.current.isDate(block.startTime, equalTo: Date(), toGranularity: .weekOfYear) &&
+            block.type == activityType &&
+            block.reportedEnergyLevel != nil
+        }
+
+        if recentBlocks.count >= 3 {
+            let avgEnergyForActivity = recentBlocks.compactMap { $0.reportedEnergyLevel }.reduce(0, +) / recentBlocks.count
+
+            if avgEnergyForActivity < 3 && energyLevel >= 4 {
+                // User is improving for this activity
+                createImprovementInsight(for: activityType, hour: hour, improvement: Double(energyLevel - avgEnergyForActivity))
+            }
+        }
+    }
+
+    // MARK: - Analytics and Insights
+
+    func generateEnergyInsights() {
+        energyInsights.removeAll()
+
+        // Generate various types of insights
+        generateEnergyPeakInsights()
+        generateContextualPatternInsights()
+        generateActivityMismatchInsights()
+        generateWeeklyPatternInsights()
+
+        // Sort by confidence and recency
+        energyInsights.sort { $0.confidence > $1.confidence }
+
+        // Limit to top 10 insights to avoid overwhelming user
+        if energyInsights.count > 10 {
+            energyInsights = Array(energyInsights.prefix(10))
+        }
+
+        print("📊 Generated \(energyInsights.count) energy insights")
+    }
+
+    private func generateEnergyPeakInsights() {
+        guard !energyProfiles.isEmpty else { return }
+
+        let sortedHours = energyProfiles.sorted { $0.value.avgReportedScore > $1.value.avgReportedScore }
+
+        if let bestHour = sortedHours.first, bestHour.value.samples >= 3 {
+            let insight = EnergyInsight(
+                type: .energyPeak,
+                title: "Your Peak Energy Hour",
+                message: "You consistently report highest energy at \(bestHour.key):00. Consider scheduling important tasks during this time.",
+                confidence: min(0.9, Double(bestHour.value.samples) / 10.0),
+                relevantHours: [bestHour.key]
+            )
+            energyInsights.append(insight)
+        }
+
+        if let worstHour = sortedHours.last, worstHour.value.samples >= 3 && worstHour.value.avgReportedScore < 2.5 {
+            let insight = EnergyInsight(
+                type: .energyDip,
+                title: "Consistent Energy Dip",
+                message: "You often report low energy around \(worstHour.key):00. Consider lighter tasks or a break during this time.",
+                confidence: min(0.8, Double(worstHour.value.samples) / 8.0),
+                relevantHours: [worstHour.key]
+            )
+            energyInsights.append(insight)
+        }
+    }
+
+    private func generateContextualPatternInsights() {
+        let recentBlocks = focusBlocks.filter {
+            $0.feedbackSubmittedAt != nil &&
+            Date().timeIntervalSince($0.feedbackSubmittedAt!) < 14 * 24 * 3600 // Last 2 weeks
+        }
+
+        // Analyze coffee correlation
+        let coffeeBlocks = recentBlocks.filter { $0.contextTags.contains(.hadCoffee) }
+        let nonCoffeeBlocks = recentBlocks.filter { !$0.contextTags.contains(.hadCoffee) }
+
+        if coffeeBlocks.count >= 3 && nonCoffeeBlocks.count >= 3 {
+            let coffeeAvg = coffeeBlocks.compactMap { $0.reportedEnergyLevel }.reduce(0, +) / coffeeBlocks.count
+            let nonCoffeeAvg = nonCoffeeBlocks.compactMap { $0.reportedEnergyLevel }.reduce(0, +) / nonCoffeeBlocks.count
+
+            if coffeeAvg - nonCoffeeAvg > 1 {
+                let insight = EnergyInsight(
+                    type: .contextualPattern,
+                    title: "Coffee Boost Pattern",
+                    message: "Your energy tends to be \(coffeeAvg - nonCoffeeAvg) points higher when you've had coffee. Consider timing your caffeine intake strategically.",
+                    confidence: 0.7,
+                    relevantTags: [.hadCoffee]
+                )
+                energyInsights.append(insight)
+            }
+        }
+
+        // Analyze sleep correlation
+        let goodSleepBlocks = recentBlocks.filter { $0.contextTags.contains(.goodSleep) }
+        let poorSleepBlocks = recentBlocks.filter { $0.contextTags.contains(.poorSleep) }
+
+        if goodSleepBlocks.count >= 2 && poorSleepBlocks.count >= 2 {
+            let goodSleepAvg = goodSleepBlocks.compactMap { $0.reportedEnergyLevel }.reduce(0, +) / goodSleepBlocks.count
+            let poorSleepAvg = poorSleepBlocks.compactMap { $0.reportedEnergyLevel }.reduce(0, +) / poorSleepBlocks.count
+
+            if goodSleepAvg - poorSleepAvg > 1 {
+                let insight = EnergyInsight(
+                    type: .contextualPattern,
+                    title: "Sleep Quality Impact",
+                    message: "Good sleep significantly boosts your energy (+\(goodSleepAvg - poorSleepAvg) points). Prioritizing sleep quality will improve your focus sessions.",
+                    confidence: 0.8,
+                    relevantTags: [.goodSleep, .poorSleep]
+                )
+                energyInsights.append(insight)
+            }
+        }
+    }
+
+    private func generateActivityMismatchInsights() {
+        for (activityType, hourProfiles) in activityEnergyProfiles {
+            for (hour, profile) in hourProfiles where profile.samples >= 3 {
+                let systemScore = getTCMEnergyScore(for: hour)
+                let userScore = profile.avgReportedScore
+
+                if abs(systemScore - userScore) > 1.5 {
+                    let direction = userScore > systemScore ? "higher" : "lower"
+                    let insight = EnergyInsight(
+                        type: .activityMismatch,
+                        title: "Personal \(activityType.rawValue) Pattern",
+                        message: "You report \(direction) energy for \(activityType.rawValue.lowercased()) at \(hour):00 than expected. Your personal rhythm differs from the standard pattern.",
+                        confidence: min(0.7, Double(profile.samples) / 5.0),
+                        relevantHours: [hour]
+                    )
+                    energyInsights.append(insight)
+                }
+            }
+        }
+    }
+
+    private func generateWeeklyPatternInsights() {
+        let calendar = Calendar.current
+        let recentBlocks = focusBlocks.filter {
+            $0.feedbackSubmittedAt != nil &&
+            Date().timeIntervalSince($0.feedbackSubmittedAt!) < 28 * 24 * 3600 // Last 4 weeks
+        }
+
+        var weekdayEnergyMap: [Int: [Int]] = [:] // weekday -> [energy levels]
+
+        for block in recentBlocks {
+            guard let energyLevel = block.reportedEnergyLevel else { continue }
+            let weekday = calendar.component(.weekday, from: block.startTime)
+
+            if weekdayEnergyMap[weekday] == nil {
+                weekdayEnergyMap[weekday] = []
+            }
+            weekdayEnergyMap[weekday]!.append(energyLevel)
+        }
+
+        let weekdayAverages = weekdayEnergyMap.compactMapValues { levels in
+            levels.count >= 2 ? Double(levels.reduce(0, +)) / Double(levels.count) : nil
+        }
+
+        if let bestWeekday = weekdayAverages.max(by: { $0.value < $1.value }),
+           let worstWeekday = weekdayAverages.min(by: { $0.value < $1.value }),
+           bestWeekday.value - worstWeekday.value > 1.0 {
+
+            let bestDayName = calendar.weekdaySymbols[bestWeekday.key - 1]
+            let worstDayName = calendar.weekdaySymbols[worstWeekday.key - 1]
+
+            let insight = EnergyInsight(
+                type: .weeklyPattern,
+                title: "Weekly Energy Rhythm",
+                message: "Your energy peaks on \(bestDayName) and dips on \(worstDayName). Plan intensive tasks earlier in the week.",
+                confidence: 0.6
+            )
+            energyInsights.append(insight)
+        }
+    }
+
+    private func createImprovementInsight(for activityType: FocusBlockType, hour: Int, improvement: Double) {
+        let insight = EnergyInsight(
+            type: .improvement,
+            title: "Energy Improvement Detected",
+            message: "Your energy for \(activityType.rawValue.lowercased()) at \(hour):00 has improved by \(String(format: "%.1f", improvement)) points recently. Great progress!",
+            confidence: 0.8,
+            relevantHours: [hour]
+        )
+        energyInsights.append(insight)
+    }
+
+    // MARK: - Intelligent Suggestions
+
+    func getIntelligentSuggestions(for date: Date = Date()) -> [IntelligentSuggestion] {
+        var suggestions: [IntelligentSuggestion] = []
+
+        // Suggest optimal times based on personal energy patterns
+        for activityType in FocusBlockType.allCases {
+            if let optimalHour = findOptimalTimeForActivity(activityType, around: date) {
+                let energyScore = getUserActivityEnergyScore(for: activityType, hour: optimalHour)
+
+                if energyScore > 3.5 {
+                    let suggestion = IntelligentSuggestion(
+                        type: .optimalTiming,
+                        activityType: activityType,
+                        suggestedHour: optimalHour,
+                        confidence: min(0.9, energyScore / 5.0),
+                        reason: "Based on your personal energy patterns, \(optimalHour):00 is optimal for \(activityType.rawValue.lowercased())",
+                        energyScore: energyScore
+                    )
+                    suggestions.append(suggestion)
+                }
+            }
+        }
+
+        // Context-based suggestions
+        suggestions.append(contentsOf: generateContextBasedSuggestions())
+
+        return suggestions.sorted { $0.confidence > $1.confidence }
+    }
+
+    private func findOptimalTimeForActivity(_ activityType: FocusBlockType, around date: Date) -> Int? {
+        // Check activity-specific profiles first
+        if let activityProfiles = activityEnergyProfiles[activityType], !activityProfiles.isEmpty {
+            return activityProfiles.max { $0.value.avgReportedScore < $1.value.avgReportedScore }?.key
+        }
+
+        // Fall back to general energy patterns
+        if !energyProfiles.isEmpty {
+            return energyProfiles.max { $0.value.avgReportedScore < $1.value.avgReportedScore }?.key
+        }
+
+        return nil
+    }
+
+    private func generateContextBasedSuggestions() -> [IntelligentSuggestion] {
+        var suggestions: [IntelligentSuggestion] = []
+
+        // Analyze recent patterns for context-based suggestions
+        let recentBlocks = focusBlocks.filter {
+            $0.feedbackSubmittedAt != nil &&
+            Date().timeIntervalSince($0.feedbackSubmittedAt!) < 7 * 24 * 3600 // Last week
+        }
+
+        let lowEnergyBlocks = recentBlocks.filter { ($0.reportedEnergyLevel ?? 3) < 3 }
+
+        if lowEnergyBlocks.count >= 2 {
+            let commonTags = findMostCommonTags(in: lowEnergyBlocks)
+
+            if commonTags.contains(.poorSleep) {
+                let suggestion = IntelligentSuggestion(
+                    type: .contextualNudge,
+                    activityType: .admin, // Lighter tasks
+                    suggestedHour: Calendar.current.component(.hour, from: Date()) + 1,
+                    confidence: 0.7,
+                    reason: "You've reported poor sleep recently. Consider lighter tasks and focus on sleep hygiene tonight.",
+                    energyScore: 2.0
+                )
+                suggestions.append(suggestion)
+            }
+        }
+
+        return suggestions
+    }
+
+    private func findMostCommonTags(in blocks: [FocusBlock]) -> [ContextTag] {
+        var tagCounts: [ContextTag: Int] = [:]
+
+        for block in blocks {
+            for tag in block.contextTags {
+                tagCounts[tag, default: 0] += 1
+            }
+        }
+
+        return tagCounts.filter { $0.value >= 2 }.map { $0.key }
+    }
+}
+
+// MARK: - ActivityTypeButton (moved from ContentView.swift)
+struct ActivityTypeButton: View {
+    let activityType: ActivityType
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                Image(systemName: activityType.icon)
+                    .font(.title3)
+                    .foregroundColor(isSelected ? .white : .primaryRed)
+
+                Text(activityType.displayName)
+                    .font(.caption)
+                    .fontWeight(.medium)
+                    .foregroundColor(isSelected ? .white : .primary)
+            }
+            .frame(height: 50)
+            .frame(maxWidth: .infinity)
+            .background(isSelected ? Color.primaryRed : Color.clear)
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    .stroke(Color.primaryRed, lineWidth: 1)
+            )
+            .cornerRadius(8)
+        }
+    }
+}
+
+// MARK: - ActivityType Extension (moved from ContentView.swift)
+extension ActivityType {
+    var displayName: String {
+        switch self {
+        case .deepWork: return "Deep Work"
+        case .administrative: return "Admin Tasks"
+        case .physical: return "Exercise"
+        case .social: return "Social"
+        case .learning: return "Learning"
+        case .recovery: return "Recovery"
+        case .meal: return "Meals"
+        case .creative: return "Creative"
+        }
+    }
+}
+
+// MARK: - Energy Feedback Sheet (moved from ContentView.swift)
+struct EnergyFeedbackSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var focusBlockManager: FocusBlockManager
+    let focusBlock: FocusBlockManager.FocusBlock
+
+    @State private var energyRating: Int = 3
+    @State private var selectedTags: Set<FocusBlockManager.ContextTag> = []
+
+    var body: some View {
+        NavigationView {
+            VStack(spacing: 24) {
+                // Header
+                VStack(spacing: 8) {
+                    Text("How was your energy?")
+                        .font(.title2)
+                        .fontWeight(.semibold)
+
+                    Text(focusBlock.title)
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+
+                    Text("\(formatTime(focusBlock.startTime)) - \(formatTime(focusBlock.startTime.addingTimeInterval(focusBlock.duration)))")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                .padding(.top)
+
+                // Energy Rating
+                VStack(spacing: 12) {
+                    Text("Energy Level")
+                        .font(.headline)
+
+                    HStack(spacing: 16) {
+                        ForEach(1...5, id: \.self) { rating in
+                            Button(action: {
+                                energyRating = rating
+                            }) {
+                                VStack(spacing: 4) {
+                                    Image(systemName: rating <= energyRating ? "star.fill" : "star")
+                                        .font(.title2)
+                                        .foregroundColor(rating <= energyRating ? .yellow : .gray)
+
+                                    Text(energyLabel(for: rating))
+                                        .font(.caption2)
+                                        .foregroundColor(rating <= energyRating ? .primary : .secondary)
+                                }
+                            }
+                            .buttonStyle(PlainButtonStyle())
+                        }
+                    }
+                }
+
+                // Context Tags
+                VStack(spacing: 12) {
+                    Text("Why? (Optional)")
+                        .font(.headline)
+
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 2), spacing: 8) {
+                        ForEach(FocusBlockManager.ContextTag.allCases, id: \.self) { tag in
+                            Button(action: {
+                                if selectedTags.contains(tag) {
+                                    selectedTags.remove(tag)
+                                } else {
+                                    selectedTags.insert(tag)
+                                }
+                            }) {
+                                HStack(spacing: 6) {
+                                    Image(systemName: tag.icon)
+                                        .font(.caption)
+                                        .frame(width: 16)
+
+                                    Text(tag.rawValue)
+                                        .font(.caption)
+                                        .lineLimit(1)
+                                }
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(selectedTags.contains(tag) ? tag.color.opacity(0.2) : Color.gray.opacity(0.1))
+                                .foregroundColor(selectedTags.contains(tag) ? tag.color : .primary)
+                                .cornerRadius(8)
+                            }
+                            .buttonStyle(PlainButtonStyle())
+                        }
+                    }
+                }
+
+            Spacer()
+
+                // Action Buttons
+                HStack(spacing: 12) {
+                    Button("Skip") {
+                        dismiss()
+                    }
+                    .font(.body)
+                    .foregroundColor(.secondary)
+                    .frame(maxWidth: .infinity)
+
+                    Button("Submit") {
+                        submitFeedback()
+                    }
+                    .font(.body.weight(.semibold))
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(Color.blue)
+                    .cornerRadius(12)
+                }
+                .padding(.bottom)
+            }
+            .padding()
+            .navigationTitle("Energy Feedback")
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarBackButtonHidden(true)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("Cancel") {
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+
+    private func energyLabel(for rating: Int) -> String {
+        switch rating {
+        case 1: return "Very Low"
+        case 2: return "Low"
+        case 3: return "Medium"
+        case 4: return "High"
+        case 5: return "Very High"
+        default: return "Medium"
+        }
+    }
+
+    private func formatTime(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.timeStyle = .short
+        return formatter.string(from: date)
+    }
+
+    private func submitFeedback() {
+        focusBlockManager.submitEnergyFeedback(
+            for: focusBlock.id,
+            energyLevel: energyRating,
+            contextTags: Array(selectedTags)
+        )
+        dismiss()
+    }
+}
+
+// MARK: - Location and Sun Information Section (moved from ContentView.swift)
+struct LocationSunInfoSection: View {
+    let currentTime: Date
+    @ObservedObject var locationManager: LocationManager
+    
+    var body: some View {
+        CardView {
+            VStack(spacing: 16) {
+                // Location
+                HStack {
+                    Image(systemName: "location.fill")
+                        .foregroundColor(.secondary)
+                    Text(locationManager.locationString)
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                    Spacer()
+                }
+                
+                // Sunrise and Sunset
+                if let sunrise = locationManager.sunrise, let sunset = locationManager.sunset {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Label("Sunrise", systemImage: "sunrise.fill")
+                                .font(.caption)
+                                .foregroundColor(.orange)
+                            Text(sunrise, style: .time)
+                                .font(.title3)
+                                .fontWeight(.semibold)
+                        }
+                        
+                        Spacer()
+                        
+                        VStack(alignment: .trailing, spacing: 4) {
+                            Label("Sunset", systemImage: "sunset.fill")
+                                .font(.caption)
+                                .foregroundColor(.purple)
+                            Text(sunset, style: .time)
+                                .font(.title3)
+                                .fontWeight(.semibold)
+                        }
+                    }
+                }
+            }
+            .padding(20)
+        }
+        .padding(.horizontal, 24)
+    }
+}
+
+// MARK: - Energy Debug View (moved from ContentView.swift)
+struct EnergyDebugView: View {
+    let focusBlockManager: FocusBlockManager
+    @State private var selectedMode: EnergyMode = .tcm
+
+    enum EnergyMode: String, CaseIterable {
+        case tcm = "TCM Mode"
+        case smart = "Smart Mode"
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                // Mode Picker
+                Picker("Energy Mode", selection: $selectedMode) {
+                    ForEach(EnergyMode.allCases, id: \.self) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }
+                .pickerStyle(SegmentedPickerStyle())
+                .padding(.horizontal)
+
+                // User's Energy Preferences
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Your Energy Preferences")
+                        .font(.title2)
+                        .fontWeight(.bold)
+                        .padding(.horizontal)
+
+                    CardView {
+                        VStack(alignment: .leading, spacing: 12) {
+                            let prefs = UserPreferencesManager.shared
+
+                            Text("Peak Energy Hours:")
+                                .font(.headline)
+                            Text(prefs.personalEnergyPeaks.isEmpty ? "Not set" : prefs.personalEnergyPeaks.map { "\($0):00" }.joined(separator: ", "))
+                                .foregroundColor(.emeraldGreen)
+
+                            Divider()
+
+                            Text("Sluggish Hours:")
+                                .font(.headline)
+                            Text(prefs.personalEnergySlugs.isEmpty ? "Not set" : prefs.personalEnergySlugs.map { "\($0):00" }.joined(separator: ", "))
+                                .foregroundColor(.orange)
+
+                            Divider()
+
+                            Text("High Energy Activities:")
+                                .font(.headline)
+                            Text(prefs.highEnergyActivities.isEmpty ? "Not set" : prefs.highEnergyActivities.joined(separator: ", "))
+                                .foregroundColor(.primaryRed)
+                        }
+                    }
+                    .padding(.horizontal)
+                }
+
+                // Energy Scores by Hour
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Energy Scores (24 Hours)")
+                        .font(.title2)
+                        .fontWeight(.bold)
+                        .padding(.horizontal)
+
+                    ForEach(0..<24, id: \.self) { hour in
+                        HourEnergyDebugCard(
+                            hour: hour,
+                            focusBlockManager: focusBlockManager,
+                            showSmartMode: selectedMode == .smart
+                        )
+                    }
+                }
+
+                // Activity-Specific Energy (Smart Mode Only)
+                if selectedMode == .smart {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Activity-Specific Energy")
+                            .font(.title2)
+                            .fontWeight(.bold)
+                            .padding(.horizontal)
+
+                        let activityTypes: [FocusBlockManager.FocusBlockType] = [.deepWork, .creative, .learning, .meeting, .admin, .exercise]
+
+                        ForEach(activityTypes, id: \.self) { activityType in
+                            ActivityEnergyDebugCard(
+                                activityType: activityType,
+                                focusBlockManager: focusBlockManager
+                            )
+                        }
+                    }
+                }
+            }
+            .padding(.vertical)
+        }
+        .navigationTitle("Energy Debug")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+// MARK: - Hour Energy Debug Card (moved from ContentView.swift)
+struct HourEnergyDebugCard: View {
+    let hour: Int
+    let focusBlockManager: FocusBlockManager
+    let showSmartMode: Bool
+
+    var body: some View {
+        CardView {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("\(hour):00")
+                        .font(.headline)
+                        .fontWeight(.bold)
+
+                    if showSmartMode {
+                        let smartScore = focusBlockManager.getUserEnergyScore(for: hour)
+                        Text("Smart: \(String(format: "%.1f", smartScore))/6")
+                            .font(.subheadline)
+                            .foregroundColor(energyColor(smartScore))
+                    } else {
+                        let tcmScore = focusBlockManager.getTCMEnergyScore(for: hour)
+                        Text("TCM: \(String(format: "%.1f", tcmScore))/6")
+                            .font(.subheadline)
+                            .foregroundColor(energyColor(tcmScore))
+                    }
+                }
+
+                Spacer()
+
+                // Energy bar
+                let score = showSmartMode ?
+                    focusBlockManager.getUserEnergyScore(for: hour) :
+                    focusBlockManager.getTCMEnergyScore(for: hour)
+
+                GeometryReader { geometry in
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(energyColor(score))
+                        .frame(width: geometry.size.width * CGFloat(score / 6.0))
+                }
+                .frame(height: 20)
+            }
+        }
+        .padding(.horizontal)
+    }
+
+    func energyColor(_ score: Double) -> Color {
+        switch score {
+        case 5...6: return .red
+        case 4..<5: return .orange
+        case 3..<4: return .yellow
+        case 2..<3: return .cyan
+        case 1..<2: return .blue
+        default: return .blue.opacity(0.7)
+        }
+    }
+}
+
+// MARK: - Activity Energy Debug Card (moved from ContentView.swift)
+struct ActivityEnergyDebugCard: View {
+    let activityType: FocusBlockManager.FocusBlockType
+    let focusBlockManager: FocusBlockManager
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: activityType.icon)
+                    .foregroundColor(.primaryRed)
+                Text(activityType.rawValue)
+                    .font(.headline)
+                    .fontWeight(.bold)
+            }
+            .padding(.horizontal)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(0..<24, id: \.self) { hour in
+                        let score = focusBlockManager.getUserActivityEnergyScore(for: activityType, hour: hour)
+                        VStack(spacing: 4) {
+                            Text("\(hour)")
+                                .font(.caption2)
+                            Rectangle()
+                                .fill(energyColor(score))
+                                .frame(width: 30, height: CGFloat(score * 10))
+                            Text(String(format: "%.1f", score))
+                                .font(.caption2)
+                        }
+                    }
+                }
+                .padding(.horizontal)
+            }
+        }
+        .padding(.vertical, 8)
+        .background(Color(.systemGray6))
+        .cornerRadius(12)
+        .padding(.horizontal)
+    }
+
+    func energyColor(_ score: Double) -> Color {
+        switch score {
+        case 5...6: return .red
+        case 4..<5: return .orange
+        case 3..<4: return .yellow
+        case 2..<3: return .cyan
+        case 1..<2: return .blue
+        default: return .blue.opacity(0.7)
+        }
+    }
+}
