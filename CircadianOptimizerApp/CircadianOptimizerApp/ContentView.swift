@@ -19,144 +19,7 @@ extension Color {
     static let skyBlue = Color(red: 59/255, green: 130/255, blue: 246/255)
 }
 
-// MARK: - Date Formatting
-extension DateFormatter {
-    static let timeFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.timeStyle = .short
-        return formatter
-    }()
-}
-
-// MARK: - Performance Baseline Data Models
-struct UserPerformanceProfile: Codable {
-    var sleepSchedule: SleepSchedule
-    var energyPatterns: EnergyPatterns
-    var lifestyleFactors: LifestyleFactors
-    var performanceGoals: PerformanceGoals
-    var stressLevel: Int // 1-5 scale
-    var activityLevel: Int // 1-5 scale
-    var workSchedule: WorkSchedule
-    var createdAt: Date
-    
-    init() {
-        self.sleepSchedule = SleepSchedule()
-        self.energyPatterns = EnergyPatterns()
-        self.lifestyleFactors = LifestyleFactors()
-        self.performanceGoals = PerformanceGoals()
-        self.stressLevel = 3
-        self.activityLevel = 3
-        self.workSchedule = WorkSchedule()
-        self.createdAt = Date()
-    }
-}
-
-struct SleepSchedule: Codable {
-    var typicalBedtime: Date
-    var typicalWakeTime: Date
-    var sleepDuration: Double // in hours
-    var sleepQuality: Int // 1-5 scale
-    var isConsistent: Bool
-    
-    init() {
-        self.typicalBedtime = Calendar.current.date(bySettingHour: 23, minute: 0, second: 0, of: Date()) ?? Date()
-        self.typicalWakeTime = Calendar.current.date(bySettingHour: 7, minute: 0, second: 0, of: Date()) ?? Date()
-        self.sleepDuration = 8.0
-        self.sleepQuality = 3
-        self.isConsistent = true
-    }
-}
-
-struct EnergyPatterns: Codable {
-    var morningEnergy: Int // 1-5 scale
-    var afternoonEnergy: Int // 1-5 scale
-    var eveningEnergy: Int // 1-5 scale
-    var peakEnergyTime: String // "morning", "afternoon", "evening"
-    var energyCrashTime: String // "morning", "afternoon", "evening"
-    
-    init() {
-        self.morningEnergy = 3
-        self.afternoonEnergy = 3
-        self.eveningEnergy = 3
-        self.peakEnergyTime = "morning"
-        self.energyCrashTime = "afternoon"
-    }
-}
-
-struct LifestyleFactors: Codable {
-    var caffeineIntake: Int // 1-5 scale (1=none, 5=heavy)
-    var exerciseFrequency: Int // 1-5 scale
-    var screenTime: Int // 1-5 scale
-    var socialActivity: Int // 1-5 scale
-    var workFromHome: Bool
-    
-    init() {
-        self.caffeineIntake = 3
-        self.exerciseFrequency = 3
-        self.screenTime = 3
-        self.socialActivity = 3
-        self.workFromHome = false
-    }
-}
-
-struct PerformanceGoals: Codable {
-    var primaryGoal: String
-    var secondaryGoals: [String]
-    var focusAreas: [String]
-    
-    init() {
-        self.primaryGoal = "productivity"
-        self.secondaryGoals = []
-        self.focusAreas = []
-    }
-}
-
-struct WorkSchedule: Codable {
-    var workStartTime: Date
-    var workEndTime: Date
-    var workDays: [Int] // 0=Sunday, 1=Monday, etc.
-    var hasFlexibleHours: Bool
-    
-    init() {
-        self.workStartTime = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: Date()) ?? Date()
-        self.workEndTime = Calendar.current.date(bySettingHour: 17, minute: 0, second: 0, of: Date()) ?? Date()
-        self.workDays = [1, 2, 3, 4, 5] // Monday to Friday
-        self.hasFlexibleHours = false
-    }
-}
-
-// MARK: - Onboarding Data Models
-enum ProductivityGoal: String, CaseIterable {
-    case focus = "Focus & Deep Work"
-    case energy = "Energy Optimization"
-    case balance = "Work-Life Balance"
-
-    var icon: String {
-        switch self {
-        case .focus: return "brain.head.profile"
-        case .energy: return "bolt.fill"
-        case .balance: return "scale.3d"
-        }
-    }
-
-    var description: String {
-        switch self {
-        case .focus: return "Maximize deep work and concentration"
-        case .energy: return "Optimize energy levels throughout the day"
-        case .balance: return "Balance productivity with well-being"
-        }
-    }
-}
-
-struct EnergyPrediction {
-    let optimalTime: Date
-    let tcmPhase: String
-    let tcmCharacter: String
-    let energyLevel: String
-    let activityType: String
-    let confidence: String
-    let explanation: String
-}
+// NOTE: Models moved to /Models/EnergyModels.swift
 
 // MARK: - TCM Energy Calculator
 class TCMEnergyCalculator {
@@ -3353,29 +3216,9 @@ struct HomeView: View {
         }
     }
     
+    // FIXED: Now uses SmartRecommendationEngine with wake-relative logic
     private func getTCMPhaseForHour(_ hour: Int) -> String {
-        // Calculate hours since wake for personalized TCM phases
-        let calendar = Calendar.current
-        let wakeHour = calendar.component(.hour, from: UserPreferencesManager.shared.wakeTime)
-        var hoursAfterWake = hour - wakeHour
-        if hoursAfterWake < 0 { hoursAfterWake += 24 }
-
-        // TCM phases relative to wake time
-        switch hoursAfterWake {
-        case 0..<2: return "Large Intestine Time"  // 0-2 hrs: Elimination
-        case 2..<4: return "Spleen Time"           // 2-4 hrs: Peak mental clarity
-        case 4..<6: return "Heart Time"            // 4-6 hrs: Social energy
-        case 6..<8: return "Small Intestine Time"  // 6-8 hrs: Processing
-        case 8..<10: return "Bladder Time"         // 8-10 hrs: Deep focus
-        case 10..<12: return "Kidney Time"         // 10-12 hrs: Wind down
-        case 12..<14: return "Pericardium Time"    // 12-14 hrs: Social time
-        case 14..<16: return "Triple Burner Time"  // 14-16 hrs: Sleep prep
-        case 16..<18: return "Gallbladder Time"    // 16-18 hrs: Sleep window
-        case 18..<20: return "Liver Time"          // 18-20 hrs: Deep sleep
-        case 20..<22: return "Lung Time"           // 20-22 hrs: Deep restoration
-        case 22..<24: return "Stomach Time"        // 22-24 hrs: Pre-wake prep
-        default: return "Transition Phase"
-        }
+        return SmartRecommendationEngine.getTCMPhaseForHour(hour, focusBlockManager: focusBlockManager)
     }
 
     private func getPhaseDescription() -> String {
@@ -5210,29 +5053,9 @@ struct SmartActionsSection: View {
         )
     }
 
+    // FIXED: Now uses SmartRecommendationEngine with wake-relative logic
     private func getTCMPhaseForHour(_ hour: Int) -> String {
-        // Calculate hours since wake for personalized TCM phases
-        let calendar = Calendar.current
-        let wakeHour = calendar.component(.hour, from: UserPreferencesManager.shared.wakeTime)
-        var hoursAfterWake = hour - wakeHour
-        if hoursAfterWake < 0 { hoursAfterWake += 24 }
-
-        // TCM phases relative to wake time
-        switch hoursAfterWake {
-        case 0..<2: return "Large Intestine Time"  // 0-2 hrs: Elimination
-        case 2..<4: return "Spleen Time"           // 2-4 hrs: Peak mental clarity
-        case 4..<6: return "Heart Time"            // 4-6 hrs: Social energy
-        case 6..<8: return "Small Intestine Time"  // 6-8 hrs: Processing
-        case 8..<10: return "Bladder Time"         // 8-10 hrs: Deep focus
-        case 10..<12: return "Kidney Time"         // 10-12 hrs: Wind down
-        case 12..<14: return "Pericardium Time"    // 12-14 hrs: Social time
-        case 14..<16: return "Triple Burner Time"  // 14-16 hrs: Sleep prep
-        case 16..<18: return "Gallbladder Time"    // 16-18 hrs: Sleep window
-        case 18..<20: return "Liver Time"          // 18-20 hrs: Deep sleep
-        case 20..<22: return "Lung Time"           // 20-22 hrs: Deep restoration
-        case 22..<24: return "Stomach Time"        // 22-24 hrs: Pre-wake prep
-        default: return "Transition Phase"
-        }
+        return SmartRecommendationEngine.getTCMPhaseForHour(hour, focusBlockManager: focusBlockManager)
     }
 
     private func getSuggestionForHour(_ hour: Int, tcmPhase: String, priority: Int) -> (ActivityType, String, TimeInterval, String) {
@@ -7032,306 +6855,35 @@ struct ScheduleView: View {
         formatter.dateFormat = "EEEE, MMMM d"
         return formatter.string(from: date)
     }
+    // FIXED: Now uses ScheduleManager with wake-relative timing (not hardcoded 9:00, 13:00, 17:00)
     private func getSuggestedFocusBlocks() -> [SuggestedFocusBlock] {
-        let calendar = Calendar.current
-        var suggestions: [SuggestedFocusBlock] = []
-
-        // Helper function to check for overlapping times
-        func isOverlapping(_ aStart: Date, _ aEnd: Date, _ bStart: Date, _ bEnd: Date) -> Bool {
-            return max(aStart, bStart) < min(aEnd, bEnd)
-        }
-
-        // Date-aware status function
-        func statusFor(start: Date, duration: TimeInterval) -> SuggestionStatus {
-            let end = start.addingTimeInterval(duration)
-            let now = currentTime
-
-            // Check if this exact suggestion has been scheduled by user
-            let isExactMatch = focusBlockManager.focusBlocks.contains { block in
-                let timeDifference = abs(block.startTime.timeIntervalSince(start))
-                let durationDifference = abs(block.duration - duration)
-                return timeDifference <= 900 && durationDifference <= 900 // 15 minutes tolerance for exact match
-            }
-
-            if isExactMatch {
-                return now > end ? .finished : .scheduled
-            }
-
-            // Check for conflicts with other focus blocks on the same day
-            for block in focusBlockManager.focusBlocks {
-                // Only check conflicts for the same day
-                if calendar.isDate(block.startTime, inSameDayAs: start) {
-                    let bEnd = block.actualEndTime
-                    if isOverlapping(start, end, block.startTime, bEnd) {
-                        return .notAvailable // Conflict with another block
-                    }
-                }
-            }
-
-            // Check for conflicts with calendar events on the same day
-            // FIXED: Only check today's events for today's suggestions, not for tomorrow's
-            let isToday = calendar.isDateInToday(start)
-            if isToday {
-                let dayEvents = getTimeSpecificEvents().filter { event in
-                    calendar.isDate(event.startDate, inSameDayAs: start)
-                }
-
-                for event in dayEvents {
-                    if isOverlapping(start, end, event.startDate, event.endDate) {
-                        return .notAvailable
-                    }
-                }
-            }
-            // For tomorrow's suggestions, we don't have access to tomorrow's calendar events yet
-            // So we skip calendar conflict checking for tomorrow
-
-            // Past and not scheduled
-            if now > end { return .finishedUnscheduled }
-            if now > start && now < end { return .notAvailable }
-            return .available
-        }
-
-        // Generate suggestions for today and tomorrow
-        let today = currentTime
-        let tomorrow = calendar.date(byAdding: .day, value: 1, to: currentTime) ?? currentTime
-
-        for (dayIndex, day) in [today, tomorrow].enumerated() {
-            let dayName = dayIndex == 0 ? "Today" : "Tomorrow"
-
-            // Optimized timing windows based on exact document specifications
-            let deepWorkStart = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day) ?? day
-            let secondaryWorkStart = calendar.date(bySettingHour: 10, minute: 30, second: 0, of: day) ?? day
-            let nsdrStart = calendar.date(bySettingHour: 13, minute: 0, second: 0, of: day) ?? day
-            let lightTasksStart = calendar.date(bySettingHour: 14, minute: 0, second: 0, of: day) ?? day
-            let exerciseStart = calendar.date(bySettingHour: 15, minute: 0, second: 0, of: day) ?? day
-            let learningStart = calendar.date(bySettingHour: 17, minute: 0, second: 0, of: day) ?? day
-
-            // Deep Work Block 1 (9:00-10:30 AM) - Most challenging cognitive tasks
-            let deepWork = SuggestedFocusBlock(
-                id: UUID(),
-                title: "Deep Work Block 1",
-                startTime: deepWorkStart,
-                duration: 1.5 * 3600, // 1.5 hours
-                tcmPhase: "Spleen Time",
-                reason: "Most challenging cognitive tasks & strategic thinking - \(dayName)",
-                status: statusFor(start: deepWorkStart, duration: 1.5 * 3600),
-                activityType: .deepWork
-            )
-
-            // Secondary Work (10:30-12:00 PM) - Administrative tasks and planning
-            let secondaryWork = SuggestedFocusBlock(
-                id: UUID(),
-                title: "Administrative & Planning",
-                startTime: secondaryWorkStart,
-                duration: 1.5 * 3600, // 1.5 hours
-                tcmPhase: "Spleen Time",
-                reason: "Administrative tasks, meetings & project management - \(dayName)",
-                status: statusFor(start: secondaryWorkStart, duration: 1.5 * 3600),
-                activityType: .administrative
-            )
-
-            // NSDR & Recovery (13:00-14:00 PM) - Non-Sleep Deep Rest
-            let nsdrBlock = SuggestedFocusBlock(
-                id: UUID(),
-                title: "NSDR & Recovery",
-                startTime: nsdrStart,
-                duration: 1 * 3600, // 1 hour
-                tcmPhase: "Small Intestine Time",
-                reason: "10-20 min Non-Sleep Deep Rest during natural dip - \(dayName)",
-                status: statusFor(start: nsdrStart, duration: 1 * 3600),
-                activityType: .recovery
-            )
-
-            // Light Tasks (14:00-15:00 PM) - Email and communication
-            let lightTasks = SuggestedFocusBlock(
-                id: UUID(),
-                title: "Light Tasks & Email",
-                startTime: lightTasksStart,
-                duration: 1 * 3600, // 1 hour
-                tcmPhase: "Small Intestine Time",
-                reason: "Email, communication & pre-exercise preparation - \(dayName)",
-                status: statusFor(start: lightTasksStart, duration: 1 * 3600),
-                activityType: .administrative
-            )
-
-            // Exercise Peak (15:00-17:00 PM) - Most intense physical activity
-            let exerciseBlock = SuggestedFocusBlock(
-                id: UUID(),
-                title: "Exercise Peak",
-                startTime: exerciseStart,
-                duration: 2 * 3600, // 2 hours
-                tcmPhase: "Bladder Time",
-                reason: "Most intense physical activity - peak coordination & power - \(dayName)",
-                status: statusFor(start: exerciseStart, duration: 2 * 3600),
-                activityType: .physical
-            )
-
-            // Learning & Skills (17:00-18:30 PM) - Skill practice and study
-            let learningBlock = SuggestedFocusBlock(
-                id: UUID(),
-                title: "Learning & Skills",
-                startTime: learningStart,
-                duration: 1.5 * 3600, // 1.5 hours
-                tcmPhase: "Kidney Time",
-                reason: "Skill practice, study & knowledge consolidation - \(dayName)",
-                status: statusFor(start: learningStart, duration: 1.5 * 3600),
-                activityType: .learning
-            )
-
-            suggestions.append(contentsOf: [deepWork, secondaryWork, nsdrBlock, lightTasks, exerciseBlock, learningBlock])
-        }
-
-        return suggestions
+        return ScheduleManager.getSuggestedFocusBlocks(
+            currentTime: currentTime,
+            focusBlockManager: focusBlockManager,
+            calendarEvents: getTimeSpecificEvents()
+        )
     }
 
-    // Legacy function for backward compatibility - now generates for both days
-    private func getSuggestedFocusBlocksForToday() -> [SuggestedFocusBlock] {
-        let calendar = Calendar.current
-        let nine = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: currentTime) ?? currentTime
-        let fifteen = calendar.date(bySettingHour: 15, minute: 0, second: 0, of: currentTime) ?? currentTime
-        let nineteen = calendar.date(bySettingHour: 19, minute: 0, second: 0, of: currentTime) ?? currentTime
-
-        func isOverlapping(_ aStart: Date, _ aEnd: Date, _ bStart: Date, _ bEnd: Date) -> Bool {
-            return max(aStart, bStart) < min(aEnd, bEnd)
-        }
-
-        func hasConflict(start: Date, duration: TimeInterval) -> Bool {
-            let end = start.addingTimeInterval(duration)
-            // Check user-scheduled focus blocks
-            for block in focusBlockManager.focusBlocks {
-                let bEnd = block.actualEndTime
-                if isOverlapping(start, end, block.startTime, bEnd) { return true }
-            }
-            // FIXED: Only check calendar events for today's suggestions
-            let isToday = calendar.isDateInToday(start)
-            if isToday {
-                for event in getTimeSpecificEvents() {
-                    if isOverlapping(start, end, event.startDate, event.endDate) { return true }
-                }
-            }
-            return false
-        }
-
-        func statusFor(start: Date, duration: TimeInterval) -> SuggestionStatus {
-            let end = start.addingTimeInterval(duration)
-            let now = currentTime
-
-            // Check if this exact suggestion has been scheduled by user
-            let isExactMatch = focusBlockManager.focusBlocks.contains { block in
-                let timeDifference = abs(block.startTime.timeIntervalSince(start))
-                let durationDifference = abs(block.duration - duration)
-                return timeDifference <= 900 && durationDifference <= 900 // 15 minutes tolerance for exact match
-            }
-
-            if isExactMatch {
-                return now > end ? .finished : .scheduled
-            }
-
-            // Check for conflicts with other blocks
-            for block in focusBlockManager.focusBlocks {
-                let bEnd = block.actualEndTime
-                if isOverlapping(start, end, block.startTime, bEnd) {
-                    return .notAvailable // Conflict with another block
-                }
-            }
-            // FIXED: Only check calendar conflicts for today's suggestions
-            let isToday = calendar.isDateInToday(start)
-            if isToday {
-                for event in getTimeSpecificEvents() {
-                    if isOverlapping(start, end, event.startDate, event.endDate) {
-                        return .notAvailable
-                    }
-                }
-            }
-            // past and not scheduled
-            if now > end { return .finishedUnscheduled }
-            if now > start && now < end { return .notAvailable }
-            return .available
-        }
-
-        let deepWork = SuggestedFocusBlock(
-            id: UUID(),
-            title: "Deep Work",
-            startTime: nine,
-            duration: 2 * 3600,
-            tcmPhase: "Spleen Time",
-            reason: "Peak mental clarity period",
-            status: statusFor(start: nine, duration: 2 * 3600),
-            activityType: .deepWork
-        )
-
-        let creative = SuggestedFocusBlock(
-            id: UUID(),
-            title: "Creative Session",
-            startTime: fifteen,
-            duration: 1.5 * 3600,
-            tcmPhase: "Bladder Time",
-            reason: "Optimal for focused thinking",
-            status: statusFor(start: fifteen, duration: 1.5 * 3600),
-            activityType: .learning
-        )
-
-        let review = SuggestedFocusBlock(
-            id: UUID(),
-            title: "Planning & Review",
-            startTime: nineteen,
-            duration: 1 * 3600,
-            tcmPhase: "Pericardium Time",
-            reason: "Good for reflection and planning",
-            status: statusFor(start: nineteen, duration: 1 * 3600),
-            activityType: .administrative
-        )
-
-        return [deepWork, creative, review]
-    }
+    // REMOVED: Legacy function - now using ScheduleManager
 
     // Filter suggestions to only show unscheduled ones
     private func getAvailableSuggestions(for day: Int = 0) -> [SuggestedFocusBlock] {
         let allSuggestions = getSuggestedFocusBlocks()
-        let calendar = Calendar.current
-        let targetDate = day == 0 ? currentTime : calendar.date(byAdding: .day, value: 1, to: currentTime) ?? currentTime
-
-        return allSuggestions.filter { suggestion in
-            // Filter by selected day
-            guard calendar.isDate(suggestion.startTime, inSameDayAs: targetDate) else { return false }
-
-            // Filter out finished unscheduled suggestions
-            guard suggestion.status != .finishedUnscheduled else { return false }
-
-            // Filter out past suggestions (already ended) - only for today
-            if day == 0 {
-                let endTime = suggestion.startTime.addingTimeInterval(suggestion.duration)
-                guard endTime > currentTime else { return false }
-            }
-
-            // Filter out suggestions that are already exactly scheduled
-            guard suggestion.status != .scheduled else { return false }
-
-            // Filter out suggestions that are not available due to conflicts
-            guard suggestion.status != .notAvailable else { return false }
-
-            return true
-        }
+        return ScheduleManager.getAvailableSuggestions(
+            allSuggestions: allSuggestions,
+            for: day,
+            currentTime: currentTime
+        )
     }
 
     // Helper for choosing a near-term good suggestion (used by Advanced too)
     private func getBestNowSuggestion() -> SuggestedFocusBlock? {
-        let now = Date()
-        let candidates = getAvailableSuggestions(for: 0)
-        // Choose the suggestion starting soonest after now, preferring higher energy compatibility
-        return candidates
-            .filter { $0.startTime >= now }
-            .sorted { a, b in
-                let aDelta = a.startTime.timeIntervalSince(now)
-                let bDelta = b.startTime.timeIntervalSince(now)
-                if abs(aDelta - bDelta) < 1800 { // within 30min, prefer higher performance
-                    let aScore = estimateSuggestionPerformance(a)
-                    let bScore = estimateSuggestionPerformance(b)
-                    return aScore > bScore
-                }
-                return aDelta < bDelta
-            }
-            .first
+        let availableSuggestions = getAvailableSuggestions(for: 0)
+        return ScheduleManager.getBestNowSuggestion(
+            availableSuggestions: availableSuggestions,
+            currentTime: currentTime,
+            focusBlockManager: focusBlockManager
+        )
     }
 
     private func estimateSuggestionPerformance(_ suggestion: SuggestedFocusBlock) -> Double {
@@ -8146,66 +7698,17 @@ struct ScheduleView: View {
 
     // MARK: - Activity Optimization Functions
 
+    // FIXED: Now uses EnergyManager with wake-relative timing
     private func getOptimalTimeForActivity(_ activityType: ActivityType) -> [Int] {
-        let calendar = Calendar.current
-        let wakeHour = calendar.component(.hour, from: UserPreferencesManager.shared.wakeTime)
-
-        switch activityType {
-        case .deepWork:
-            // 2-4 hours after wake (cortisol peak + rising body temp)
-            return [(wakeHour + 2) % 24, (wakeHour + 3) % 24]
-        case .creative:
-            // 2-4 hours OR 8-10 hours after wake (two creative peaks)
-            return [(wakeHour + 2) % 24, (wakeHour + 3) % 24, (wakeHour + 8) % 24, (wakeHour + 9) % 24]
-        case .administrative:
-            // 4-6 hours after wake (sustained energy, post-peak)
-            return [(wakeHour + 4) % 24, (wakeHour + 5) % 24]
-        case .physical:
-            // 8-10 hours after wake (afternoon peak for exercise)
-            return [(wakeHour + 8) % 24, (wakeHour + 9) % 24]
-        case .social:
-            // 5-6 hours (lunch) OR 12-13 hours after wake (evening)
-            return [(wakeHour + 5) % 24, (wakeHour + 12) % 24]
-        case .learning:
-            // 10-11 hours after wake (memory consolidation window)
-            return [(wakeHour + 10) % 24, (wakeHour + 11) % 24]
-        case .recovery:
-            // 6-7 hours after wake (natural afternoon dip)
-            return [(wakeHour + 6) % 24, (wakeHour + 7) % 24]
-        case .meal:
-            // 1, 2 (breakfast), 5 (lunch), 11, 12 hours after wake (dinner)
-            return [(wakeHour + 1) % 24, (wakeHour + 2) % 24, (wakeHour + 5) % 24, (wakeHour + 11) % 24, (wakeHour + 12) % 24]
-        }
+        return EnergyManager.getOptimalTimeForActivity(activityType)
     }
-
 
     private func isActivityOptimalForTime(_ activityType: ActivityType, hour: Int) -> Bool {
-        let optimalHours = getOptimalTimeForActivity(activityType)
-        return optimalHours.contains(hour) || optimalHours.contains(hour - 1) // Allow 1-hour window
+        return EnergyManager.isActivityOptimalForTime(activityType, hour: hour)
     }
+
     private func getEnergyMismatchWarning(for activityType: ActivityType, at hour: Int) -> String? {
-        let currentEnergyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour, focusBlockManager: focusBlockManager)
-        let optimalEnergyLevel = activityType.optimalEnergyLevel
-
-        if currentEnergyLevel != optimalEnergyLevel {
-            let optimalTimes = getOptimalTimeForActivity(activityType)
-            let timeStrings = optimalTimes.map { "\($0):00" }.joined(separator: " or ")
-
-            switch activityType {
-            case .deepWork:
-                return "⚠️ Deep work is most effective during peak energy hours (\(timeStrings))"
-            case .physical:
-                return "⚠️ Exercise performs best during afternoon energy peak (\(timeStrings))"
-            case .recovery:
-                return "ℹ️ Recovery activities align well with natural energy dips (\(timeStrings))"
-            case .meal:
-                return "🍽️ Consider timing meals during optimal digestive windows (\(timeStrings))"
-            default:
-                return nil
-            }
-        }
-
-        return nil
+        return EnergyManager.getEnergyMismatchWarning(for: activityType, at: hour, focusBlockManager: focusBlockManager)
     }
 
     // MARK: - Meal Timing Functions
@@ -8520,141 +8023,7 @@ enum CircadianAlertPriority {
     }
 }
 
-enum SuggestionStatus {
-    case available
-    case scheduled
-    case finished        // scheduled block that has finished
-    case notAvailable    // conflicts or currently occupied by something else
-    case finishedUnscheduled // past suggestion that was never scheduled
-}
-
-enum ActivityType {
-    case deepWork        // Cognitive challenges, creative work, important decisions
-    case creative        // Creative work, artistic activities
-    case administrative  // Email, planning, organizational tasks
-    case physical        // Exercise, movement, sports activities
-    case social          // Meetings, collaboration, family time
-    case learning        // Skill practice, study, knowledge consolidation
-    case recovery        // NSDR, meditation, light activities
-    case meal            // Eating periods
-
-    var icon: String {
-        switch self {
-        case .deepWork: return "brain.head.profile"
-        case .creative: return "paintbrush.fill"
-        case .administrative: return "doc.text"
-        case .physical: return "figure.run"
-        case .social: return "person.2"
-        case .learning: return "graduationcap"
-        case .recovery: return "leaf"
-        case .meal: return "fork.knife"
-        }
-    }
-
-    var optimalEnergyLevel: String {
-        switch self {
-        case .deepWork: return "High"
-        case .creative: return "High"
-        case .administrative: return "Medium"
-        case .physical: return "High"
-        case .social: return "High"
-        case .learning: return "Medium"
-        case .recovery: return "Medium-Low"
-        case .meal: return "Medium"
-        }
-    }
-}
-
-struct SuggestedFocusBlock {
-    let id: UUID
-    let title: String
-    let startTime: Date
-    let duration: TimeInterval
-    let tcmPhase: String
-    let reason: String
-    let status: SuggestionStatus
-    let activityType: ActivityType
-}
-
-struct EnergyTimeSlot {
-    let hour: Int
-    let level: String
-    let activity: String
-    let icon: String
-    let tcmPhase: String
-    let description: String
-}
-
-struct ScheduleItem {
-    let id: String
-    let title: String
-    let startTime: Date
-    let endTime: Date
-    let type: ScheduleItemType
-    let icon: String
-    let isActive: Bool
-}
-
-enum ScheduleItemType {
-    case calendarEvent
-    case focusBlock
-}
-
-struct ScheduleConflict {
-    let id: UUID
-    let type: ConflictType
-    let severity: ConflictSeverity
-    let items: [ScheduleItem]
-    let suggestion: String
-    let actions: [ConflictAction]
-}
-
-enum ConflictType {
-    case timeOverlap
-    case energyMismatch
-    case focusFragmentation
-
-    var icon: String {
-        switch self {
-        case .timeOverlap: return "exclamationmark.triangle.fill"
-        case .energyMismatch: return "battery.25"
-        case .focusFragmentation: return "shuffle"
-        }
-    }
-
-    var title: String {
-        switch self {
-        case .timeOverlap: return "Schedule Conflict"
-        case .energyMismatch: return "Energy Mismatch"
-        case .focusFragmentation: return "Too Many Switches"
-        }
-    }
-}
-
-enum ConflictSeverity {
-    case low, medium, high
-
-    var color: Color {
-        switch self {
-        case .low: return .blue
-        case .medium: return .orange
-        case .high: return .red
-        }
-    }
-}
-
-struct ConflictAction {
-    let id: UUID
-    let title: String
-    let type: ConflictActionType
-    let impact: Double // -100 to 100 (energy benefit)
-}
-
-enum ConflictActionType {
-    case reschedule(item: ScheduleItem)
-    case changeType
-    case ignore
-}
+// NOTE: Schedule models moved to /Models/ScheduleModels.swift and /Models/EnergyModels.swift
 struct EventCardView: View {
     let event: EKEvent
     let currentTime: Date
@@ -8921,27 +8290,11 @@ struct ScheduleItemView: View {
 
     // Helper functions for energy color mapping
     private func convertEnergyScoreToLevel(_ score: Double) -> String {
-        switch score {
-        case 0..<1.5: return "Very Low"
-        case 1.5..<2.5: return "Low"
-        case 2.5..<3.5: return "Medium-Low"
-        case 3.5..<4.5: return "Medium"
-        case 4.5..<5.5: return "Medium-High"
-        case 5.5...6.0: return "High"
-        default: return "Medium"
-        }
+        return EnergyManager.convertEnergyScoreToLevel(score)
     }
 
     private func getSmartEnergyColor(for score: Double) -> Color {
-        switch score {
-        case 0..<1.5: return .blue.opacity(0.7)      // Very Low - Cold
-        case 1.5..<2.5: return .blue                 // Low - Cool
-        case 2.5..<3.5: return .cyan                 // Medium-Low - Cool-neutral
-        case 3.5..<4.5: return .yellow               // Medium - Warm-neutral
-        case 4.5..<5.5: return .orange               // Medium-High - Warm
-        case 5.5...6.0: return .red                  // High - Hot
-        default: return .yellow                      // Default to Medium
-        }
+        return EnergyManager.getSmartEnergyColor(for: score)
     }
 
     private func getTCMEnergyColor(for energyLevel: String) -> Color {
@@ -10507,12 +9860,7 @@ struct SleepView: View {
     }
 }
 
-struct SleepRecommendation {
-    let title: String
-    let description: String
-    let icon: String
-    let color: Color
-}
+// NOTE: SleepRecommendation moved to /Models/EnergyModels.swift
 
 struct PerformanceView: View {
     @ObservedObject var focusBlockManager: FocusBlockManager

@@ -1194,7 +1194,36 @@ struct SmartRecommendationEngine {
         let personalizedEnergyScore = focusBlockManager.getUserActivityEnergyScore(for: focusType, hour: hour)
         return SmartRecommendationEngine.calculateActivityMatch(energyScore: personalizedEnergyScore, activityType: activity)
     }
-    
+
+    // MARK: - TCM Phase Calculation (Wake-Time Relative)
+
+    /// Get TCM phase name for a given hour (wake-time adapted)
+    static func getTCMPhaseForHour(_ hour: Int, focusBlockManager: FocusBlockManager? = nil) -> String {
+        // Calculate hours since wake for personalized TCM phases
+        let calendar = Calendar.current
+        let wakeTime = UserPreferencesManager.shared.wakeTime
+        let wakeHour = calendar.component(.hour, from: wakeTime)
+        var hoursAfterWake = hour - wakeHour
+        if hoursAfterWake < 0 { hoursAfterWake += 24 }
+
+        // TCM phases relative to wake time
+        switch hoursAfterWake {
+        case 0..<2: return "Large Intestine Time"   // 0-2 hrs: Elimination
+        case 2..<4: return "Spleen Time"            // 2-4 hrs: Peak mental clarity
+        case 4..<6: return "Heart Time"             // 4-6 hrs: Social energy
+        case 6..<8: return "Small Intestine Time"   // 6-8 hrs: Processing
+        case 8..<10: return "Bladder Time"          // 8-10 hrs: Deep focus
+        case 10..<12: return "Kidney Time"          // 10-12 hrs: Wind down
+        case 12..<14: return "Pericardium Time"     // 12-14 hrs: Social time
+        case 14..<16: return "Triple Burner Time"   // 14-16 hrs: Sleep prep
+        case 16..<18: return "Gallbladder Time"     // 16-18 hrs: Sleep window
+        case 18..<20: return "Liver Time"           // 18-20 hrs: Deep sleep
+        case 20..<22: return "Lung Time"            // 20-22 hrs: Deep restoration
+        case 22..<24: return "Stomach Time"         // 22-24 hrs: Pre-wake prep
+        default: return "Transition Phase"
+        }
+    }
+
     static func getTCMEnergyLevel(for hour: Int, focusBlockManager: FocusBlockManager? = nil) -> String {
         // Get wake-time-adapted energy score
         let energyScore: Double
