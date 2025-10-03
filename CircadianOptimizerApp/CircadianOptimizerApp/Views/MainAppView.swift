@@ -1,0 +1,119 @@
+import SwiftUI
+import UIKit
+
+// MARK: - Main App View
+struct MainAppView: View {
+    @State private var selectedTab: Tab = .home
+    @StateObject private var locationManager = LocationManager()
+    @StateObject private var healthKitManager = HealthKitManager()
+    @StateObject private var calendarManager = CalendarManager()
+    @StateObject private var focusBlockManager = FocusBlockManager()
+    @Environment(\.colorScheme) var colorScheme
+    @AppStorage("isDarkMode") private var isDarkMode = false
+    @AppStorage("energyDisplayMode") private var energyDisplayMode = true // Unified system (always true)
+
+    // Energy feedback management
+    @State private var showingEnergyFeedback = false
+    @State private var blockAwaitingFeedback: FocusBlockManager.FocusBlock?
+    @State private var feedbackCheckTimer: Timer?
+
+    var body: some View {
+        ZStack {
+            // Background
+            Color(UIColor.systemBackground)
+                .ignoresSafeArea()
+
+            VStack(spacing: 0) {
+                // Status Bar (iOS style)
+                HStack {
+                    Text(Date(), style: .time)
+                        .font(.caption)
+                        .fontWeight(.medium)
+
+                    Spacer()
+
+                    HStack(spacing: 4) {
+                        Image(systemName: "wifi")
+                        Image(systemName: "battery.100")
+                    }
+                    .font(.caption)
+                }
+                .padding(.horizontal)
+                .padding(.vertical, 8)
+                .background(Color(UIColor.systemBackground))
+
+                // Content
+                TabView(selection: $selectedTab) {
+                    HomeView(locationManager: locationManager, healthKitManager: healthKitManager, focusBlockManager: focusBlockManager, selectedTab: $selectedTab, energyDisplayMode: energyDisplayMode)
+                        .tag(Tab.home)
+
+                    ScheduleView(calendarManager: calendarManager, focusBlockManager: focusBlockManager, energyDisplayMode: energyDisplayMode)
+                        .tag(Tab.schedule)
+
+                    CoachView(focusBlockManager: focusBlockManager, energyDisplayMode: energyDisplayMode)
+                        .tag(Tab.coach)
+
+                    ProfileView(focusBlockManager: focusBlockManager)
+                        .tag(Tab.profile)
+                }
+                .tabViewStyle(PageTabViewStyle(indexDisplayMode: .never))
+
+                // Custom Tab Bar
+                CustomTabBar(selectedTab: $selectedTab)
+            }
+        }
+        .onAppear {
+            // Apply dark mode setting on app startup
+            applyDarkModeSetting()
+
+            // Connect calendar manager to focus block manager for sync
+            focusBlockManager.setCalendarManager(calendarManager)
+
+            // Request calendar permission if needed
+            if calendarManager.authorizationStatus == .notDetermined {
+                calendarManager.requestCalendarAccess()
+            }
+
+            // Start monitoring for completed focus blocks
+            startFeedbackMonitoring()
+        }
+        .onChange(of: isDarkMode) { _, newValue in
+            applyDarkModeSetting()
+        }
+        .onDisappear {
+            feedbackCheckTimer?.invalidate()
+        }
+        .sheet(isPresented: $showingEnergyFeedback) {
+            if let block = blockAwaitingFeedback {
+                EnergyFeedbackSheet(focusBlockManager: focusBlockManager, focusBlock: block)
+            }
+        }
+    }
+
+    private func startFeedbackMonitoring() {
+        // Check every minute for completed focus blocks awaiting feedback
+        feedbackCheckTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in
+            checkForCompletedBlocks()
+        }
+
+        // Also check immediately
+        checkForCompletedBlocks()
+    }
+
+    private func checkForCompletedBlocks() {
+        let completedBlocks = focusBlockManager.getCompletedBlocksAwaitingFeedback()
+
+        // Show feedback for the first completed block (one at a time)
+        if let firstBlock = completedBlocks.first, blockAwaitingFeedback == nil {
+            blockAwaitingFeedback = firstBlock
+            showingEnergyFeedback = true
+        }
+    }
+
+    private func applyDarkModeSetting() {
+        guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+              let window = windowScene.windows.first else { return }
+
+        window.overrideUserInterfaceStyle = isDarkMode ? .dark : .light
+    }
+}
