@@ -504,7 +504,7 @@ struct ScheduleView: View {
 
                 if isOverlapping(item1.startTime, item1.endTime, item2.startTime, item2.endTime) {
                     // Create stable UUID based on the two overlapping items
-                    let overlapContent = "\(item1.title)_\(item2.title)_\(DateFormatter.timeFormatter.string(from: item1.startTime))_overlap"
+                    let overlapContent = "\(item1.title)_\(item2.title)_\(DateFormatterCache.shortTime.string(from: item1.startTime))_overlap"
                     let overlapHash = overlapContent.hashValue
                     let overlapUuidString = String(format: "%08X-%04X-%04X-%04X-%012X", 
                                                  overlapHash & 0xFFFFFFFF, 
@@ -519,7 +519,7 @@ struct ScheduleView: View {
                         type: .timeOverlap,
                         severity: .high,
                         items: [item1, item2],
-                        suggestion: "You have overlapping events at \(DateFormatter.timeFormatter.string(from: item1.startTime))",
+                        suggestion: "You have overlapping events at \(DateFormatterCache.shortTime.string(from: item1.startTime))",
                         actions: [
                             ConflictAction(
                                 id: UUID(),
@@ -645,7 +645,7 @@ struct ScheduleView: View {
     
     private func createStableConflictId(for item: ScheduleItem, type: ConflictType) -> UUID {
         // Create a stable UUID based on the conflict content
-        let content = "\(item.title)_\(DateFormatter.timeFormatter.string(from: item.startTime))_\(type)"
+        let content = "\(item.title)_\(DateFormatterCache.shortTime.string(from: item.startTime))_\(type)"
         let hash = content.hashValue
         let uuidString = String(format: "%08X-%04X-%04X-%04X-%012X", 
                                hash & 0xFFFFFFFF, 

@@ -590,7 +590,7 @@ private struct RecommendationCard: View {
                             .font(.title3)
                             .fontWeight(.semibold)
 
-                        Text(recommendation.startTime, formatter: DateFormatter.shortDateFormatter)
+                        Text(recommendation.startTime, formatter: DateFormatterCache.shortDate)
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
@@ -800,7 +800,7 @@ private struct ConfirmationSummary: View {
                     Text(startDate, style: .time)
                         .font(.title3)
                         .fontWeight(.semibold)
-                    Text(startDate, formatter: DateFormatter.shortDateFormatter)
+                    Text(startDate, formatter: DateFormatterCache.shortDate)
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
@@ -1326,20 +1326,6 @@ enum ActivityTypeMapper {
     }
 }
 
-// MARK: - Date Formatter Helpers
-
-private extension DateFormatter {
-    static let shortDateFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "d MMM"
-        return formatter
-    }()
-
-    static let shortTimeFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.timeStyle = .short
-        return formatter
-    }()
-}
+// MARK: - Date Formatter Helpers (DEPRECATED - Use DateFormatterCache instead)
 
 

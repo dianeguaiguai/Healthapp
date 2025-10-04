@@ -108,7 +108,7 @@ struct QuickEnergyCheckSection: View {
         lastCheckTime = Date()
 
         // Save to UserDefaults for persistence
-        let key = "energyRating_\(DateFormatter.dateKey.string(from: Date()))"
+        let key = "energyRating_\(DateFormatterCache.dateKey.string(from: Date()))"
         UserDefaults.standard.set(rating, forKey: key)
         UserDefaults.standard.set(Date(), forKey: "lastEnergyCheckTime")
 
@@ -121,7 +121,7 @@ struct QuickEnergyCheckSection: View {
     }
 
     private func getLastRatingEmoji() -> String {
-        let key = "energyRating_\(DateFormatter.dateKey.string(from: Date()))"
+        let key = "energyRating_\(DateFormatterCache.dateKey.string(from: Date()))"
         let rating = UserDefaults.standard.integer(forKey: key)
 
         switch rating {
@@ -135,7 +135,7 @@ struct QuickEnergyCheckSection: View {
     }
 
     private func getLastRatingText() -> String {
-        let key = "energyRating_\(DateFormatter.dateKey.string(from: Date()))"
+        let key = "energyRating_\(DateFormatterCache.dateKey.string(from: Date()))"
         let rating = UserDefaults.standard.integer(forKey: key)
 
         switch rating {

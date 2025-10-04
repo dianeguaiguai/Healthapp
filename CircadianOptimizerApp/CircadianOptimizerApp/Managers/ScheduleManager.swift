@@ -278,7 +278,7 @@ class ScheduleManager {
 
                 if isOverlapping(item1.startTime, item1.endTime, item2.startTime, item2.endTime) {
                     // Create stable UUID based on the two overlapping items
-                    let overlapContent = "\(item1.title)_\(item2.title)_\(DateFormatter.timeFormatter.string(from: item1.startTime))_overlap"
+                    let overlapContent = "\(item1.title)_\(item2.title)_\(DateFormatterCache.shortTime.string(from: item1.startTime))_overlap"
                     let overlapHash = overlapContent.hashValue
                     let overlapUuidString = String(format: "%08X-%04X-%04X-%04X-%012X",
                                                  overlapHash & 0xFFFFFFFF,
@@ -293,7 +293,7 @@ class ScheduleManager {
                         type: .timeOverlap,
                         severity: .high,
                         items: [item1, item2],
-                        suggestion: "You have overlapping events at \(DateFormatter.timeFormatter.string(from: item1.startTime))",
+                        suggestion: "You have overlapping events at \(DateFormatterCache.shortTime.string(from: item1.startTime))",
                         actions: [
                             ConflictAction(
                                 id: UUID(),
@@ -462,12 +462,4 @@ class ScheduleManager {
     }
 }
 
-// MARK: - DateFormatter Extension
-
-extension DateFormatter {
-    static let timeFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.timeStyle = .short
-        return formatter
-    }()
-}
+// MARK: - DateFormatter Extension (DEPRECATED - Use DateFormatterCache instead)
