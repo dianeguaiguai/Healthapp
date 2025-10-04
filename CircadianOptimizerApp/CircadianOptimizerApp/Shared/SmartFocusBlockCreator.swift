@@ -572,19 +572,6 @@ private struct TimeSelectionView: View {
             }
         }
     }
-
-    // Helper function to get thermal color for energy level
-    private func getEnergyColor(for level: String) -> Color {
-        switch level {
-        case "High": return .red                    // Peak Energy - Hot
-        case "Medium-High": return .orange          // High Energy - Warm
-        case "Medium": return .yellow               // Moderate Energy - Warm-neutral
-        case "Medium-Low": return .cyan             // Low Energy - Cool-neutral
-        case "Low": return .blue                    // Low Energy - Cool
-        case "Very Low": return .blue.opacity(0.7)  // Very Low Energy - Cold
-        default: return .secondary
-        }
-    }
 }
 
 private struct RecommendationCard: View {
@@ -615,7 +602,7 @@ private struct RecommendationCard: View {
                 HStack(spacing: 6) {
                     Label(recommendation.energyLevel, systemImage: "bolt.fill")
                         .font(.caption)
-                        .foregroundColor(getEnergyColor(for: recommendation.energyLevel))
+                        .foregroundColor(EnergyColorSystem.getEnergyColor(level: recommendation.energyLevel))
 
                     Text(recommendation.reason.summary)
                         .font(.caption)
@@ -681,19 +668,6 @@ private struct RecommendationCard: View {
             .cornerRadius(12)
         }
         .buttonStyle(.plain)
-    }
-
-    // Helper function to get energy color - Thermal scale system
-    private func getEnergyColor(for level: String) -> Color {
-        switch level {
-        case "High": return .red                    // Peak Energy - Hot
-        case "Medium-High": return .orange          // High Energy - Warm
-        case "Medium": return .yellow               // Moderate Energy - Warm-neutral
-        case "Medium-Low": return .cyan             // Low Energy - Cool-neutral
-        case "Low": return .blue                    // Low Energy - Cool
-        case "Very Low": return .blue.opacity(0.7)  // Very Low Energy - Cold
-        default: return .secondary
-        }
     }
 }
 
@@ -942,19 +916,6 @@ private struct PerformancePreview: View {
         }
     }
 
-    // Helper function to get thermal color for energy level
-    private func getEnergyColor(for level: String) -> Color {
-        switch level {
-        case "High": return .red                    // Peak Energy - Hot
-        case "Medium-High": return .orange          // High Energy - Warm
-        case "Medium": return .yellow               // Moderate Energy - Warm-neutral
-        case "Medium-Low": return .cyan             // Low Energy - Cool-neutral
-        case "Low": return .blue                    // Low Energy - Cool
-        case "Very Low": return .blue.opacity(0.7)  // Very Low Energy - Cold
-        default: return .secondary
-        }
-    }
-
     private var conflict: ConflictEvaluation {
         ConflictEvaluator.evaluate(
             start: startDate,
@@ -969,7 +930,7 @@ private struct PerformancePreview: View {
             HStack {
                 Label(energyLevel, systemImage: "bolt.fill")
                     .font(.caption)
-                    .foregroundColor(getEnergyColor(for: energyLevel))
+                    .foregroundColor(EnergyColorSystem.getEnergyColor(level: energyLevel))
 
                 Spacer()
 

@@ -70,15 +70,7 @@ struct FocusBlockSuggestionCard: View {
     }
 
     private var energyColor: Color {
-        switch energyLevelLabel {
-        case "High": return .red                    // Peak Energy - Hot
-        case "Medium-High": return .orange          // High Energy - Warm
-        case "Medium": return .yellow               // Moderate Energy - Warm-neutral
-        case "Medium-Low": return .cyan             // Low Energy - Cool-neutral
-        case "Low": return .blue                    // Low Energy - Cool
-        case "Very Low": return .blue.opacity(0.7)  // Very Low Energy - Cold
-        default: return .secondary
-        }
+        return EnergyColorSystem.getEnergyColor(level: energyLevelLabel)
     }
 
     private func getMatchEmoji(for score: Double) -> String {
@@ -91,12 +83,7 @@ struct FocusBlockSuggestionCard: View {
     }
 
     private func getMatchColor(for score: Double) -> Color {
-        switch score {
-        case 80...100: return .emeraldGreen    // Excellent match
-        case 60..<80: return .orange           // Good match
-        case 40..<60: return .orange           // Fair match
-        default: return .red                   // Poor match
-        }
+        return EnergyColorSystem.getPerformanceColor(score: score)
     }
 
     var body: some View {

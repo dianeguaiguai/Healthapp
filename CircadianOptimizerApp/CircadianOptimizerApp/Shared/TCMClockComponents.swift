@@ -341,37 +341,10 @@ struct TCMRealTimeClockPointer: View {
     private func getCurrentHourEnergyColor(hour: Int) -> Color {
         if showSmartEnergy {
             let energyScore = focusBlockManager.getUserEnergyScore(for: hour)
-            return getSmartEnergyColor(for: energyScore)
+            return EnergyColorSystem.getEnergyColor(score: energyScore)
         } else {
             let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
-            return getEnergyColor(for: energyLevel)
-        }
-    }
-    
-    
-    // Get energy color for energy level - Thermal scale system
-    private func getEnergyColor(for energyLevel: String) -> Color {
-        switch energyLevel {
-        case "High": return .red                    // Peak Energy - Hot
-        case "Medium-High": return .orange          // High Energy - Warm
-        case "Medium": return .yellow               // Moderate Energy - Warm-neutral
-        case "Medium-Low": return .cyan             // Low Energy - Cool-neutral
-        case "Low": return .blue                    // Low Energy - Cool
-        case "Very Low": return .blue.opacity(0.7)  // Very Low Energy - Cold
-        default: return .gray
-        }
-    }
-
-    // Get smart energy color for score - Thermal scale system
-    private func getSmartEnergyColor(for score: Double) -> Color {
-        switch score {
-        case 0..<1.5: return .blue.opacity(0.7)      // Very Low - Cold
-        case 1.5..<2.5: return .blue                 // Low - Cool
-        case 2.5..<3.5: return .cyan                 // Medium-Low - Cool-neutral
-        case 3.5..<4.5: return .yellow               // Medium - Warm-neutral
-        case 4.5..<5.5: return .orange               // Medium-High - Warm
-        case 5.5...6.0: return .red                  // High - Hot
-        default: return .yellow                      // Default to Medium
+            return EnergyColorSystem.getEnergyColor(level: energyLevel)
         }
     }
 }
@@ -468,8 +441,8 @@ struct TCMHourView: View {
             SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
 
         let displayColor: Color = showSmartEnergy ?
-            getSmartEnergyColor(for: focusBlockManager.getUserEnergyScore(for: hour)) :
-            getEnergyColor(for: energyLevel)
+            EnergyColorSystem.getEnergyColor(score: focusBlockManager.getUserEnergyScore(for: hour)) :
+            EnergyColorSystem.getEnergyColor(level: energyLevel)
         let tcmInfo = getTCMInfo(for: hour)
 
         VStack {
@@ -510,18 +483,6 @@ struct TCMHourView: View {
         if Calendar.current.component(.hour, from: currentTime) == hour { return 12 }
         if selectedHour == hour { return 11 }
         return 10
-    }
-
-    private func getEnergyColor(for energyLevel: String) -> Color {
-        switch energyLevel {
-        case "High": return .red                    // Peak Energy - Hot
-        case "Medium-High": return .orange          // High Energy - Warm
-        case "Medium": return .yellow               // Moderate Energy - Warm-neutral
-        case "Medium-Low": return .cyan             // Low Energy - Cool-neutral
-        case "Low": return .blue                    // Low Energy - Cool
-        case "Very Low": return .blue.opacity(0.7)  // Very Low Energy - Cold
-        default: return .secondary
-        }
     }
 
     private func getPerformanceScore(for hour: Int, activity: ActivityType) -> Double {
@@ -591,7 +552,7 @@ struct TCMHourDetailView: View {
             if showSmartEnergy {
                 let focusType = ActivityTypeMapper.focusType(for: potentialActivity)
                 let personalScore = focusBlockManager.getUserActivityEnergyScore(for: focusType, hour: hour)
-                return getSmartEnergyColor(for: personalScore)
+                return EnergyColorSystem.getEnergyColor(score: personalScore)
             } else {
                 return .primaryRed
             }
@@ -631,15 +592,15 @@ struct TCMHourDetailView: View {
                         Text("\(Int(performanceScore))%")
                             .font(.title3)
                             .fontWeight(.bold)
-                            .foregroundColor(getPerformanceColor(score: performanceScore))
-                        
+                            .foregroundColor(EnergyColorSystem.getPerformanceColor(score: performanceScore))
+
                         Text("Performance")
                             .font(.caption2)
                             .foregroundColor(.secondary)
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .background(getPerformanceColor(score: performanceScore).opacity(0.1))
+                    .background(EnergyColorSystem.getPerformanceColor(score: performanceScore).opacity(0.1))
                     .cornerRadius(8)
                 }
             }
@@ -750,12 +711,6 @@ struct TCMHourDetailView: View {
             RoundedRectangle(cornerRadius: 12)
                 .stroke(Color.primaryRed.opacity(0.2), lineWidth: 1)
         )
-    }
-    
-    private func getPerformanceColor(score: Double) -> Color {
-        if score >= 80 { return .green }
-        if score >= 60 { return .orange }
-        return .red
     }
     
     private func getPerformanceScore(for hour: Int, activity: ActivityType) -> Double {
@@ -971,25 +926,13 @@ struct TCMHourLabelsView: View {
             let radians = angle * .pi / 180
             let labelRadius = radius + 40 // Position labels outside the hour circles
             let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
-            let energyColor = getEnergyColor(for: energyLevel)
-            
+            let energyColor = EnergyColorSystem.getEnergyColor(level: energyLevel)
+
             Text("\(hour)")
                 .font(.system(size: 10, weight: .medium))
                 .foregroundColor(energyColor)
                 .offset(x: Foundation.cos(radians) * labelRadius,
                         y: Foundation.sin(radians) * labelRadius)
-        }
-    }
-
-    private func getEnergyColor(for energyLevel: String) -> Color {
-        switch energyLevel {
-        case "High": return .red                    // Peak Energy - Hot
-        case "Medium-High": return .orange          // High Energy - Warm
-        case "Medium": return .yellow               // Moderate Energy - Warm-neutral
-        case "Medium-Low": return .cyan             // Low Energy - Cool-neutral
-        case "Low": return .blue                    // Low Energy - Cool
-        case "Very Low": return .blue.opacity(0.7)  // Very Low Energy - Cold
-        default: return .secondary
         }
     }
 }
@@ -1256,17 +1199,5 @@ private func convertEnergyScoreToLevel(_ score: Double) -> String {
     case 4.5..<5.5: return "Medium-High"
     case 5.5...6.0: return "High"
     default: return "Medium"
-    }
-}
-
-private func getSmartEnergyColor(for score: Double) -> Color {
-    switch score {
-    case 0..<1.5: return .blue.opacity(0.7)      // Very Low - Cold
-    case 1.5..<2.5: return .blue                 // Low - Cool
-    case 2.5..<3.5: return .cyan                 // Medium-Low - Cool-neutral
-    case 3.5..<4.5: return .yellow               // Medium - Warm-neutral
-    case 4.5..<5.5: return .orange               // Medium-High - Warm
-    case 5.5...6.0: return .red                  // High - Hot
-    default: return .yellow                      // Default to Medium
     }
 }

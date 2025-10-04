@@ -430,29 +430,13 @@ struct EnergyNowCard: View {
         let hour = Calendar.current.component(.hour, from: currentTime)
 
         if energyDisplayMode {
+            // Smart mode - use centralized thermal color scale
             let energyScore = focusBlockManager.getUserEnergyScore(for: hour)
-            return getSmartEnergyColor(for: energyScore)
+            return EnergyColorSystem.getEnergyColor(score: energyScore)
         } else {
+            // TCM mode - use centralized TCM energy colors
             let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
-            switch energyLevel {
-            case "High": return .red
-            case "Medium-High": return .orange
-            case "Medium": return .yellow
-            case "Medium-Low": return .cyan
-            case "Low": return .blue
-            default: return .secondary
-            }
-        }
-    }
-
-    private func getSmartEnergyColor(for score: Double) -> Color {
-        switch score {
-        case 5.5...6.0: return .red
-        case 4.5..<5.5: return .orange
-        case 3.5..<4.5: return .yellow
-        case 2.5..<3.5: return .green
-        case 1.5..<2.5: return .blue
-        default: return .purple
+            return EnergyColorSystem.getEnergyColor(level: energyLevel)
         }
     }
 

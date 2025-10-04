@@ -29,6 +29,73 @@ class ScheduleManager {
             return max(aStart, bStart) < min(aEnd, bEnd)
         }
 
+        // Helper function to check if time falls in sleep window
+        func isInSleepWindow(start: Date, end: Date, calendar: Calendar) -> Bool {
+            let sleepTime = UserPreferencesManager.shared.sleepTime
+            let wakeTime = UserPreferencesManager.shared.wakeTime
+
+            let startHour = calendar.component(.hour, from: start)
+            let startMinute = calendar.component(.minute, from: start)
+            let endHour = calendar.component(.hour, from: end)
+            let endMinute = calendar.component(.minute, from: end)
+
+            let sleepHour = calendar.component(.hour, from: sleepTime)
+            let sleepMinute = calendar.component(.minute, from: sleepTime)
+            let wakeHour = calendar.component(.hour, from: wakeTime)
+            let wakeMinute = calendar.component(.minute, from: wakeTime)
+
+            // Add buffer: 1 hour before sleep, 30 minutes after wake
+            var sleepBufferHour = sleepHour - 1
+            if sleepBufferHour < 0 { sleepBufferHour += 24 }
+            let sleepBufferMinute = sleepMinute
+
+            let wakeBufferHour = wakeHour
+            var wakeBufferMinute = wakeMinute + 30
+            var wakeBufferHourAdjusted = wakeBufferHour
+            if wakeBufferMinute >= 60 {
+                wakeBufferMinute -= 60
+                wakeBufferHourAdjusted = (wakeBufferHour + 1) % 24
+            }
+
+            // Convert times to minutes since midnight for easier comparison
+            func timeInMinutes(hour: Int, minute: Int) -> Int {
+                return hour * 60 + minute
+            }
+
+            let suggestionStartMinutes = timeInMinutes(hour: startHour, minute: startMinute)
+            let suggestionEndMinutes = timeInMinutes(hour: endHour, minute: endMinute)
+            let sleepStartMinutes = timeInMinutes(hour: sleepBufferHour, minute: sleepBufferMinute)
+            let wakeEndMinutes = timeInMinutes(hour: wakeBufferHourAdjusted, minute: wakeBufferMinute)
+
+            // Handle midnight wraparound for sleep window
+            if sleepStartMinutes > wakeEndMinutes {
+                // Sleep window crosses midnight (e.g., 22:00 - 07:30)
+                // Block is in sleep window if it's after sleep start OR before wake end
+                if suggestionEndMinutes < wakeEndMinutes {
+                    // Suggestion ends before wake (handles midnight wraparound for suggestion)
+                    return true
+                }
+                if suggestionStartMinutes >= sleepStartMinutes {
+                    // Suggestion starts after sleep buffer
+                    return true
+                }
+                if suggestionEndMinutes <= wakeEndMinutes && suggestionStartMinutes >= sleepStartMinutes {
+                    // Suggestion spans midnight and overlaps sleep
+                    return true
+                }
+            } else {
+                // Sleep window doesn't cross midnight (unusual but possible)
+                if suggestionStartMinutes >= sleepStartMinutes && suggestionStartMinutes < wakeEndMinutes {
+                    return true
+                }
+                if suggestionEndMinutes > sleepStartMinutes && suggestionEndMinutes <= wakeEndMinutes {
+                    return true
+                }
+            }
+
+            return false
+        }
+
         // Date-aware status function
         func statusFor(start: Date, duration: TimeInterval) -> SuggestionStatus {
             let end = start.addingTimeInterval(duration)
@@ -67,6 +134,11 @@ class ScheduleManager {
                         return .notAvailable
                     }
                 }
+            }
+
+            // NEW: Check if suggestion overlaps with sleep time window
+            if isInSleepWindow(start: start, end: end, calendar: calendar) {
+                return .notAvailable
             }
 
             // Past and not scheduled

@@ -129,18 +129,6 @@ struct CurrentStateHeroSection: View {
         }
     }
     
-    private func getSmartEnergyColor(for score: Double) -> Color {
-        // Thermal color scale: Red (high) -> Orange -> Yellow -> Green -> Blue (low)
-        switch score {
-        case 5.5...6.0: return .red
-        case 4.5..<5.5: return .orange
-        case 3.5..<4.5: return .yellow
-        case 2.5..<3.5: return .green
-        case 1.5..<2.5: return .blue
-        default: return .purple
-        }
-    }
-    
     private func convertEnergyScoreToLevel(_ score: Double) -> String {
         switch score {
         case 5.5...6.0: return "High"
@@ -154,22 +142,15 @@ struct CurrentStateHeroSection: View {
 
     private func getCurrentEnergyColor() -> Color {
         let hour = Calendar.current.component(.hour, from: currentTime)
-        
+
         if energyDisplayMode {
-            // Smart mode - use thermal color scale based on energy score
+            // Smart mode - use centralized thermal color scale
             let energyScore = focusBlockManager.getUserEnergyScore(for: hour)
-            return getSmartEnergyColor(for: energyScore)
+            return EnergyColorSystem.getEnergyColor(score: energyScore)
         } else {
-            // TCM mode - use traditional TCM energy colors
+            // TCM mode - use centralized TCM energy colors
             let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
-            switch energyLevel {
-            case "High": return .red                    // Peak Energy (75-100%)
-            case "Medium-High": return .orange          // High Energy (50-75%)
-            case "Medium": return .yellow               // Moderate Energy - Warm-neutral
-            case "Medium-Low": return .cyan             // Low Energy - Cool-neutral
-            case "Low": return .blue                    // Low Energy (0-25%)
-            default: return .secondary
-            }
+            return EnergyColorSystem.getEnergyColor(level: energyLevel)
         }
     }
 

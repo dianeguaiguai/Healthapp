@@ -161,11 +161,11 @@ struct ScheduleItemView: View {
         if energyDisplayMode {
             // Smart mode - thermal scale based on score
             let energyScore = focusBlockManager.getUserEnergyScore(for: hour)
-            return getSmartEnergyColor(for: energyScore)
+            return EnergyColorSystem.getEnergyColor(score: energyScore)
         } else {
             // TCM mode - thermal scale based on TCM level
             let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
-            return getTCMEnergyColor(for: energyLevel)
+            return EnergyColorSystem.getEnergyColor(level: energyLevel)
         }
     }
 
@@ -202,22 +202,6 @@ struct ScheduleItemView: View {
     // Helper functions for energy color mapping
     private func convertEnergyScoreToLevel(_ score: Double) -> String {
         return EnergyManager.convertEnergyScoreToLevel(score)
-    }
-
-    private func getSmartEnergyColor(for score: Double) -> Color {
-        return EnergyManager.getSmartEnergyColor(for: score)
-    }
-
-    private func getTCMEnergyColor(for energyLevel: String) -> Color {
-        switch energyLevel {
-        case "High": return .red                    // Peak Energy - Hot
-        case "Medium-High": return .orange          // High Energy - Warm
-        case "Medium": return .yellow               // Moderate Energy - Warm-neutral
-        case "Medium-Low": return .cyan             // Low Energy - Cool-neutral
-        case "Low": return .blue                    // Low Energy - Cool
-        case "Very Low": return .blue.opacity(0.7)  // Very Low Energy - Cold
-        default: return .gray
-        }
     }
 
     private func formatDuration(_ duration: TimeInterval) -> String {
