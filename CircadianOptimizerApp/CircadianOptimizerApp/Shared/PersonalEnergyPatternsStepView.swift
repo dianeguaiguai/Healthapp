@@ -9,15 +9,50 @@ struct PersonalEnergyPatternsStepView: View {
     @State private var selectedEnergyPeaks: Set<Int> = []
     @State private var selectedEnergySlugs: Set<Int> = []
 
-    // Time blocks for selection
-    let timeBlocks = [
-        (range: 5..<8, label: "Early Morning", time: "5-8 AM", icon: "sunrise.fill"),
-        (range: 8..<11, label: "Mid Morning", time: "8-11 AM", icon: "sun.min.fill"),
-        (range: 11..<14, label: "Midday", time: "11 AM-2 PM", icon: "sun.max.fill"),
-        (range: 14..<17, label: "Afternoon", time: "2-5 PM", icon: "sun.haze.fill"),
-        (range: 17..<20, label: "Evening", time: "5-8 PM", icon: "sunset.fill"),
-        (range: 20..<24, label: "Night", time: "8 PM-12 AM", icon: "moon.fill")
-    ]
+    // Dynamic time blocks based on user's wake time
+    private var timeBlocks: [(hours: [Int], label: String, time: String, icon: String)] {
+        let calendar = Calendar.current
+        let wakeHour = calendar.component(.hour, from: onboardingManager.wakeTime)
+
+        // Start 2 hours before wake time, create 6 blocks of 4 hours each covering 24 hours
+        let startHour = (wakeHour - 2 + 24) % 24
+
+        return (0..<6).map { blockIndex in
+            let blockStartHour = (startHour + blockIndex * 4) % 24
+            let hours = (0..<4).map { hourOffset in
+                (blockStartHour + hourOffset) % 24
+            }
+
+            let label: String
+            let icon: String
+
+            switch blockIndex {
+            case 0: (label, icon) = ("Early Hours", "sunrise.fill")
+            case 1: (label, icon) = ("Mid Day", "sun.min.fill")
+            case 2: (label, icon) = ("Afternoon", "sun.max.fill")
+            case 3: (label, icon) = ("Evening", "sun.haze.fill")
+            case 4: (label, icon) = ("Late Night", "moon.stars.fill")
+            case 5: (label, icon) = ("Deep Night", "moon.fill")
+            default: (label, icon) = ("Time Block", "clock.fill")
+            }
+
+            let timeRange = formatTimeRange(startHour: blockStartHour, hours: 4)
+
+            return (hours: hours, label: label, time: timeRange, icon: icon)
+        }
+    }
+
+    private func formatTimeRange(startHour: Int, hours: Int) -> String {
+        let endHour = (startHour + hours) % 24
+        let formatter = DateFormatterCache.hourMinute
+        let calendar = Calendar.current
+        let baseDate = calendar.startOfDay(for: Date())
+
+        let startDate = calendar.date(bySettingHour: startHour, minute: 0, second: 0, of: baseDate) ?? Date()
+        let endDate = calendar.date(bySettingHour: endHour, minute: 0, second: 0, of: baseDate) ?? Date()
+
+        return "\(formatter.string(from: startDate)) - \(formatter.string(from: endDate))"
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -70,10 +105,10 @@ struct PersonalEnergyPatternsStepView: View {
                                     icon: block.icon,
                                     label: block.label,
                                     time: block.time,
-                                    isSelected: isBlockSelected(block.range, in: selectedEnergyPeaks),
+                                    isSelected: isBlockSelected(block.hours, in: selectedEnergyPeaks),
                                     color: .emeraldGreen
                                 ) {
-                                    toggleTimeBlock(block.range, in: &selectedEnergyPeaks)
+                                    toggleTimeBlock(block.hours, in: &selectedEnergyPeaks)
                                 }
                             }
                         }
@@ -98,10 +133,10 @@ struct PersonalEnergyPatternsStepView: View {
                                     icon: block.icon,
                                     label: block.label,
                                     time: block.time,
-                                    isSelected: isBlockSelected(block.range, in: selectedEnergySlugs),
+                                    isSelected: isBlockSelected(block.hours, in: selectedEnergySlugs),
                                     color: .orange
                                 ) {
-                                    toggleTimeBlock(block.range, in: &selectedEnergySlugs)
+                                    toggleTimeBlock(block.hours, in: &selectedEnergySlugs)
                                 }
                             }
                         }
@@ -163,20 +198,19 @@ struct PersonalEnergyPatternsStepView: View {
         }
     }
 
-    private func isBlockSelected(_ range: Range<Int>, in set: Set<Int>) -> Bool {
-        return range.contains(where: { set.contains($0) })
+    private func isBlockSelected(_ hours: [Int], in set: Set<Int>) -> Bool {
+        return hours.contains(where: { set.contains($0) })
     }
 
-    private func toggleTimeBlock(_ range: Range<Int>, in set: inout Set<Int>) {
-        let hoursInRange = Array(range)
-        let isCurrentlySelected = range.contains(where: { set.contains($0) })
+    private func toggleTimeBlock(_ hours: [Int], in set: inout Set<Int>) {
+        let isCurrentlySelected = hours.contains(where: { set.contains($0) })
 
         if isCurrentlySelected {
-            // Remove all hours in this range
-            hoursInRange.forEach { set.remove($0) }
+            // Remove all hours in this block
+            hours.forEach { set.remove($0) }
         } else {
-            // Add all hours in this range
-            hoursInRange.forEach { set.insert($0) }
+            // Add all hours in this block
+            hours.forEach { set.insert($0) }
         }
 
         HapticManager.shared.impact(style: .light)

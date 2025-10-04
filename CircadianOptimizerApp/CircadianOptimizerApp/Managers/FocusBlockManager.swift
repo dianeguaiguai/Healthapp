@@ -968,21 +968,14 @@ class FocusBlockManager: ObservableObject {
         let prefs = UserPreferencesManager.shared
         var adjustment: Double = 0.0
 
-        print("🔍 getOnboardingEnergyAdjustment for hour \(hour), activity \(activityType.rawValue):")
-        print("   personalEnergyPeaks: \(prefs.personalEnergyPeaks)")
-        print("   personalEnergySlugs: \(prefs.personalEnergySlugs)")
-        print("   highEnergyActivities: \(prefs.highEnergyActivities)")
-
         // 1. Personal Energy Peaks adjustment (+0.5 to +1.0 boost)
         if prefs.personalEnergyPeaks.contains(hour) {
             adjustment += 0.75  // Significant boost for user-declared peak hours
-            print("📊 Onboarding boost: Hour \(hour) is in personalEnergyPeaks (+0.75)")
         }
 
         // 2. Personal Energy Slugs adjustment (-0.5 to -1.0 reduction)
         if prefs.personalEnergySlugs.contains(hour) {
             adjustment -= 0.75  // Significant reduction for user-declared low hours
-            print("📊 Onboarding penalty: Hour \(hour) is in personalEnergySlugs (-0.75)")
         }
 
         // 3. High Energy Activities adjustment (+0.3 boost for matching activities)
@@ -999,7 +992,6 @@ class FocusBlockManager: ObservableObject {
         if let activityId = activityMapping[activityType],
            prefs.highEnergyActivities.contains(activityId) {
             adjustment += 0.3  // Moderate boost for activities user excels at
-            print("📊 Onboarding boost: \(activityType.rawValue) is in highEnergyActivities (+0.3)")
         }
 
         // Cap adjustment to reasonable range
@@ -1012,23 +1004,15 @@ class FocusBlockManager: ObservableObject {
         let prefs = UserPreferencesManager.shared
         var adjustment: Double = 0.0
 
-        print("🔍 getOnboardingEnergyAdjustmentGeneral for hour \(hour):")
-        print("   personalEnergyPeaks: \(prefs.personalEnergyPeaks)")
-        print("   personalEnergySlugs: \(prefs.personalEnergySlugs)")
-
         // Personal Energy Peaks adjustment (+0.5 boost for general queries)
         if prefs.personalEnergyPeaks.contains(hour) {
             adjustment += 0.5  // Lighter boost than activity-specific queries
-            print("   ✅ Hour \(hour) is in personalEnergyPeaks → +0.5")
         }
 
         // Personal Energy Slugs adjustment (-0.5 reduction for general queries)
         if prefs.personalEnergySlugs.contains(hour) {
             adjustment -= 0.5  // Lighter reduction than activity-specific queries
-            print("   ✅ Hour \(hour) is in personalEnergySlugs → -0.5")
         }
-
-        print("   Final adjustment: \(adjustment)")
 
         // Note: We don't check highEnergyActivities here since this is a general energy query without specific activity context
         return adjustment
