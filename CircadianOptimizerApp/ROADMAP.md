@@ -9,7 +9,7 @@
 - ✅ Schedule suggestions adapt to user's wake time
 - ✅ Energy calculations unified across all tabs
 
-### Code Health & Deduplication (Oct 2025) ⭐ **NEW**
+### Code Health & Deduplication (Oct 2025)
 - ✅ **Created centralized utilities** (DateFormatterCache, FormattingHelpers, EnergyColorSystem)
 - ✅ **Eliminated 138 lines of duplicate code** across 15+ files
 - ✅ **Fixed color inconsistency bugs** (Medium-Low: green → cyan)
@@ -25,6 +25,46 @@
 **Files Updated:** 11 files
 **Commits:** 4 (perf improvements, formatDuration, extensions, TCM consolidation)
 **Impact:** Cleaner codebase, better performance, single source of truth
+
+### Onboarding Data Integration (Oct 2025) ⭐ **NEW**
+- ✅ **Increased onboarding weight** (15% → 50% for meaningful impact on energy scores)
+- ✅ **Night owl support** (wake-time adaptive questionnaire, covers all 24 hours)
+- ✅ **Better granularity** (3-hour blocks instead of 4-hour for precise selection)
+- ✅ **Verified high-energy activities integration** (+0.3 boost when matched)
+- ✅ **Investigation & debugging** (data persistence working, weight was the issue)
+
+**New Impact:**
+- Peak hours: +0.25 adjustment to energy score (was +0.07 before)
+- Slug hours: -0.25 penalty to energy score (was -0.07 before)
+- User preferences now have 17-33% influence on recommendations
+- Night owls can select hours 0-23 including midnight-5 AM range
+
+**Files Updated:** 4 files (FocusBlockManager, UserPreferencesManager, PersonalEnergyPatternsStepView, ActivityEnergyRequirementsStepView)
+**Commits:** 3 (weight increase, night owl + cleanup, granularity improvement)
+
+---
+
+## 📅 **Session History**
+
+### Session 4: Oct 2025 - Onboarding Data Integration Complete
+**Focus**: Priority 2A - Onboarding Data Usage
+**Achievements**:
+- Investigated onboarding data flow (found persistence working, weight too low)
+- Increased onboarding weight from 15% to 50% for meaningful impact
+- Added night owl support (wake-time adaptive questionnaire)
+- Improved granularity from 4-hour to 3-hour blocks
+- Cleaned up debug logging from investigation
+
+**Commits**: 3 commits
+**Files Modified**: 4 files
+**Impact**: User onboarding preferences now have 17-33% influence on energy recommendations
+
+### Session 3: Oct 2025 - Code Deduplication & Bug Fixes
+**Focus**: Priority 1 - Code Health
+**Achievements**: Code deduplication, performance improvements, bug fixes
+
+### Sessions 1-2: Previous Work
+**Focus**: Architecture refactoring, wake-time adaptation, initial features
 
 ---
 
@@ -70,17 +110,19 @@
 
 ## 🎯 **Priority 2: User Experience Polish**
 
-### A. **Onboarding Data Usage**
-**Current State**: User provides energy preferences during onboarding but they're not fully utilized
+### A. **Onboarding Data Usage** ✅ **COMPLETED**
 
-**Enhancement**:
-- `personalEnergyPeaks` (user-selected high energy hours) → Should boost energy scores
-- `personalEnergySlugs` (user-selected low energy hours) → Should reduce energy scores
-- `highEnergyActivities` (user-selected activities) → Should influence suggestions
+**Implementation Details**:
+- ✅ Increased weight from 15% → 50% (meaningful impact on energy scores)
+- ✅ Peak hours get +0.25 boost (was +0.07)
+- ✅ Slug hours get -0.25 penalty (was -0.07)
+- ✅ High-energy activities get +0.3 boost when matched
+- ✅ Night owl support with wake-time adaptive questionnaire
+- ✅ 3-hour block granularity for precise selection
 
-**Implementation**:
-- Modify `getUserActivityEnergyScore()` to factor in onboarding preferences
-- Weight: Onboarding 20% + TCM base 50% + User feedback 30%
+**Final Weighting**:
+- General energy: TCM base + (Onboarding × 50%) + User feedback (35% max)
+- Activity energy: TCM base + Onboarding (100%) + User feedback (35% max)
 
 ### B. **HealthKit Integration Completion**
 **Current State**: HealthKit permissions requested but data not used
@@ -179,29 +221,64 @@
 
 ## 💡 **Recommended Next Actions**
 
-### Option A: Code Refactoring (Priority 1)
-**Start with:**
-1. Extract `FocusBlockManager` to `/Managers/FocusBlockManager.swift`
-2. Extract `HealthKitManager` to `/Managers/HealthKitManager.swift`
-3. Extract data models to `/Models/` directory
-4. Move each main view to `/Views/` directory
+### ⭐ **RECOMMENDED: Priority 2B - HealthKit Sleep Integration**
 
-**Benefit**: Makes all subsequent work easier and safer
+**Why This Next:**
+- Builds on onboarding work (both improve energy accuracy)
+- Uses permissions already granted
+- High user value (real data beats predictions)
+- Natural progression: Manual preferences → Real-time data
 
-### Option B: HealthKit Integration (Priority 2B)
-**Quick wins that add visible value:**
-1. Display actual sleep data from Health app
-2. Use real bedtime/wake time if available
-3. Show HRV trends in Coach tab
-4. Adjust energy predictions based on sleep quality
+**Implementation Steps:**
+1. **Phase 1: Sleep Data** (1 session)
+   - Read actual sleep/wake times from HealthKit
+   - Use as override for manual schedule when available
+   - Display sleep quality metrics in Coach tab
+   - Detect sleep debt and show warnings
 
-**Benefit**: Immediate user value, improved accuracy
+2. **Phase 2: Sleep Adjustment** (1 session)
+   - Adjust energy predictions based on sleep quality
+   - Factor in sleep debt (7h actual vs 8h needed = -12.5% energy)
+   - Show sleep correlation in analytics
+
+3. **Phase 3: HRV & Recovery** (1 session)
+   - Morning HRV as recovery indicator
+   - Suggest recovery activities when HRV is low
+   - Display HRV trends in Coach tab
+
+**Estimated Effort**: 2-3 sessions
+**User Value**: High (personalized predictions from real data)
+
+---
+
+### Alternative: Priority 2C - Feedback Loop Enhancement
+
+**Why Consider:**
+- Lighter lift (1 session)
+- Improves existing feedback system
+- Quick win before HealthKit work
+
+**Quick Wins:**
+1. More visible feedback prompts after focus blocks
+2. Quick feedback widget on Home tab
+3. Show impact: "Your feedback improved accuracy by 15%"
+
+**Estimated Effort**: 1 session
+**User Value**: Medium (better engagement)
 
 ---
 
 ## 📝 **Notes**
-- Current architecture is functional but not scalable
-- User has completed onboarding but data not fully leveraged
-- HealthKit permissions granted but features not implemented
-- Activity-specific energy learning system exists but needs more visibility
-- Wake-time adaptation system now working correctly across entire app
+
+**Current Status:**
+- ✅ Architecture refactored (Priority 1 complete)
+- ✅ Onboarding data fully leveraged (Priority 2A complete)
+- ✅ Wake-time adaptation working system-wide
+- ✅ Code deduplication complete, performance optimized
+- ⏳ HealthKit permissions granted but features not implemented (Priority 2B next)
+- ⏳ Feedback system exists but needs visibility improvements (Priority 2C)
+
+**Technical Debt:**
+- ~150 debug print statements (should use proper logging)
+- No unit tests for energy calculations
+- No UI tests for critical flows
