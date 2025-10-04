@@ -14,12 +14,12 @@ struct PersonalEnergyPatternsStepView: View {
         let calendar = Calendar.current
         let wakeHour = calendar.component(.hour, from: onboardingManager.wakeTime)
 
-        // Start 2 hours before wake time, create 6 blocks of 4 hours each covering 24 hours
+        // Start 2 hours before wake time, create 8 blocks of 3 hours each covering 24 hours
         let startHour = (wakeHour - 2 + 24) % 24
 
-        return (0..<6).map { blockIndex in
-            let blockStartHour = (startHour + blockIndex * 4) % 24
-            let hours = (0..<4).map { hourOffset in
+        return (0..<8).map { blockIndex in
+            let blockStartHour = (startHour + blockIndex * 3) % 24
+            let hours = (0..<3).map { hourOffset in
                 (blockStartHour + hourOffset) % 24
             }
 
@@ -28,15 +28,17 @@ struct PersonalEnergyPatternsStepView: View {
 
             switch blockIndex {
             case 0: (label, icon) = ("Early Hours", "sunrise.fill")
-            case 1: (label, icon) = ("Mid Day", "sun.min.fill")
-            case 2: (label, icon) = ("Afternoon", "sun.max.fill")
-            case 3: (label, icon) = ("Evening", "sun.haze.fill")
-            case 4: (label, icon) = ("Late Night", "moon.stars.fill")
-            case 5: (label, icon) = ("Deep Night", "moon.fill")
+            case 1: (label, icon) = ("Morning", "sun.min.fill")
+            case 2: (label, icon) = ("Late Morning", "sun.max.fill")
+            case 3: (label, icon) = ("Midday", "sun.max.fill")
+            case 4: (label, icon) = ("Afternoon", "sun.haze.fill")
+            case 5: (label, icon) = ("Evening", "sunset.fill")
+            case 6: (label, icon) = ("Night", "moon.stars.fill")
+            case 7: (label, icon) = ("Deep Night", "moon.fill")
             default: (label, icon) = ("Time Block", "clock.fill")
             }
 
-            let timeRange = formatTimeRange(startHour: blockStartHour, hours: 4)
+            let timeRange = formatTimeRange(startHour: blockStartHour, hours: 3)
 
             return (hours: hours, label: label, time: timeRange, icon: icon)
         }
