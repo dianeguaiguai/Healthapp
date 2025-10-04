@@ -1,0 +1,4172 @@
+import SwiftUI
+import Foundation
+import CoreLocation
+import HealthKit
+import EventKit
+import UserNotifications
+import UIKit
+import Darwin
+import Combine
+import SwiftUI
+
+// MARK: - Color Theme
+extension Color {
+    static let primaryRed = Color(red: 196/255, green: 30/255, blue: 58/255) // #C41E3A - Better contrast
+    static let gradientStart = Color(red: 254/255, green: 242/255, blue: 242/255) // red-50
+    static let gradientEnd = Color(red: 254/255, green: 243/255, blue: 239/255) // orange-50
+    static let cardBackground = Color(white: 1, opacity: 0.8)
+    static let emeraldGreen = Color(red: 16/255, green: 185/255, blue: 129/255)
+    static let skyBlue = Color(red: 59/255, green: 130/255, blue: 246/255)
+}
+
+// NOTE: Models moved to /Models/EnergyModels.swift
+
+// MARK: - TCM Energy Calculator
+class TCMEnergyCalculator {
+    static func generateEnergyPrediction(wakeTime: Date, goal: ProductivityGoal, currentTime: Date) -> EnergyPrediction {
+        let calendar = Calendar.current
+        let currentHour = calendar.component(.hour, from: currentTime)
+        let currentMinute = calendar.component(.minute, from: currentTime)
+
+        print("🔍 TCM Debug - Current time: \(currentHour):\(currentMinute)")
+        print("🔍 TCM Debug - Wake time hour: \(calendar.component(.hour, from: wakeTime))")
+        print("🔍 TCM Debug - Goal: \(goal.rawValue)")
+
+        // Find next optimal time based on current time and TCM phases
+        let optimalTimes = getOptimalTimes(for: wakeTime, goal: goal)
+
+        print("🔍 TCM Debug - Optimal hours: \(optimalTimes.map { calendar.component(.hour, from: $0) })")
+
+        // Find next time that is AFTER current time (including minutes)
+        let nextOptimalTime = optimalTimes.first { time in
+            time > currentTime
+        } ?? optimalTimes.first ?? currentTime
+
+        let optimalHour = calendar.component(.hour, from: nextOptimalTime)
+        print("🔍 TCM Debug - Selected optimal hour: \(optimalHour)")
+
+        let tcmPhase = getTCMPhase(for: optimalHour)
+        let activityType = getOptimalActivity(for: goal, hour: optimalHour)
+
+        return EnergyPrediction(
+            optimalTime: nextOptimalTime,
+            tcmPhase: tcmPhase.name,
+            tcmCharacter: tcmPhase.character,
+            energyLevel: tcmPhase.energyLevel,
+            activityType: activityType,
+            confidence: "Based on 5000-year-old TCM wisdom",
+            explanation: "Your body's energy peaks during \(tcmPhase.name) (\(tcmPhase.character)), making it perfect for \(activityType.lowercased())."
+        )
+    }
+
+    private static func getOptimalTimes(for wakeTime: Date, goal: ProductivityGoal) -> [Date] {
+        let calendar = Calendar.current
+        let baseDate = calendar.startOfDay(for: Date())
+        let wakeHour = calendar.component(.hour, from: wakeTime)
+
+        // TCM-based optimal times (fixed, no adjustment)
+        var optimalHours: [Int] = []
+
+        switch goal {
+        case .sleep:
+            optimalHours = [7, 15, 19, 21] // Active times for better sleep later
+        case .clarity:
+            optimalHours = [9, 11, 15, 17] // Spleen, Heart, Bladder, Kidney times
+        case .performance:
+            optimalHours = [7, 9, 19] // Stomach, Spleen, Pericardium times
+        case .stress:
+            optimalHours = [9, 13, 17, 21] // Balanced throughout day
+        }
+
+        // Filter out times before wake time, then add tomorrow's first slot if needed
+        var validHours = optimalHours.filter { $0 >= wakeHour }
+
+        // If no valid hours today, use tomorrow's first optimal hour
+        if validHours.isEmpty {
+            validHours = [optimalHours.first ?? 9]
+        }
+
+        print("🔍 TCM Debug - Wake hour: \(wakeHour), Base optimal hours: \(optimalHours), Valid hours: \(validHours)")
+
+        return validHours.compactMap { hour in
+            calendar.date(bySettingHour: hour, minute: 0, second: 0, of: baseDate)
+        }
+    }
+
+    private static func getTCMPhase(for hour: Int) -> (name: String, character: String, energyLevel: String) {
+        let calendar = Calendar.current
+        let wakeHour = calendar.component(.hour, from: UserPreferencesManager.shared.wakeTime)
+        var hoursAfterWake = hour - wakeHour
+        if hoursAfterWake < 0 { hoursAfterWake += 24 }
+
+        switch hoursAfterWake {
+        case 0..<2: return ("Large Intestine Time", "大", "Medium")
+        case 2..<4: return ("Spleen Time", "脾", "High")
+        case 4..<6: return ("Heart Time", "心", "High")
+        case 6..<8: return ("Small Intestine Time", "小", "Medium")
+        case 8..<10: return ("Bladder Time", "膀", "Medium-High")
+        case 10..<12: return ("Kidney Time", "腎", "Medium-High")
+        case 12..<14: return ("Pericardium Time", "包", "Medium")
+        case 14..<16: return ("Triple Burner Time", "三", "Low")
+        case 16..<18: return ("Gallbladder Time", "胆", "Very Low")
+        case 18..<20: return ("Liver Time", "肝", "Very Low")
+        case 20..<22: return ("Lung Time", "肺", "Very Low")
+        case 22..<24: return ("Stomach Time", "胃", "Low")
+        default: return ("Rest Time", "休", "Low")
+        }
+    }
+
+    private static func getOptimalActivity(for goal: ProductivityGoal, hour: Int) -> String {
+        let tcmPhase = getTCMPhase(for: hour)
+        let calendar = Calendar.current
+        let wakeHour = calendar.component(.hour, from: UserPreferencesManager.shared.wakeTime)
+        var hoursAfterWake = hour - wakeHour
+        if hoursAfterWake < 0 { hoursAfterWake += 24 }
+
+        switch goal {
+        case .sleep:
+            switch hoursAfterWake {
+            case 2..<4: return "Exercise & Movement"
+            case 4..<8: return "Active Work"
+            case 8..<10: return "Light Physical Activity"
+            case 10..<14: return "Relaxing Activities"
+            default: return "Restful Tasks"
+            }
+        case .clarity:
+            switch hoursAfterWake {
+            case 2..<4: return "Deep Work & Analysis"
+            case 4..<6: return "Creative Projects"
+            case 8..<10: return "Learning & Problem Solving"
+            default: return "Focused Tasks"
+            }
+        case .performance:
+            switch tcmPhase.energyLevel {
+            case "High": return "High-Priority Tasks"
+            case "Medium-High": return "Moderate Intensity Work"
+            case "Medium": return "Steady Progress Tasks"
+            default: return "Light Activities"
+            }
+        case .stress:
+            switch hoursAfterWake {
+            case 2..<4: return "Important Work"
+            case 6..<8: return "Administrative Tasks"
+            case 10..<12: return "Creative Projects"
+            case 12..<14: return "Reflection & Planning"
+            default: return "Balanced Activities"
+            }
+        }
+    }
+}
+
+// MARK: - Onboarding Step Enum
+enum OnboardingStep: Int, CaseIterable {
+    case videoDemo = 0
+    case welcome = 1
+    case name = 2
+    case sleepSchedule = 3
+    case goals = 4
+    case energyPatterns = 5
+    case activityRequirements = 6
+    case privacy = 7
+
+    var title: String {
+        switch self {
+        case .videoDemo: return "Demo"
+        case .welcome: return "Welcome"
+        case .name: return "Your Name"
+        case .sleepSchedule: return "Sleep Schedule"
+        case .goals: return "Your Goals"
+        case .energyPatterns: return "Energy Patterns"
+        case .activityRequirements: return "Activity Needs"
+        case .privacy: return "Privacy"
+        }
+    }
+}
+
+
+
+// MARK: - Card Component
+struct CardView<Content: View>: View {
+    let content: Content
+    @Environment(\.colorScheme) var colorScheme
+
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    var body: some View {
+        content
+            .padding()
+            .background(
+                RoundedRectangle(cornerRadius: 16)
+                    .fill(colorScheme == .dark ? Color(.systemGray6) : Color.cardBackground)
+                    .background(
+                        RoundedRectangle(cornerRadius: 16)
+                            .fill(Color.white)
+                            .blur(radius: 40)
+                    )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 16)
+                    .stroke(Color.gray.opacity(0.1), lineWidth: 1)
+            )
+            .shadow(color: Color.black.opacity(0.05), radius: 10, x: 0, y: 4)
+    }
+}
+
+// MARK: - Progress Bar Component
+struct ProgressBar: View {
+    let value: Double
+
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(Color.gray.opacity(0.2))
+                    .frame(height: 8)
+
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(
+                        LinearGradient(
+                            gradient: Gradient(colors: [Color.primaryRed, Color.orange]),
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
+                    .frame(width: geometry.size.width * value, height: 8)
+                    .animation(.spring(response: 0.4, dampingFraction: 0.8), value: value)
+            }
+        }
+        .frame(height: 8)
+    }
+}
+
+// MARK: - OLD Welcome Step (REMOVED - using new one-question-per-screen version)
+// Old WelcomeStepView and FeatureCard have been removed to avoid duplicate declaration
+// The new professional WelcomeStepView is defined later in "New Onboarding Step Views" section
+
+// MARK: - Feature Card Component (Legacy - keeping for potential reuse)
+struct FeatureCard: View {
+    var icon: String? = nil
+    var systemIcon: String? = nil
+    let iconColor: Color
+    let title: String
+    let subtitle: String
+
+    var body: some View {
+        CardView {
+            HStack(spacing: 16) {
+                ZStack {
+                    Circle()
+                        .fill(iconColor.opacity(0.15))
+                        .frame(width: 44, height: 44)
+
+                    if let icon = icon {
+                        Text(icon)
+                            .font(.title2)
+                            .foregroundColor(iconColor)
+                    } else if let systemIcon = systemIcon {
+                        Image(systemName: systemIcon)
+                            .font(.title3)
+                            .foregroundColor(iconColor)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.headline)
+                        .foregroundColor(.primary)
+
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+
+                Spacer()
+            }
+        }
+    }
+}
+
+
+
+// MARK: - Calendar Permission Card (MOVED TO /Views/Onboarding/Components/)
+
+enum CalendarSyncOption: String, CaseIterable {
+    case appleOnly = "apple_only"
+    case gmailSync = "gmail_sync"
+    case both = "both"
+    
+    var title: String {
+        switch self {
+        case .appleOnly: return "Apple Calendar Only"
+        case .gmailSync: return "Gmail/Google Calendar"
+        case .both: return "Both Apple & Gmail"
+        }
+    }
+    
+    var description: String {
+        switch self {
+        case .appleOnly: return "Use your iPhone's built-in calendar"
+        case .gmailSync: return "Sync with your Gmail account"
+        case .both: return "Sync with both calendars"
+        }
+    }
+    
+    var icon: String {
+        switch self {
+        case .appleOnly: return "calendar"
+        case .gmailSync: return "envelope.circle"
+        case .both: return "calendar.badge.plus"
+        }
+    }
+}
+
+struct SyncOptionRow: View {
+    let option: CalendarSyncOption
+    let isSelected: Bool
+    let onSelect: () -> Void
+    
+    var body: some View {
+        Button(action: onSelect) {
+            HStack(spacing: 12) {
+                Image(systemName: option.icon)
+                    .font(.title3)
+                    .foregroundColor(isSelected ? .primaryRed : .secondary)
+                    .frame(width: 24)
+                
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(option.title)
+                        .font(.subheadline)
+                        .fontWeight(isSelected ? .medium : .regular)
+                        .foregroundColor(.primary)
+                    Text(option.description)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                
+                if isSelected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundColor(.primaryRed)
+                        .font(.title3)
+                }
+            }
+            .padding(.vertical, 8)
+            .padding(.horizontal, 12)
+            .background(isSelected ? Color.primaryRed.opacity(0.1) : Color.clear)
+            .cornerRadius(8)
+        }
+        .buttonStyle(PlainButtonStyle())
+    }
+}
+
+// MARK: - Privacy Step
+
+
+// MARK: - Profile Setup Step
+
+
+
+
+
+
+
+
+
+// MARK: - Onboarding Flow Container
+
+// MARK: - New Onboarding Step Views (One Question Per Screen)
+
+
+
+
+
+
+
+
+// MARK: - Active Focus Block Card
+struct ActiveFocusBlockCard: View {
+    let block: FocusBlockManager.FocusBlock
+    let currentTime: Date
+    @ObservedObject var focusBlockManager: FocusBlockManager
+    @State private var timeRemaining: TimeInterval = 0
+    
+    let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    
+    var body: some View {
+        CardView {
+            VStack(spacing: 16) {
+                HStack {
+                    Image(systemName: block.type.icon)
+                        .foregroundColor(.primaryRed)
+                        .font(.title2)
+                    
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(block.title)
+                            .font(.headline)
+                            .foregroundColor(.primary)
+                        
+                        Text(block.tcmPhase)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    
+                    Spacer()
+                    
+                    VStack(alignment: .trailing, spacing: 4) {
+                        Text(formatTimeRemaining(timeRemaining))
+                            .font(.title2)
+                            .fontWeight(.bold)
+                            .foregroundColor(.primaryRed)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                        
+                        Text("remaining")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
+                
+                // Progress bar
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Progress")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        
+                        Spacer()
+                        
+                        Text("\(Int(progressPercentage))%")
+                            .font(.caption)
+                            .fontWeight(.semibold)
+                            .foregroundColor(.primaryRed)
+                    }
+                    
+                    ProgressView(value: progressPercentage, total: 100)
+                        .progressViewStyle(LinearProgressViewStyle(tint: .primaryRed))
+                }
+                
+                // Action buttons
+                HStack(spacing: 12) {
+                    Button(action: {
+                        // Mark as completed
+                        focusBlockManager.markFocusBlockCompleted(block)
+                    }) {
+                        HStack {
+                            Image(systemName: "checkmark.circle.fill")
+                            Text("Complete")
+                        }
+                        .font(.subheadline)
+                        .fontWeight(.semibold)
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(Color.green)
+                        .cornerRadius(8)
+                    }
+                    
+                    Spacer()
+                    
+                    Button(action: {
+                        // Skip this block
+                        focusBlockManager.deleteFocusBlock(block)
+                    }) {
+                        HStack {
+                            Image(systemName: "xmark.circle.fill")
+                            Text("Skip")
+                        }
+                        .font(.subheadline)
+                        .fontWeight(.semibold)
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(Color.orange)
+                        .cornerRadius(8)
+                    }
+                }
+            }
+        }
+        .onAppear {
+            updateTimeRemaining()
+        }
+        .onReceive(timer) { _ in
+            updateTimeRemaining()
+        }
+    }
+    
+    private var progressPercentage: Double {
+        let totalDuration = block.duration
+        let elapsed = currentTime.timeIntervalSince(block.startTime)
+        let progress = min(max(elapsed / totalDuration * 100, 0), 100)
+        return progress
+    }
+    
+    private func updateTimeRemaining() {
+        let endTime = block.actualEndTime
+        timeRemaining = max(0, endTime.timeIntervalSince(currentTime))
+    }
+    
+    private func formatTimeRemaining(_ timeInterval: TimeInterval) -> String {
+        let hours = Int(timeInterval) / 3600
+        let minutes = Int(timeInterval) % 3600 / 60
+        let seconds = Int(timeInterval) % 60
+        
+        if hours > 0 {
+            return String(format: "%d:%02d:%02d", hours, minutes, seconds)
+        } else {
+            return String(format: "%02d:%02d", minutes, seconds)
+        }
+    }
+}
+
+// MARK: - Tab View
+enum Tab: String, CaseIterable {
+    case home = "Home"
+    case schedule = "Schedule"
+    case coach = "Coach"
+    case profile = "Profile"
+
+    var icon: String {
+        switch self {
+        case .home: return "house.fill"
+        case .schedule: return "calendar"
+        case .coach: return "person.badge.plus"
+        case .profile: return "person.fill"
+        }
+    }
+}
+
+// MARK: - Custom Tab Bar
+struct CustomTabBar: View {
+    @Binding var selectedTab: Tab
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(Tab.allCases, id: \.self) { tab in
+                Button(action: {
+                    HapticManager.shared.impact(style: .light)
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+                        selectedTab = tab
+                    }
+                }) {
+                    VStack(spacing: 4) {
+                        Image(systemName: tab.icon)
+                            .font(.title3)
+                            .foregroundColor(selectedTab == tab ? .primaryRed : .gray)
+                            .scaleEffect(selectedTab == tab ? 1.1 : 1.0)
+
+                        Text(tab.rawValue)
+                            .font(.caption2)
+                            .foregroundColor(selectedTab == tab ? .primaryRed : .gray)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                }
+            }
+        }
+        .padding(.horizontal)
+        .padding(.bottom, 8)
+        .background(
+            Color(UIColor.systemBackground)
+                .shadow(color: Color.black.opacity(0.05), radius: 10, x: 0, y: -5)
+        )
+    }
+}
+// MARK: - Main App
+struct MainAppView: View {
+    @State private var selectedTab: Tab = .home
+    @StateObject private var locationManager = LocationManager()
+    @StateObject private var healthKitManager = HealthKitManager()
+    @StateObject private var calendarManager = CalendarManager()
+    @StateObject private var focusBlockManager = FocusBlockManager()
+    @Environment(\.colorScheme) var colorScheme
+    @AppStorage("isDarkMode") private var isDarkMode = false
+    @AppStorage("energyDisplayMode") private var energyDisplayMode = true // Unified system (always true)
+
+    // Energy feedback management
+    @State private var showingEnergyFeedback = false
+    @State private var blockAwaitingFeedback: FocusBlockManager.FocusBlock?
+    @State private var feedbackCheckTimer: Timer?
+
+    var body: some View {
+        ZStack {
+            // Background
+            Color(UIColor.systemBackground)
+                .ignoresSafeArea()
+
+            VStack(spacing: 0) {
+                // Status Bar (iOS style)
+                HStack {
+                    Text(Date(), style: .time)
+                        .font(.caption)
+                        .fontWeight(.medium)
+
+                    Spacer()
+
+                    HStack(spacing: 4) {
+                        Image(systemName: "wifi")
+                        Image(systemName: "battery.100")
+                    }
+                    .font(.caption)
+                }
+                .padding(.horizontal)
+                .padding(.vertical, 8)
+                .background(Color(UIColor.systemBackground))
+
+                // Content
+                TabView(selection: $selectedTab) {
+                    HomeView(locationManager: locationManager, healthKitManager: healthKitManager, focusBlockManager: focusBlockManager, selectedTab: $selectedTab, energyDisplayMode: energyDisplayMode)
+                        .tag(Tab.home)
+
+                    ScheduleView(calendarManager: calendarManager, focusBlockManager: focusBlockManager, energyDisplayMode: energyDisplayMode)
+                        .tag(Tab.schedule)
+
+                    CoachView(focusBlockManager: focusBlockManager, energyDisplayMode: energyDisplayMode)
+                        .tag(Tab.coach)
+
+                    ProfileView(focusBlockManager: focusBlockManager)
+                        .tag(Tab.profile)
+                }
+                .tabViewStyle(PageTabViewStyle(indexDisplayMode: .never))
+
+                // Custom Tab Bar
+                CustomTabBar(selectedTab: $selectedTab)
+            }
+        }
+        .onAppear {
+            // Apply dark mode setting on app startup
+            applyDarkModeSetting()
+            
+            // Connect calendar manager to focus block manager for sync
+            focusBlockManager.setCalendarManager(calendarManager)
+
+            // Request calendar permission if needed
+            if calendarManager.authorizationStatus == .notDetermined {
+                calendarManager.requestCalendarAccess()
+            }
+
+            // Start monitoring for completed focus blocks
+            startFeedbackMonitoring()
+        }
+        .onChange(of: isDarkMode) { _, newValue in
+            applyDarkModeSetting()
+        }
+        .onDisappear {
+            feedbackCheckTimer?.invalidate()
+        }
+        .sheet(isPresented: $showingEnergyFeedback) {
+            if let block = blockAwaitingFeedback {
+                EnergyFeedbackSheet(focusBlockManager: focusBlockManager, focusBlock: block)
+            }
+        }
+    }
+
+    private func startFeedbackMonitoring() {
+        // Check every minute for completed focus blocks awaiting feedback
+        feedbackCheckTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in
+            checkForCompletedBlocks()
+        }
+
+        // Also check immediately
+        checkForCompletedBlocks()
+    }
+
+    private func checkForCompletedBlocks() {
+        let completedBlocks = focusBlockManager.getCompletedBlocksAwaitingFeedback()
+
+        // Show feedback for the first completed block (one at a time)
+        if let firstBlock = completedBlocks.first, blockAwaitingFeedback == nil {
+            blockAwaitingFeedback = firstBlock
+            showingEnergyFeedback = true
+        }
+    }
+    
+    private func applyDarkModeSetting() {
+        guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+              let window = windowScene.windows.first else { return }
+        
+        window.overrideUserInterfaceStyle = isDarkMode ? .dark : .light
+    }
+}
+
+// MARK: - Content View (App Entry Point)
+struct ContentView: View {
+    @State private var isFirstTime = UserDefaults.standard.bool(forKey: "hasCompletedOnboarding") == false
+    @StateObject private var locationManager = LocationManager()
+    @StateObject private var focusBlockManager = FocusBlockManager()
+    @StateObject private var calendarManager = CalendarManager()
+
+    var body: some View {
+        Group {
+            if isFirstTime {
+                OnboardingFlowView(
+                    isFirstTime: $isFirstTime,
+                    locationManager: locationManager,
+                    focusBlockManager: focusBlockManager,
+                    calendarManager: calendarManager
+                )
+            } else {
+                MainAppView()
+            }
+        }
+        .animation(.easeInOut(duration: 0.3), value: isFirstTime)
+    }
+}
+
+// MARK: - Supporting Views (TCM, Schedule, Sleep, Profile)
+// These would contain the full implementations from FIGMA_FUNCTIONAL_VERSION.swift
+// but adapted with the new design system
+
+struct TCMView: View {
+    @ObservedObject var locationManager: LocationManager
+    @ObservedObject var focusBlockManager: FocusBlockManager
+    @ObservedObject var healthKitManager: HealthKitManager
+    let energyDisplayMode: Bool // false = TCM, true = Smart
+    @State private var currentTime = Date()
+    let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 24) {
+                // Header
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("TCM Organ Clock")
+                        .font(.largeTitle)
+                        .fontWeight(.bold)
+
+                    Text("Traditional Chinese Medicine energy flow")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 24)
+                .padding(.top, 20)
+                
+                // Location and Sun Information
+                LocationSunInfoSection(
+                    currentTime: currentTime,
+                    locationManager: locationManager
+                )
+
+                // Current Phase - Simplified Style
+                VStack(spacing: 16) {
+                    HStack {
+                        Text("Current Phase")
+                            .font(.headline)
+                            .foregroundColor(.primary)
+
+                        Spacer()
+
+                        Text("ACTIVE")
+                            .font(.caption)
+                            .fontWeight(.bold)
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 4)
+                            .background(Color.primaryRed)
+                            .cornerRadius(12)
+                    }
+                    .padding(.horizontal, 24)
+
+                    // Main Phase Display
+                    HStack(spacing: 20) {
+                        // Chinese Character Circle
+                        ZStack {
+                            Circle()
+                                .fill(getCurrentEnergyColor())
+                                .frame(width: 80, height: 80)
+
+                            Text(getCurrentChineseCharacter())
+                                .font(.largeTitle)
+                                .fontWeight(.bold)
+                                .foregroundColor(.white)
+                        }
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(getCurrentOrganName())
+                                .font(.title2)
+                                .fontWeight(.bold)
+                                .foregroundColor(.primary)
+
+                            Text(getCurrentTimeRange())
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+
+                            Text(getPhaseDescription())
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                                .lineLimit(2)
+                        }
+
+                        Spacer()
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 20)
+                    .background(Color.primaryRed.opacity(0.05))
+                    .cornerRadius(16)
+                    .padding(.horizontal, 24)
+                }
+
+
+                // TCM Energy Clock
+                CardView {
+                    TCMEnergyClock(
+                        currentTime: currentTime,
+                        locationManager: locationManager,
+                        focusBlockManager: focusBlockManager,
+                        energyDisplayMode: energyDisplayMode,
+                        autoSelectCurrentHour: true // Auto-select current hour in main Energy page
+                    )
+                    }
+                    .padding(.horizontal, 24)
+
+                // Meal Timing Guide
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Meal Timing Guide")
+                        .font(.headline)
+                        .padding(.horizontal, 24)
+
+                    CardView {
+                        VStack(spacing: 16) {
+                            MealTimingView(
+                                time: "7:30 AM",
+                                title: "Substantial Breakfast",
+                                calories: "30-40% daily calories",
+                                description: "Peak digestive fire - largest meal",
+                                tcmPhase: "Stomach Time",
+                                icon: "sun.and.horizon.fill",
+                                isActive: isCurrentMealTime(7, 30, 8, 30)
+                            )
+
+                            Divider()
+
+                            MealTimingView(
+                                time: "12:00 PM",
+                                title: "Moderate Lunch",
+                                calories: "20-30% daily calories",
+                                description: "Social connection optimal",
+                                tcmPhase: "Heart Time",
+                                icon: "heart.fill",
+                                isActive: isCurrentMealTime(12, 0, 13, 0)
+                            )
+
+                            Divider()
+
+                            MealTimingView(
+                                time: "6:30 PM",
+                                title: "Light Dinner",
+                                calories: "20-25% daily calories",
+                                description: "Early evening transition - lightest meal",
+                                tcmPhase: "Kidney Time",
+                                icon: "moon.fill",
+                                isActive: isCurrentMealTime(18, 30, 19, 30)
+                            )
+                        }
+                    }
+                    .padding(.horizontal, 24)
+                }
+
+                // Sleep Data
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Sleep Data")
+                        .font(.headline)
+                        .padding(.horizontal, 24)
+
+                    CardView {
+                        VStack(spacing: 12) {
+                            HStack {
+                                Image(systemName: "moon.fill")
+                                    .font(.title3)
+                                    .foregroundColor(.blue)
+                                    .frame(width: 32)
+
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Last Night")
+                                        .font(.headline)
+                                        .foregroundColor(.primary)
+
+                                    Text(formatSleepDuration(healthKitManager.lastNightSleep))
+                                        .font(.subheadline)
+                                        .foregroundColor(.secondary)
+                                }
+
+                                Spacer()
+
+                                VStack(alignment: .trailing, spacing: 4) {
+                                    Text(healthKitManager.sleepQuality)
+                                        .font(.caption)
+                                        .fontWeight(.medium)
+                                        .foregroundColor(.white)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 4)
+                                        .background(getSleepQualityColor(healthKitManager.sleepQuality))
+                                        .cornerRadius(8)
+
+                                    if healthKitManager.sleepDebt > 0 {
+                                        Text("Sleep Debt: \(formatSleepDuration(healthKitManager.sleepDebt))")
+                                            .font(.caption2)
+                                            .foregroundColor(.orange)
+                                    }
+                                }
+                            }
+
+                            if !healthKitManager.isHealthKitAvailable {
+                                HStack {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                        .foregroundColor(.orange)
+                                    Text("HealthKit not available")
+                                        .font(.caption)
+                                        .foregroundColor(.orange)
+                                }
+                                .padding(.top, 8)
+                            } else if healthKitManager.authorizationStatus == .sharingDenied {
+                                HStack {
+                                    Image(systemName: "lock.fill")
+                                        .foregroundColor(.red)
+                                    Text("HealthKit access denied")
+                                        .font(.caption)
+                                        .foregroundColor(.red)
+                                }
+                                .padding(.top, 8)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 24)
+                }
+            }
+            .padding(.bottom, 100)
+        }
+        .onReceive(timer) { _ in
+            currentTime = Date()
+        }
+    }
+
+    private func getCurrentChineseCharacter() -> String {
+        let hour = Calendar.current.component(.hour, from: currentTime)
+        switch hour {
+        case 5..<7: return "腸"
+        case 7..<9: return "胃"
+        case 9..<11: return "脾"
+        case 11..<13: return "心"
+        case 13..<15: return "腸"
+        case 15..<17: return "膀"
+        case 17..<19: return "腎"
+        case 19..<21: return "包"
+        case 21..<23: return "三"
+        case 23, 0: return "膽"
+        case 1..<3: return "肝"
+        case 3..<5: return "肺"
+        default: return "時"
+        }
+    }
+
+    private func getCurrentOrganName() -> String {
+        let hour = Calendar.current.component(.hour, from: currentTime)
+        switch hour {
+        case 5..<7: return "Large Intestine"
+        case 7..<9: return "Stomach"
+        case 9..<11: return "Spleen"
+        case 11..<13: return "Heart"
+        case 13..<15: return "Small Intestine"
+        case 15..<17: return "Bladder"
+        case 17..<19: return "Kidney"
+        case 19..<21: return "Pericardium"
+        case 21..<23: return "Triple Burner"
+        case 23, 0: return "Gallbladder"
+        case 1..<3: return "Liver"
+        case 3..<5: return "Lung"
+        default: return "Transition"
+        }
+    }
+
+    private func getCurrentTimeRange() -> String {
+        let hour = Calendar.current.component(.hour, from: currentTime)
+        switch hour {
+        case 5..<7: return "5 AM - 7 AM"
+        case 7..<9: return "7 AM - 9 AM"
+        case 9..<11: return "9 AM - 11 AM"
+        case 11..<13: return "11 AM - 1 PM"
+        case 13..<15: return "1 PM - 3 PM"
+        case 15..<17: return "3 PM - 5 PM"
+        case 17..<19: return "5 PM - 7 PM"
+        case 19..<21: return "7 PM - 9 PM"
+        case 21..<23: return "9 PM - 11 PM"
+        case 23, 0: return "11 PM - 1 AM"
+        case 1..<3: return "1 AM - 3 AM"
+        case 3..<5: return "3 AM - 5 AM"
+        default: return "Transition"
+        }
+    }
+
+    private func getCurrentOrganPhase() -> String {
+        let hour = Calendar.current.component(.hour, from: currentTime)
+        switch hour {
+        case 5..<7: return "Large Intestine (大腸)"
+        case 7..<9: return "Stomach (胃)"
+        case 9..<11: return "Spleen (脾)"
+        case 11..<13: return "Heart (心)"
+        case 13..<15: return "Small Intestine (小腸)"
+        case 15..<17: return "Bladder (膀胱)"
+        case 17..<19: return "Kidney (腎)"
+        case 19..<21: return "Pericardium (心包)"
+        case 21..<23: return "Triple Burner (三焦)"
+        case 23, 0: return "Gallbladder (膽)"
+        case 1..<3: return "Liver (肝)"
+        case 3..<5: return "Lung (肺)"
+        default: return "Transition Phase"
+        }
+    }
+
+    private func getPhaseDescription() -> String {
+        let hour = Calendar.current.component(.hour, from: currentTime)
+        switch hour {
+        case 5..<7: return "Elimination and morning preparation"
+        case 7..<9: return "Digestion and nutrient absorption"
+        case 9..<11: return "Mental clarity and analytical thinking"
+        case 11..<13: return "Peak heart energy and social connection"
+        case 13..<15: return "Nutrient processing and light activity"
+        case 15..<17: return "Kidney energy and deep focus"
+        case 17..<19: return "Fluid regulation and evening transition"
+        case 19..<21: return "Emotional processing and circulation"
+        case 21..<23: return "Metabolic regulation and wind down"
+        case 23, 0: return "Decision making and planning"
+        case 1..<3: return "Liver detoxification and anger processing"
+        case 3..<5: return "Lung restoration and grief processing"
+        default: return "Energy transition period"
+        }
+    }
+
+    private func getDetailedRecommendation() -> String {
+        let hour = Calendar.current.component(.hour, from: currentTime)
+        switch hour {
+        case 5..<7: return "Focus on elimination and gentle morning preparation. Your body is in detoxification mode. Drink warm water, practice gentle stretching, and establish morning routines. Avoid heavy foods and stimulating activities."
+        case 7..<9: return "Optimal time for eating your largest meal. The stomach energy is at its peak for digestion. Focus on nutrient-dense breakfast, planning your day, and light physical activity to support metabolic function."
+        case 9..<11: return "Peak mental clarity and cognitive performance. This is the ideal time for deep work, problem-solving, analytical tasks, and important decision-making. Your mind is sharp and focused."
+        case 11..<13: return "Heart energy peaks - perfect for social activities and emotional connections. Schedule important meetings, collaborative work, cardiovascular exercise, and interpersonal communications."
+        case 13..<15: return "Light activities and gentle processing. Your body is working on nutrient absorption. Take a proper lunch break, enjoy a short walk, or consider a brief power nap if needed."
+        case 15..<17: return "Excellent for focused work and detailed tasks. Kidney energy supports concentration and willpower. This is optimal for studying, data analysis, and tasks requiring sustained attention."
+        case 17..<19: return "Transition to evening activities. Good time for moderate exercise, creative pursuits, and preparing for the evening. Begin to shift your energy from work to personal time."
+        case 19..<21: return "Heart circulation and emotional processing time. Ideal for family activities, light socializing, creative expression, and reflection. Avoid intense physical exertion."
+        case 21..<23: return "Begin sleep preparation and wind down routines. Focus on metabolic regulation - avoid heavy meals, dim lights, practice meditation or gentle yoga, and prepare your environment for rest."
+        case 23, 0, 1, 2: return "Sleep, rest, and recovery. Your body is in repair mode. Maintain a dark, cool environment and avoid stimulating activities. This is crucial recovery time."
+        case 3..<5: return "Deep sleep, dream phase, and restoration. Your body is regenerating and restoring. Ensure uninterrupted sleep for optimal physical and emotional cleansing."
+        default: return "Rest and gentle transition between phases. Allow your body to naturally adjust its energy patterns."
+        }
+    }
+
+    private func getCurrentActivities() -> [String] {
+        let hour = Calendar.current.component(.hour, from: currentTime)
+        switch hour {
+        case 5..<7: return ["Hydrate", "Stretch", "Bathroom"]
+        case 7..<9: return ["Breakfast", "Planning", "Light exercise"]
+        case 9..<11: return ["Deep work", "Study", "Analysis"]
+        case 11..<13: return ["Meetings", "Social", "Cardio"]
+        case 13..<15: return ["Lunch", "Rest", "Walking"]
+        case 15..<17: return ["Focus work", "Problem solving"]
+        case 17..<19: return ["Exercise", "Creativity", "Prep dinner"]
+        case 19..<21: return ["Family time", "Reflection", "Art"]
+        case 21..<23: return ["Wind down", "Reading", "Meditation"]
+        case 23, 0, 1, 2: return ["Sleep", "Rest", "Recovery"]
+        case 3..<5: return ["Deep sleep", "Restoration"]
+        default: return ["Rest", "Transition"]
+        }
+    }
+
+    private func getOrganTimeSlots() -> [OrganTimeSlot] {
+        return [
+            OrganTimeSlot(hour: 5, organ: "Large Intestine", element: "Metal", emoji: "🤍"),
+            OrganTimeSlot(hour: 7, organ: "Stomach", element: "Earth", emoji: "🟤"),
+            OrganTimeSlot(hour: 9, organ: "Spleen", element: "Earth", emoji: "🟡"),
+            OrganTimeSlot(hour: 11, organ: "Heart", element: "Fire", emoji: "❤️"),
+            OrganTimeSlot(hour: 13, organ: "Small Intestine", element: "Fire", emoji: "🧡"),
+            OrganTimeSlot(hour: 15, organ: "Bladder", element: "Water", emoji: "💙"),
+            OrganTimeSlot(hour: 17, organ: "Kidney", element: "Water", emoji: "🖤"),
+            OrganTimeSlot(hour: 19, organ: "Pericardium", element: "Fire", emoji: "💖"),
+            OrganTimeSlot(hour: 21, organ: "Triple Burner", element: "Fire", emoji: "🔥"),
+            OrganTimeSlot(hour: 23, organ: "Gallbladder", element: "Wood", emoji: "💚"),
+            OrganTimeSlot(hour: 1, organ: "Liver", element: "Wood", emoji: "💚"),
+            OrganTimeSlot(hour: 3, organ: "Lung", element: "Metal", emoji: "🤍")
+        ]
+    }
+
+    private func isCurrentTimeSlot(_ hour: Int) -> Bool {
+        let currentHour = Calendar.current.component(.hour, from: currentTime)
+        return (hour <= currentHour && currentHour < hour + 2) ||
+               (hour == 23 && (currentHour == 23 || currentHour == 0))
+    }
+    
+    // Get energy color for current hour to match TCM clock
+    private func getCurrentEnergyColor() -> Color {
+        let hour = Calendar.current.component(.hour, from: currentTime)
+        
+        if energyDisplayMode {
+            // Smart mode - use thermal color scale based on energy score
+            let energyScore = focusBlockManager.getUserEnergyScore(for: hour)
+            return getSmartEnergyColor(for: energyScore)
+        } else {
+            // TCM mode - use traditional TCM energy colors
+            let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
+            switch energyLevel {
+            case "High": return .red                    // Peak Energy (75-100%)
+            case "Medium-High": return .orange          // High Energy (50-75%)
+            case "Medium": return .yellow               // Moderate Energy - Warm-neutral
+            case "Medium-Low": return .cyan             // Low Energy - Cool-neutral
+            case "Low": return .blue                    // Low Energy (0-25%)
+            case "Very Low": return .blue.opacity(0.7)  // Low Energy (0-25%)
+            default: return .secondary
+            }
+        }
+    }
+    
+    private func getSmartEnergyColor(for score: Double) -> Color {
+        // Thermal color scale: Red (high) -> Orange -> Yellow -> Green -> Blue (low)
+        switch score {
+        case 5.5...6.0: return .red
+        case 4.5..<5.5: return .orange
+        case 3.5..<4.5: return .yellow
+        case 2.5..<3.5: return .green
+        case 1.5..<2.5: return .blue
+        default: return .purple
+        }
+    }
+
+    private func isCurrentMealTime(_ startHour: Int, _ startMinute: Int, _ endHour: Int, _ endMinute: Int) -> Bool {
+        let currentHour = Calendar.current.component(.hour, from: currentTime)
+        let currentMinute = Calendar.current.component(.minute, from: currentTime)
+
+        let currentTotalMinutes = currentHour * 60 + currentMinute
+        let startTotalMinutes = startHour * 60 + startMinute
+        let endTotalMinutes = endHour * 60 + endMinute
+
+        return currentTotalMinutes >= startTotalMinutes && currentTotalMinutes <= endTotalMinutes
+    }
+
+    private func formatSleepDuration(_ duration: TimeInterval) -> String {
+        let hours = Int(duration) / 3600
+        let minutes = Int(duration.truncatingRemainder(dividingBy: 3600)) / 60
+        
+        if hours > 0 {
+            return "\(hours)h \(minutes)m"
+        } else {
+            return "\(minutes)m"
+        }
+    }
+
+    private func getSleepQualityColor(_ quality: String) -> Color {
+        switch quality.lowercased() {
+        case "excellent", "good":
+            return .green
+        case "fair":
+            return .orange
+        case "poor", "bad":
+            return .red
+        default:
+            return .secondary
+        }
+    }
+}
+
+struct OrganTimeSlot {
+    let hour: Int
+    let organ: String
+    let element: String
+    let emoji: String
+}
+
+struct OrganTimeSlotView: View {
+    let timeSlot: OrganTimeSlot
+    let isActive: Bool
+
+    var body: some View {
+        CardView {
+            HStack(spacing: 16) {
+                VStack {
+                    Text(timeSlot.emoji)
+                        .font(.title2)
+                    Text("\(timeSlot.hour):00")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(timeSlot.organ)
+                        .font(.headline)
+                        .foregroundColor(isActive ? .primaryRed : .primary)
+
+                    Text(timeSlot.element)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+
+                Spacer()
+
+                if isActive {
+                    Image(systemName: "clock.fill")
+                        .foregroundColor(.primaryRed)
+                        .font(.title3)
+                }
+            }
+        }
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .stroke(isActive ? Color.primaryRed : Color.clear, lineWidth: 2)
+        )
+    }
+}
+
+struct SimplifiedOrganTimeSlotView: View {
+    let timeSlot: OrganTimeSlot
+    let isActive: Bool
+
+    var body: some View {
+        HStack(spacing: 12) {
+            // Chinese Character Circle - Red for active, Gray for inactive
+            ZStack {
+                Circle()
+                    .fill(isActive ? Color.primaryRed : Color.gray.opacity(0.3))
+                    .frame(width: 40, height: 40)
+
+                Text(getChineseCharacter())
+                    .font(.headline)
+                    .fontWeight(.bold)
+                    .foregroundColor(.white)
+            }
+
+            // Organ Info
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 8) {
+                    Text(timeSlot.organ)
+                        .font(.headline)
+                        .foregroundColor(isActive ? Color.primaryRed : .primary)
+
+                    Text(getTimeRange())
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+
+                Text(getShortDescription())
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+            }
+
+            Spacer()
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(isActive ? Color.primaryRed.opacity(0.05) : Color.clear)
+        .cornerRadius(12)
+    }
+
+    private func getTimeRange() -> String {
+        let endHour = (timeSlot.hour + 2) % 24
+        return "\(formatHour(timeSlot.hour))-\(formatHour(endHour))"
+    }
+
+    private func formatHour(_ hour: Int) -> String {
+        if hour == 0 { return "12 AM" }
+        else if hour < 12 { return "\(hour) AM" }
+        else if hour == 12 { return "12 PM" }
+        else { return "\(hour - 12) PM" }
+    }
+
+    private func getChineseCharacter() -> String {
+        switch timeSlot.organ {
+        case "Large Intestine": return "大腸"
+        case "Stomach": return "胃"
+        case "Spleen": return "脾"
+        case "Heart": return "心"
+        case "Small Intestine": return "小腸"
+        case "Bladder": return "膀胱"
+        case "Kidney": return "腎"
+        case "Pericardium": return "心包"
+        case "Triple Burner": return "三焦"
+        case "Gallbladder": return "膽"
+        case "Liver": return "肝"
+        case "Lung": return "肺"
+        default: return "時"
+        }
+    }
+
+    private func getShortDescription() -> String {
+        switch timeSlot.organ {
+        case "Lung": return "Deep sleep, breathing exercises"
+        case "Large Intestine": return "Elimination, cold exposure"
+        case "Stomach": return "Largest meal, nourishment"
+        case "Spleen": return "Mental work, first focus block"
+        case "Heart": return "Social interactions, light activities"
+        case "Small Intestine": return "Processing info, second focus block"
+        case "Bladder": return "Study, intellectual work, hydration"
+        case "Kidney": return "Dinner, gentle exercise, family time"
+        case "Pericardium": return "Relaxation, intimate conversations"
+        case "Triple Burner": return "Preparing for sleep, stretching"
+        case "Gallbladder": return "Decision making, planning"
+        case "Liver": return "Deep sleep, detoxification"
+        default: return "Energy transition"
+        }
+    }
+}
+
+// NOTE: Schedule models moved to /Models/ScheduleModels.swift and /Models/EnergyModels.swift
+
+struct SmartFocusTypeSelector: View {
+    @Binding var selectedType: FocusBlockManager.FocusBlockType
+    let currentTime: Date
+    let onTypeChanged: (FocusBlockManager.FocusBlockType) -> Void
+
+    private let typeOptions = FocusBlockManager.FocusBlockType.allCases
+
+    var body: some View {
+        CardView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("What would you like to focus on?")
+                    .font(.headline)
+                    .foregroundColor(.primaryRed)
+
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 2), spacing: 12) {
+                    ForEach(typeOptions, id: \.self) { type in
+                        SmartTypeButton(
+                            type: type,
+                            isSelected: selectedType == type,
+                            isOptimalTime: isOptimalTimeForType(type)
+                        ) {
+                            selectedType = type
+                            onTypeChanged(type)
+                            HapticManager.shared.impact(style: .light)
+                        }
+                    }
+                }
+
+                if let recommendation = getTypeRecommendation() {
+                    HStack {
+                        Image(systemName: "lightbulb.fill")
+                            .foregroundColor(.orange)
+                        Text(recommendation)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(.top, 8)
+                }
+            }
+            .padding()
+        }
+    }
+
+    private func isOptimalTimeForType(_ type: FocusBlockManager.FocusBlockType) -> Bool {
+        let hour = Calendar.current.component(.hour, from: currentTime)
+        switch type {
+        case .deepWork, .creative: return hour >= 9 && hour <= 11
+        case .admin: return hour >= 10 && hour <= 14
+        case .learning: return hour >= 17 && hour <= 19
+        case .meeting: return hour >= 12 && hour <= 16
+        case .exercise: return hour >= 15 && hour <= 17
+        case .recovery: return hour >= 13 && hour <= 14
+        case .meal: return hour >= 7 && hour <= 8 || hour >= 12 && hour <= 13 || hour >= 18 && hour <= 19
+        }
+    }
+
+    private func getTypeRecommendation() -> String? {
+        let hour = Calendar.current.component(.hour, from: currentTime)
+        switch hour {
+        case 9...11: return "Perfect time for deep work and creative tasks"
+        case 15...16: return "Ideal for physical activities or energizing tasks"
+        case 17...18: return "Great for learning and skill development"
+        default: return nil
+        }
+    }
+}
+
+struct SmartTypeButton: View {
+    let type: FocusBlockManager.FocusBlockType
+    let isSelected: Bool
+    let isOptimalTime: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 8) {
+                ZStack {
+                    Image(systemName: type.icon)
+                        .font(.title2)
+                        .foregroundColor(isSelected ? .white : type.color)
+
+                    if isOptimalTime && !isSelected {
+                        Image(systemName: "star.fill")
+                            .font(.caption)
+                            .foregroundColor(.orange)
+                            .offset(x: 12, y: -12)
+                    }
+                }
+
+                Text(type.rawValue)
+                    .font(.caption)
+                    .fontWeight(.medium)
+                    .foregroundColor(isSelected ? .white : .primary)
+                    .multilineTextAlignment(.center)
+            }
+            .frame(height: 80)
+            .frame(maxWidth: .infinity)
+            .background(isSelected ? Color.primaryRed : Color.clear)
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(isSelected ? Color.primaryRed : (isOptimalTime ? Color.orange : Color.gray.opacity(0.3)), lineWidth: isSelected ? 2 : 1)
+            )
+            .cornerRadius(12)
+        }
+    }
+}
+
+struct EnergyAwareTimeSelector: View {
+    @Binding var selectedDate: Date
+    let selectedType: FocusBlockManager.FocusBlockType
+    let duration: Int
+    @Binding var showingOptimalTimes: Bool
+    let now: Date
+
+    var body: some View {
+        CardView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    Text("When would you like to schedule this?")
+                        .font(.headline)
+                        .foregroundColor(.primaryRed)
+
+                    Spacer()
+
+                    PerformanceIndicatorBadge(score: getPerformanceScore())
+                }
+
+                DatePicker("Start Time", selection: $selectedDate, displayedComponents: [.date, .hourAndMinute])
+                    .datePickerStyle(.compact)
+
+                if getPerformanceScore() < 60 {
+                    OptimalTimeSuggestions(
+                        activityType: selectedType,
+                        onTimeSelected: { time in
+                            selectedDate = time
+                            HapticManager.shared.impact(style: .medium)
+                        }
+                    )
+                }
+            }
+            .padding()
+        }
+    }
+
+    private func getPerformanceScore() -> Double {
+        let hour = Calendar.current.component(.hour, from: selectedDate)
+        let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
+        let activityType = convertToActivityType(selectedType)
+        return SmartRecommendationEngine.calculateActivityMatch(energyScore: SmartRecommendationEngine.convertEnergyLevelToScore(energyLevel), activityType: activityType)
+    }
+
+
+    private func convertToActivityType(_ focusType: FocusBlockManager.FocusBlockType) -> ActivityType {
+        switch focusType {
+        case .deepWork: return .deepWork
+        case .creative: return .creative
+        case .admin: return .administrative
+        case .learning: return .learning
+        case .meeting: return .social
+        case .exercise: return .physical
+        case .recovery: return .recovery
+        case .meal: return .meal
+        }
+    }
+
+
+
+    private func getActivityEnergyRequirement(_ activity: ActivityType) -> Double {
+        switch activity {
+        case .deepWork: return 6.0
+        case .physical: return 6.0
+        case .learning: return 5.0
+        case .administrative: return 3.5
+        case .social: return 4.0
+        case .recovery: return 2.0
+        case .meal: return 3.0
+        case .creative: return 6.0
+        }
+    }
+}
+
+struct PerformanceIndicatorBadge: View {
+    let score: Double
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Circle()
+                .fill(scoreColor)
+                .frame(width: 8, height: 8)
+
+            Text("\(Int(score))%")
+                .font(.caption)
+                .fontWeight(.medium)
+                .foregroundColor(scoreColor)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(scoreColor.opacity(0.1))
+        .cornerRadius(12)
+    }
+
+    private var scoreColor: Color {
+        if score >= 80 { return .red }      // Peak Energy (75-100%)
+        if score >= 60 { return .orange }   // High Energy (50-75%)
+        return .blue                        // Low Energy (0-25%)
+    }
+}
+
+struct OptimalTimeSuggestions: View {
+    let activityType: FocusBlockManager.FocusBlockType
+    let onTimeSelected: (Date) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Image(systemName: "lightbulb.fill")
+                    .foregroundColor(.orange)
+                Text("Suggested optimal times:")
+                    .font(.caption)
+                    .fontWeight(.medium)
+                    .foregroundColor(.primary)
+            }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(getOptimalTimes(), id: \.self) { time in
+                        OptimalTimeChip(
+                            time: time,
+                            onSelected: { onTimeSelected(time) }
+                        )
+                    }
+                }
+                .padding(.horizontal, 2)
+            }
+        }
+        .padding(.top, 8)
+    }
+
+    private func getOptimalTimes() -> [Date] {
+        let calendar = Calendar.current
+        let today = Date()
+        var times: [Date] = []
+
+        let optimalHours: [Int]
+        switch activityType {
+        case .deepWork, .creative: optimalHours = [9, 10]
+        case .admin: optimalHours = [10, 11, 14]
+        case .learning: optimalHours = [17, 18]
+        case .meeting: optimalHours = [12, 14, 16]
+        case .exercise: optimalHours = [15, 16]
+        case .recovery: optimalHours = [13, 14]
+        case .meal: optimalHours = [7, 12, 18]
+        }
+
+        for hour in optimalHours {
+            if let time = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: today) {
+                if time > Date() {
+                    times.append(time)
+                }
+            }
+        }
+
+        return times
+    }
+}
+
+struct OptimalTimeChip: View {
+    let time: Date
+    let onSelected: () -> Void
+
+    var body: some View {
+        Button(action: onSelected) {
+            VStack(spacing: 2) {
+                Text(timeString)
+                    .font(.caption)
+                    .fontWeight(.medium)
+                    .foregroundColor(.white)
+
+                Text("Optimal")
+                    .font(.system(size: 10))
+                    .foregroundColor(.white.opacity(0.8))
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(Color.green)
+            .cornerRadius(8)
+        }
+    }
+
+    private var timeString: String {
+        let formatter = DateFormatter()
+        formatter.timeStyle = .short
+        return formatter.string(from: time)
+    }
+}
+
+struct SmartDurationSelector: View {
+    @Binding var selectedDuration: Int
+    let activityType: FocusBlockManager.FocusBlockType
+
+    private let durationOptions = Array(stride(from: 15, through: 180, by: 15))
+
+    var body: some View {
+        CardView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    Text("Duration")
+                        .font(.headline)
+                        .foregroundColor(.primaryRed)
+
+                    Spacer()
+
+                    Text("\(selectedDuration) minutes")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                }
+
+                Picker("Duration", selection: $selectedDuration) {
+                    ForEach(durationOptions, id: \.self) { minutes in
+                        Text("\(minutes) min").tag(minutes)
+                    }
+                }
+                .pickerStyle(.wheel)
+                .frame(height: 120)
+
+                if let recommendation = getDurationRecommendation() {
+                    HStack {
+                        Image(systemName: "info.circle.fill")
+                            .foregroundColor(.blue)
+                        Text(recommendation)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
+            }
+            .padding()
+        }
+    }
+
+    private func getDurationRecommendation() -> String? {
+        switch activityType {
+        case .deepWork:
+            return "Deep work sessions are most effective between 90-120 minutes"
+        case .creative:
+            return "Creative work benefits from 60-90 minute focused sessions"
+        case .admin:
+            return "Administrative tasks work well in 30-60 minute blocks"
+        case .learning:
+            return "Learning sessions are optimal at 45-60 minutes"
+        case .meeting:
+            return "Meeting blocks typically work best at 30-60 minutes"
+        case .exercise:
+            return "Exercise sessions are most effective at 45-90 minutes"
+        case .recovery:
+            return "Recovery sessions work best in 15-30 minute intervals"
+        case .meal:
+            return "Meal times are typically 15-30 minutes for optimal digestion"
+        }
+    }
+}
+struct PerformanceImpactCard: View {
+    let activityType: FocusBlockManager.FocusBlockType
+    let selectedTime: Date
+    let duration: Int
+    let existingBlocks: [FocusBlockManager.FocusBlock]
+    let events: [EKEvent]
+
+    var body: some View {
+        CardView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    Text("Performance Impact")
+                        .font(.headline)
+                        .foregroundColor(.primaryRed)
+
+                    Spacer()
+
+                    PerformanceScoreBadge(score: getPerformanceScore())
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    PerformanceFactorRow(
+                        icon: "brain.head.profile",
+                        title: "Energy Alignment",
+                        score: getEnergyAlignmentScore(),
+                        description: getEnergyAlignmentDescription()
+                    )
+
+                    PerformanceFactorRow(
+                        icon: "clock",
+                        title: "Timing Optimization",
+                        score: getTimingScore(),
+                        description: getTimingDescription()
+                    )
+
+                    PerformanceFactorRow(
+                        icon: "calendar",
+                        title: "Schedule Harmony",
+                        score: getScheduleHarmonyScore(),
+                        description: getScheduleHarmonyDescription()
+                    )
+                }
+            }
+            .padding()
+        }
+    }
+
+    private func getPerformanceScore() -> Double {
+        let energyScore = getEnergyAlignmentScore()
+        let timingScore = getTimingScore()
+        let harmonyScore = getScheduleHarmonyScore()
+        return (energyScore + timingScore + harmonyScore) / 3
+    }
+
+    private func getEnergyAlignmentScore() -> Double {
+        let hour = Calendar.current.component(.hour, from: selectedTime)
+        let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
+        let activityRequirement = getActivityEnergyRequirement()
+        let energyScore = SmartRecommendationEngine.convertEnergyLevelToScore(energyLevel)
+        let difference = abs(energyScore - activityRequirement)
+        let maxDifference = 5.0
+        let compatibility = 1.0 - (difference / maxDifference)
+        return max(0.0, compatibility) * 100
+    }
+
+    private func getTimingScore() -> Double {
+        let hour = Calendar.current.component(.hour, from: selectedTime)
+        switch activityType {
+        case .deepWork, .creative:
+            return hour >= 9 && hour <= 11 ? 100 : (hour >= 8 && hour <= 12 ? 70 : 40)
+        case .admin:
+            return hour >= 10 && hour <= 14 ? 100 : (hour >= 9 && hour <= 16 ? 70 : 40)
+        case .learning:
+            return hour >= 17 && hour <= 19 ? 100 : (hour >= 16 && hour <= 20 ? 70 : 40)
+        case .meeting:
+            return hour >= 12 && hour <= 16 ? 100 : (hour >= 10 && hour <= 18 ? 70 : 40)
+        case .exercise:
+            return hour >= 15 && hour <= 17 ? 100 : (hour >= 14 && hour <= 18 ? 70 : 40)
+        case .recovery:
+            return hour >= 13 && hour <= 14 ? 100 : (hour >= 12 && hour <= 15 ? 70 : 40)
+        case .meal:
+            return (hour >= 7 && hour <= 8) || (hour >= 12 && hour <= 13) || (hour >= 18 && hour <= 19) ? 100 : 60
+        }
+    }
+
+    private func getScheduleHarmonyScore() -> Double {
+        let hasConflicts = hasTimeConflicts()
+        let bufferTime = hasAdequateBuffer()
+
+        if hasConflicts { return 0 }
+        if bufferTime { return 100 }
+        return 70
+    }
+
+
+
+    private func getActivityEnergyRequirement() -> Double {
+        switch activityType {
+        case .deepWork, .creative: return 6.0
+        case .learning: return 5.0
+        case .admin: return 4.0
+        case .meeting: return 4.0
+        case .exercise: return 6.0
+        case .recovery: return 2.0
+        case .meal: return 3.0
+        }
+    }
+
+    private func hasTimeConflicts() -> Bool {
+        let endTime = selectedTime.addingTimeInterval(TimeInterval(duration * 60))
+
+        let focusConflict = existingBlocks.contains { block in
+            selectedTime < block.endTime && endTime > block.startTime
+        }
+
+        let eventConflict = events.contains { event in
+            selectedTime < event.endDate && endTime > event.startDate
+        }
+
+        return focusConflict || eventConflict
+    }
+
+    private func hasAdequateBuffer() -> Bool {
+        let bufferMinutes: TimeInterval = 15 * 60 // 15 minutes
+        let startBuffer = selectedTime.addingTimeInterval(-bufferMinutes)
+        let endBuffer = selectedTime.addingTimeInterval(TimeInterval(duration * 60) + bufferMinutes)
+
+        let hasStartBuffer = !existingBlocks.contains { block in
+            startBuffer < block.endTime && selectedTime > block.startTime
+        }
+
+        let hasEndBuffer = !existingBlocks.contains { block in
+            selectedTime.addingTimeInterval(TimeInterval(duration * 60)) < block.endTime && endBuffer > block.startTime
+        }
+
+        return hasStartBuffer && hasEndBuffer
+    }
+
+    private func getEnergyAlignmentDescription() -> String {
+        let score = getEnergyAlignmentScore()
+        if score >= 80 { return "Perfect energy match" }
+        if score >= 60 { return "Good energy alignment" }
+        return "Energy mismatch detected"
+    }
+
+    private func getTimingDescription() -> String {
+        let score = getTimingScore()
+        if score >= 80 { return "Optimal timing window" }
+        if score >= 60 { return "Acceptable timing" }
+        return "Suboptimal timing"
+    }
+
+    private func getScheduleHarmonyDescription() -> String {
+        let score = getScheduleHarmonyScore()
+        if score >= 80 { return "Well-spaced in schedule" }
+        if score >= 60 { return "Adequate spacing" }
+        return "Schedule conflicts exist"
+    }
+}
+
+struct PerformanceScoreBadge: View {
+    let score: Double
+
+    var body: some View {
+        VStack(spacing: 2) {
+            Text("\(Int(score))%")
+                .font(.title3)
+                .fontWeight(.bold)
+                .foregroundColor(scoreColor)
+
+            Text("performance")
+                .font(.caption2)
+                .foregroundColor(.secondary)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(scoreColor.opacity(0.1))
+        .cornerRadius(12)
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(scoreColor, lineWidth: 1)
+        )
+    }
+
+    private var scoreColor: Color {
+        if score >= 80 { return .red }      // Peak Energy (75-100%)
+        if score >= 60 { return .orange }   // High Energy (50-75%)
+        return .blue                        // Low Energy (0-25%)
+    }
+}
+
+struct PerformanceFactorRow: View {
+    let icon: String
+    let title: String
+    let score: Double
+    let description: String
+
+    var body: some View {
+        HStack {
+            Image(systemName: icon)
+                .foregroundColor(scoreColor)
+                .frame(width: 20)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.caption)
+                    .fontWeight(.medium)
+                    .foregroundColor(.primary)
+
+                Text(description)
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+            }
+
+            Spacer()
+
+            Text("\(Int(score))%")
+                .font(.caption)
+                .fontWeight(.medium)
+                .foregroundColor(scoreColor)
+        }
+    }
+
+    private var scoreColor: Color {
+        if score >= 80 { return .red }      // Peak Energy (75-100%)
+        if score >= 60 { return .orange }   // High Energy (50-75%)
+        return .blue                        // Low Energy (0-25%)
+    }
+}
+
+struct ProactiveSchedulingAssistant: View {
+    let activityType: FocusBlockManager.FocusBlockType
+    let currentSelection: Date
+    let duration: Int
+    let onOptimalTimeSelected: (Date) -> Void
+
+    var body: some View {
+        CardView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    Image(systemName: "lightbulb.fill")
+                        .foregroundColor(.orange)
+                    Text("Scheduling Assistant")
+                        .font(.headline)
+                        .foregroundColor(.primaryRed)
+                }
+
+                Text("Your current timing isn't optimal for \(activityType.rawValue.lowercased()). Here are better alternatives:")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+
+                VStack(spacing: 8) {
+                    ForEach(getOptimalSuggestions(), id: \.time) { suggestion in
+                        OptimalSuggestionRow(
+                            suggestion: suggestion,
+                            onSelected: { onOptimalTimeSelected(suggestion.time) }
+                        )
+                    }
+                }
+            }
+            .padding()
+        }
+    }
+
+    private func getOptimalSuggestions() -> [OptimalSuggestion] {
+        let calendar = Calendar.current
+        var suggestions: [OptimalSuggestion] = []
+
+        let optimalHours: [(Int, String)]
+        switch activityType {
+        case .deepWork, .creative:
+            optimalHours = [(9, "Peak cognitive performance"), (10, "Sustained focus ability")]
+        case .admin:
+            optimalHours = [(11, "Good organizational thinking"), (14, "Post-lunch productivity")]
+        case .learning:
+            optimalHours = [(17, "Enhanced memory consolidation"), (18, "Optimal retention period")]
+        case .meeting:
+            optimalHours = [(12, "Social energy peak"), (14, "Post-lunch collaboration")]
+        case .exercise:
+            optimalHours = [(15, "Physical performance peak"), (16, "Coordination optimal")]
+        case .recovery:
+            optimalHours = [(13, "Natural energy dip"), (14, "Restorative period")]
+        case .meal:
+            optimalHours = [(7, "Breakfast energy"), (12, "Lunch digestion"), (18, "Dinner timing")]
+        }
+
+        for (hour, reason) in optimalHours {
+            if let time = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: currentSelection) {
+                if time > Date() {
+                    suggestions.append(OptimalSuggestion(time: time, reason: reason))
+                }
+            }
+        }
+
+        return suggestions
+    }
+}
+
+struct OptimalSuggestion {
+    let time: Date
+    let reason: String
+}
+
+struct OptimalSuggestionRow: View {
+    let suggestion: OptimalSuggestion
+    let onSelected: () -> Void
+
+    var body: some View {
+        Button(action: onSelected) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(timeString)
+                        .font(.subheadline)
+                        .fontWeight(.medium)
+                        .foregroundColor(.primary)
+
+                    Text(suggestion.reason)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+
+                Spacer()
+
+                Image(systemName: "arrow.right.circle.fill")
+                    .foregroundColor(.green)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(Color.green.opacity(0.1))
+            .cornerRadius(8)
+        }
+    }
+
+    private var timeString: String {
+        let formatter = DateFormatter()
+        formatter.timeStyle = .short
+        return formatter.string(from: suggestion.time)
+    }
+}
+struct CircadianInsightsCard: View {
+    let activityType: FocusBlockManager.FocusBlockType
+    let selectedTime: Date
+
+    var body: some View {
+        CardView {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Image(systemName: "brain.head.profile")
+                        .foregroundColor(.blue)
+                    Text("Circadian Insights")
+                        .font(.headline)
+                        .foregroundColor(.primaryRed)
+                }
+
+                Text(getInsightText())
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.leading)
+
+                if let tip = getPerformanceTip() {
+                    HStack {
+                        Image(systemName: "star.fill")
+                            .foregroundColor(.orange)
+                        Text(tip)
+                            .font(.caption)
+                            .fontWeight(.medium)
+                            .foregroundColor(.orange)
+                    }
+                    .padding(.top, 4)
+                }
+            }
+            .padding()
+        }
+    }
+
+    private func getInsightText() -> String {
+        let hour = Calendar.current.component(.hour, from: selectedTime)
+
+        switch activityType {
+        case .deepWork, .creative:
+            if hour >= 9 && hour <= 11 {
+                return "Perfect timing! Your cortisol levels are naturally elevated during morning hours, providing peak cognitive performance and focus capabilities."
+            } else {
+                return "Deep work is most effective when your natural cortisol rhythm supports sustained attention. Morning hours (9-11 AM) offer the highest cognitive performance."
+            }
+        case .learning:
+            if hour >= 17 && hour <= 19 {
+                return "Excellent choice! Late afternoon features enhanced memory consolidation and improved retention due to optimal neurotransmitter balance."
+            } else {
+                return "Learning effectiveness peaks in late afternoon (5-7 PM) when your brain's memory consolidation processes are most active."
+            }
+        case .admin:
+            return "Administrative tasks benefit from steady energy levels. Mid-morning to early afternoon provides consistent performance without the peaks and valleys of extreme energy states."
+        case .meeting:
+            if hour >= 12 && hour <= 16 {
+                return "Excellent timing for collaboration! Afternoon hours feature balanced energy and good social engagement capabilities."
+            } else {
+                return "Meeting effectiveness is highest during afternoon hours when social energy and communication skills are optimized."
+            }
+        case .exercise:
+            if hour >= 15 && hour <= 17 {
+                return "Perfect timing for physical activity! Late afternoon offers peak coordination, strength, and cardiovascular performance."
+            } else {
+                return "Exercise performance peaks in late afternoon when body temperature and coordination are optimal."
+            }
+        case .recovery:
+            if hour >= 13 && hour <= 14 {
+                return "Ideal time for recovery! Natural energy dip provides perfect conditions for restorative activities."
+            } else {
+                return "Recovery activities are most beneficial during natural energy dips when your body is primed for restoration."
+            }
+        case .meal:
+            if (hour >= 7 && hour <= 8) || (hour >= 12 && hour <= 13) || (hour >= 18 && hour <= 19) {
+                return "Perfect meal timing! Your digestive system is optimally prepared for nutrient absorption during these windows."
+            } else {
+                return "Optimal meal times align with your body's natural digestive rhythms for better nutrient absorption."
+            }
+        }
+    }
+
+    private func getPerformanceTip() -> String? {
+        let hour = Calendar.current.component(.hour, from: selectedTime)
+
+        switch activityType {
+        case .deepWork, .creative:
+            if hour < 9 { return "Consider waiting until 9 AM for peak cognitive performance" }
+            if hour > 11 { return "Try scheduling before 11 AM for optimal focus" }
+        case .learning:
+            if hour < 17 { return "Late afternoon (5-6 PM) enhances memory retention" }
+            if hour > 19 { return "Earlier timing may improve information retention" }
+        default:
+            break
+        }
+
+        return nil
+    }
+}
+
+struct ConflictWarningCard: View {
+    let hasTimeConflict: Bool
+    let onResolveConflict: () -> Void
+
+    var body: some View {
+        CardView {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundColor(.orange)
+                    Text("Schedule Conflict")
+                        .font(.headline)
+                        .foregroundColor(.orange)
+                }
+
+                Text("This time overlaps with existing commitments. We can suggest optimal alternatives.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+
+                Button("Find Better Time") {
+                    onResolveConflict()
+                }
+                .buttonStyle(.bordered)
+                .foregroundColor(.orange)
+            }
+            .padding()
+        }
+    }
+}
+struct SleepView: View {
+    @ObservedObject var healthKitManager: HealthKitManager
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 24) {
+                // Header
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Sleep Analysis")
+                        .font(.largeTitle)
+                        .fontWeight(.bold)
+
+                    Text("Track your recovery and optimize your rest")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 24)
+                .padding(.top, 20)
+
+                // Last Night's Sleep
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Last Night")
+                        .font(.headline)
+                        .padding(.horizontal, 24)
+
+                    CardView {
+                        VStack(spacing: 16) {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Total Sleep")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+
+                                    if healthKitManager.lastNightSleep > 0 {
+                                        Text(formatSleepDuration(healthKitManager.lastNightSleep))
+                                            .font(.title2)
+                                            .fontWeight(.bold)
+                                    } else {
+                                        Text("No data")
+                                            .font(.title2)
+                                            .fontWeight(.bold)
+                                            .foregroundColor(.secondary)
+                                    }
+                                }
+
+                                Spacer()
+
+                                VStack(alignment: .trailing, spacing: 4) {
+                                    Text("Quality")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+
+                                    Text(healthKitManager.sleepQuality)
+                                        .font(.headline)
+                                        .foregroundColor(sleepQualityColor)
+                                }
+                            }
+
+                            if let bedtime = healthKitManager.bedtime,
+                               let wakeTime = healthKitManager.wakeTime {
+                                Divider()
+
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Label("Bedtime", systemImage: "moon.fill")
+                                            .font(.caption)
+                                            .foregroundColor(.indigo)
+                                        Text(bedtime, style: .time)
+                                            .font(.title3)
+                                    }
+
+                                    Spacer()
+
+                                    VStack(alignment: .trailing, spacing: 4) {
+                                        Label("Wake Time", systemImage: "sunrise.fill")
+                                            .font(.caption)
+                                            .foregroundColor(.orange)
+                                        Text(wakeTime, style: .time)
+                                            .font(.title3)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 24)
+                }
+
+                // Sleep Metrics
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Health Metrics")
+                        .font(.headline)
+                        .padding(.horizontal, 24)
+
+                    HStack(spacing: 12) {
+                        SleepMetricCard(
+                            title: "HRV",
+                            value: healthKitManager.heartRateVariability > 0
+                                ? String(format: "%.0f ms", healthKitManager.heartRateVariability)
+                                : "No data",
+                            subtitle: "Heart Rate Variability",
+                            icon: "waveform.path.ecg",
+                            color: .green
+                        )
+
+                        SleepMetricCard(
+                            title: "RHR",
+                            value: healthKitManager.restingHeartRate > 0
+                                ? String(format: "%.0f bpm", healthKitManager.restingHeartRate)
+                                : "No data",
+                            subtitle: "Resting Heart Rate",
+                            icon: "heart.fill",
+                            color: .pink
+                        )
+                    }
+                    .padding(.horizontal, 24)
+
+                    if healthKitManager.sleepDebt > 0 {
+                        CardView {
+                            HStack(spacing: 12) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .foregroundColor(.orange)
+                                    .font(.title2)
+
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Sleep Debt")
+                                        .font(.headline)
+                                        .foregroundColor(.orange)
+
+                                    Text("You need \(formatSleepDuration(healthKitManager.sleepDebt)) more sleep")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                }
+
+                                Spacer()
+                            }
+                        }
+                        .padding(.horizontal, 24)
+                    }
+                }
+
+                // Sleep Recommendations
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Recommendations")
+                        .font(.headline)
+                        .padding(.horizontal, 24)
+
+                    LazyVStack(spacing: 8) {
+                        ForEach(getSleepRecommendations(), id: \.title) { recommendation in
+                            SleepRecommendationCard(recommendation: recommendation)
+                        }
+                    }
+                    .padding(.horizontal, 24)
+                }
+
+                // Optimal Sleep Schedule
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Optimal Schedule")
+                        .font(.headline)
+                        .padding(.horizontal, 24)
+
+                    CardView {
+                        VStack(spacing: 16) {
+                            HStack {
+                                Text("Based on your circadian rhythm")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                                Spacer()
+                            }
+
+                            HStack {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Label("Recommended Bedtime", systemImage: "moon.stars.fill")
+                                        .font(.caption)
+                                        .foregroundColor(.indigo)
+                                    Text("22:30")
+                                        .font(.title2)
+                                        .fontWeight(.semibold)
+                                }
+
+                                Spacer()
+
+                                VStack(alignment: .trailing, spacing: 4) {
+                                    Label("Wake Time", systemImage: "sun.max.fill")
+                                        .font(.caption)
+                                        .foregroundColor(.orange)
+                                    Text("06:30")
+                                        .font(.title2)
+                                        .fontWeight(.semibold)
+                                }
+                            }
+
+                            Text("8 hours of sleep")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                    .padding(.horizontal, 24)
+                }
+            }
+            .padding(.bottom, 100)
+        }
+        .onAppear {
+            healthKitManager.loadDataIfAuthorized()
+        }
+    }
+
+    private var sleepQualityColor: Color {
+        switch healthKitManager.sleepQuality {
+        case "Good": return .green
+        case "Fair": return .orange
+        case "Poor": return .red
+        default: return .secondary
+        }
+    }
+
+    private func formatSleepDuration(_ seconds: TimeInterval) -> String {
+        let hours = Int(seconds) / 3600
+        let minutes = (Int(seconds) % 3600) / 60
+        return "\(hours)h \(minutes)m"
+    }
+
+    private func getSleepRecommendations() -> [SleepRecommendation] {
+        var recommendations: [SleepRecommendation] = []
+
+        let currentHour = Calendar.current.component(.hour, from: Date())
+
+        if currentHour >= 21 {
+            recommendations.append(SleepRecommendation(
+                title: "Dim the Lights",
+                description: "Reduce blue light exposure to prepare for sleep",
+                icon: "lightbulb.slash",
+                color: .indigo
+            ))
+        }
+
+        if currentHour >= 18 {
+            recommendations.append(SleepRecommendation(
+                title: "Avoid Caffeine",
+                description: "Stop caffeine intake 6 hours before bedtime",
+                icon: "cup.and.saucer.fill",
+                color: .brown
+            ))
+        }
+
+        recommendations.append(SleepRecommendation(
+            title: "Cool Environment",
+            description: "Keep bedroom temperature between 65-68°F",
+            icon: "thermometer.low",
+            color: .blue
+        ))
+
+        recommendations.append(SleepRecommendation(
+            title: "Morning Light",
+            description: "Get 10-15 minutes of sunlight within first hour",
+            icon: "sun.max.fill",
+            color: .orange
+        ))
+
+        return recommendations
+    }
+}
+
+// NOTE: SleepRecommendation moved to /Models/EnergyModels.swift
+
+struct PerformanceView: View {
+    @ObservedObject var focusBlockManager: FocusBlockManager
+    @State private var selectedTimeRange: TimeRange = .week
+
+    enum TimeRange: String, CaseIterable {
+        case day = "Today"
+        case week = "This Week"
+        case month = "This Month"
+    }
+    
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 24) {
+                // Header
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Performance Analysis")
+                        .font(.largeTitle)
+                        .fontWeight(.bold)
+
+                    Text("Track your energy patterns and optimize your productivity")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 24)
+                .padding(.top, 20)
+
+                // Overall Performance Score
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Overall Performance")
+                        .font(.headline)
+                        .padding(.horizontal, 24)
+
+                    CardView {
+                                VStack(spacing: 24) {
+                                    // Time Range Selector (positioned as top-right legend)
+                                    HStack {
+                                        Spacer()
+                                        VStack(alignment: .trailing, spacing: 8) {
+                                            Text("Time Range")
+                                                .font(.caption)
+                                                .fontWeight(.medium)
+                                                .foregroundColor(.secondary)
+
+                                            HStack(spacing: 6) {
+                                                ForEach(TimeRange.allCases, id: \.self) { range in
+                                                    Button(action: {
+                                                        selectedTimeRange = range
+                                                    }) {
+                                                        Text(range.rawValue)
+                                                            .font(.caption2)
+                                                            .fontWeight(.medium)
+                                                            .foregroundColor(selectedTimeRange == range ? .white : .primary)
+                                                            .padding(.horizontal, 10)
+                                                            .padding(.vertical, 4)
+                                                            .background(
+                                                                RoundedRectangle(cornerRadius: 4)
+                                                                    .fill(selectedTimeRange == range ? Color.primaryRed : Color.clear)
+                                                            )
+                                                            .overlay(
+                                                                RoundedRectangle(cornerRadius: 4)
+                                                                    .stroke(Color.primaryRed, lineWidth: 1)
+                                                            )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    
+                                    HStack(alignment: .top, spacing: 16) {
+                                        // Current Score section
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text("Current Score")
+                                                .font(.caption2)
+                                                .foregroundColor(.secondary)
+                                                .textCase(.uppercase)
+                                                .tracking(0.5)
+
+                                            Text("\(Int(getOverallPerformanceScore()))%")
+                                                .font(.title2)
+                                                .fontWeight(.bold)
+                                                .foregroundColor(getPerformanceColor(getOverallPerformanceScore()))
+                                        }
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                                        // Trend section
+                                        VStack(alignment: .trailing, spacing: 4) {
+                                            Text("Trend")
+                                                .font(.caption2)
+                                                .foregroundColor(.secondary)
+                                                .textCase(.uppercase)
+                                                .tracking(0.5)
+
+                                            HStack(spacing: 3) {
+                                                Image(systemName: getTrendIcon())
+                                                    .foregroundColor(getTrendColor())
+                                                    .font(.caption2)
+                                                Text(getTrendText())
+                                                    .font(.subheadline)
+                                                    .fontWeight(.bold)
+                                                    .foregroundColor(getTrendColor())
+                                            }
+                                        }
+                                        .frame(maxWidth: .infinity, alignment: .trailing)
+                                    }
+                            
+                            // Performance breakdown by activity
+                            VStack(alignment: .leading, spacing: 12) {
+                                Text("Activity Performance")
+                                    .font(.subheadline)
+                                    .fontWeight(.semibold)
+                                
+                                ForEach(getSortedActivitiesByPerformance(), id: \.self) { activity in
+                                    HStack(alignment: .top, spacing: 12) {
+                                        // Icon with fixed width for alignment
+                                        Image(systemName: activity.icon)
+                                            .foregroundColor(.primaryRed)
+                                            .frame(width: 24, height: 24)
+                                        
+                                        // Activity name and time with consistent spacing
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text(activity.rawValue)
+                                                .font(.body)
+                                                .fontWeight(.medium)
+                                                .foregroundColor(.primary)
+                                            
+                                            let timeData = getTotalHoursForActivity(activity)
+                                            Text("\(timeData.hours) hr \(timeData.minutes) min")
+                                                .font(.subheadline)
+                                                .fontWeight(.semibold)
+                                                .foregroundColor(getPerformanceColor(getActivityPerformanceScore(activity)))
+                                        }
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        
+                                        // Performance score with semi-transparent text box
+                                        let score = getActivityPerformanceScore(activity)
+                                        if score < 0 {
+                                            // No focus blocks - show blank
+                                            Text("—")
+                                                .font(.body)
+                                                .fontWeight(.bold)
+                                                .foregroundColor(.gray.opacity(0.5))
+                                                .frame(width: 60, alignment: .trailing)
+                                        } else {
+                                            Text("\(Int(score))%")
+                                                .font(.body)
+                                                .fontWeight(.bold)
+                                                .foregroundColor(getPerformanceColor(score))
+                                                .padding(.horizontal, 8)
+                                                .padding(.vertical, 4)
+                                                .background(getPerformanceColor(score).opacity(0.2))
+                                                .cornerRadius(6)
+                                                .frame(width: 60, alignment: .trailing)
+                                        }
+                                    }
+                                    .padding(.vertical, 4)
+                                }
+                            }
+                        }
+                        .padding(20)
+                    }
+                    .padding(.horizontal, 24)
+                }
+
+
+                // Energy Level Analysis
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Energy Level Analysis")
+                        .font(.headline)
+                        .padding(.horizontal, 24)
+
+                    CardView {
+                        EnergyPerformanceChart(
+                            timeRange: selectedTimeRange,
+                            focusBlockManager: focusBlockManager
+                        )
+                        .padding(20)
+                    }
+                    .padding(.horizontal, 24)
+                }
+
+                // Performance Insights
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Performance Insights")
+                        .font(.headline)
+                        .padding(.horizontal, 24)
+
+                    CardView {
+                        VStack(alignment: .leading, spacing: 20) {
+                            // Header with cute styling
+                            HStack(spacing: 12) {
+                                Text("💡")
+                                    .font(.title2)
+                                
+                                Text("Optimization Tips")
+                                    .font(.title3)
+                                    .fontWeight(.bold)
+                                    .foregroundColor(.primary)
+                            }
+                            
+                            // Tips with better typography
+                            VStack(alignment: .leading, spacing: 16) {
+                                TipRow(icon: "🧠", text: "Schedule deep work during your peak energy hours")
+                                TipRow(icon: "☕", text: "Take breaks during low energy periods")
+                                TipRow(icon: "🏃‍♂️", text: "Align physical activities with high energy times")
+                                TipRow(icon: "📋", text: "Use recovery periods for administrative tasks")
+                            }
+                        }
+                        .padding(24)
+                    }
+                    .padding(.horizontal, 24)
+                }
+
+                Spacer(minLength: 100)
+            }
+        }
+    }
+    
+    // MARK: - Performance Calculations
+    
+    private func getSortedActivitiesByPerformance() -> [FocusBlockManager.FocusBlockType] {
+        let activities = FocusBlockManager.FocusBlockType.allCases
+        return activities.sorted { activity1, activity2 in
+            let score1 = getActivityPerformanceScore(activity1)
+            let score2 = getActivityPerformanceScore(activity2)
+            
+            // Handle cases where no focus blocks exist (score = -1)
+            if score1 < 0 && score2 < 0 {
+                return activity1.rawValue < activity2.rawValue // Alphabetical if both have no data
+            } else if score1 < 0 {
+                return false // Put activities with no data at the end
+            } else if score2 < 0 {
+                return true // Put activities with no data at the end
+            } else {
+                return score1 > score2 // Sort by performance score (high to low)
+            }
+        }
+    }
+    
+    private func getOverallPerformanceScore() -> Double {
+        let allBlocks = getFilteredFocusBlocks()
+        print("📊 getOverallPerformanceScore called with \(allBlocks.count) blocks")
+        guard !allBlocks.isEmpty else { return 0 }
+        
+        let totalScore = allBlocks.reduce(0.0) { total, block in
+            // Check if user has provided feedback for this block
+            if let reportedEnergy = block.reportedEnergyLevel {
+                // Use actual user feedback (convert 1-5 scale to percentage)
+                // 1 = 20%, 2 = 40%, 3 = 60%, 4 = 80%, 5 = 100%
+                let performanceScore = (Double(reportedEnergy) / 5.0) * 100
+                
+                // Apply duration completion factor if block was stopped early
+                let durationFactor = block.wasStoppedEarly ? 
+                    (block.actualDuration ?? block.duration) / block.duration : 1.0
+                
+                print("📊 Performance calculation for \(block.title) (ID: \(block.id.uuidString.prefix(8))):")
+                print("📊 - Reported energy: \(reportedEnergy)")
+                print("📊 - Performance score: \(performanceScore)")
+                print("📊 - Was stopped early: \(block.wasStoppedEarly)")
+                print("📊 - Original duration: \(block.duration)")
+                print("📊 - Actual duration: \(block.actualDuration ?? 0)")
+                print("📊 - Duration factor: \(durationFactor)")
+                print("📊 - Final score: \(performanceScore * durationFactor)")
+                
+                return total + (performanceScore * durationFactor)
+            } else {
+                // Fall back to theoretical calculation
+                let hour = Calendar.current.component(.hour, from: block.startTime)
+                let energyScore = focusBlockManager.getUserActivityEnergyScore(for: block.type, hour: hour)
+                let activityType = ActivityTypeMapper.activityType(for: block.type)
+                let compatibility = SmartRecommendationEngine.calculateActivityMatch(energyScore: energyScore, activityType: activityType) / 100
+                
+                // Apply duration completion factor if block was stopped early
+                let durationFactor = block.wasStoppedEarly ? 
+                    (block.actualDuration ?? block.duration) / block.duration : 1.0
+                
+                return total + (compatibility * 100 * durationFactor)
+            }
+        }
+        
+        return totalScore / Double(allBlocks.count)
+    }
+    
+    private func getActivityPerformanceScore(_ activity: FocusBlockManager.FocusBlockType) -> Double {
+        let filteredBlocks = getFilteredFocusBlocks()
+        let activityBlocks = filteredBlocks.filter { $0.type == activity }
+        guard !activityBlocks.isEmpty else { return -1 } // Return -1 to indicate no blocks
+        
+        // Use actual user feedback if available, otherwise calculate theoretical performance
+        let totalScore = activityBlocks.reduce(0.0) { total, block in
+            // Check if user has provided feedback for this block
+            if let reportedEnergy = block.reportedEnergyLevel {
+                // Use actual user feedback (convert 1-5 scale to percentage)
+                // 1 = 20%, 2 = 40%, 3 = 60%, 4 = 80%, 5 = 100%
+                let performanceScore = (Double(reportedEnergy) / 5.0) * 100
+                
+                // Apply duration completion factor if block was stopped early
+                let durationFactor = block.wasStoppedEarly ? 
+                    (block.actualDuration ?? block.duration) / block.duration : 1.0
+                
+                return total + (performanceScore * durationFactor)
+            } else {
+                // Fall back to theoretical calculation
+                let hour = Calendar.current.component(.hour, from: block.startTime)
+                let energyScore = focusBlockManager.getUserActivityEnergyScore(for: block.type, hour: hour)
+                let activityType = ActivityTypeMapper.activityType(for: block.type)
+                let compatibility = SmartRecommendationEngine.calculateActivityMatch(energyScore: energyScore, activityType: activityType) / 100
+                
+                // Apply duration completion factor if block was stopped early
+                let durationFactor = block.wasStoppedEarly ? 
+                    (block.actualDuration ?? block.duration) / block.duration : 1.0
+                
+                return total + (compatibility * 100 * durationFactor)
+            }
+        }
+        
+        return totalScore / Double(activityBlocks.count)
+    }
+    
+    private func getPeakPerformanceHours() -> [(hour: Int, energyLevel: String, performanceScore: Double)] {
+        var hourScores: [(hour: Int, energyLevel: String, performanceScore: Double)] = []
+        let filteredBlocks = getFilteredFocusBlocks()
+        
+        for hour in 0..<24 {
+            let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
+            let energyScore = SmartRecommendationEngine.convertEnergyLevelToScore(energyLevel)
+            
+            // Calculate performance based on actual focus blocks at this hour
+            let blocksAtHour = filteredBlocks.filter { 
+                Calendar.current.component(.hour, from: $0.startTime) == hour 
+            }
+            
+            if blocksAtHour.isEmpty {
+                // If no blocks at this hour, calculate theoretical performance
+                let activityTypes = FocusBlockManager.FocusBlockType.allCases
+                let totalScore = activityTypes.reduce(0.0) { total, activity in
+                    let activityType = ActivityTypeMapper.activityType(for: activity)
+                    let compatibility = SmartRecommendationEngine.calculateActivityMatch(energyScore: energyScore, activityType: activityType) / 100
+                    return total + (compatibility * 100)
+                }
+                let averageScore = totalScore / Double(activityTypes.count)
+                hourScores.append((hour: hour, energyLevel: energyLevel, performanceScore: averageScore))
+            } else {
+                // Calculate actual performance from focus blocks
+                let totalScore = blocksAtHour.reduce(0.0) { total, block in
+                    let activityType = ActivityTypeMapper.activityType(for: block.type)
+                    let requirement = ScheduleView.getActivityEnergyRequirementStatic(activityType)
+                    let compatibility = max(0.0, 1.0 - abs(energyScore - requirement) / 5.0)
+                    return total + (compatibility * 100)
+                }
+                let averageScore = totalScore / Double(blocksAtHour.count)
+                hourScores.append((hour: hour, energyLevel: energyLevel, performanceScore: averageScore))
+            }
+        }
+        
+        // Return top 5 hours with actual performance data
+        return hourScores.sorted { $0.performanceScore > $1.performanceScore }.prefix(5).map { $0 }
+    }
+    
+    private func getTotalHoursForActivity(_ activity: FocusBlockManager.FocusBlockType) -> (hours: Int, minutes: Int) {
+        let filteredBlocks = getFilteredFocusBlocks()
+        let activityBlocks = filteredBlocks.filter { $0.type == activity }
+        let totalMinutes = activityBlocks.reduce(0.0) { total, block in
+            // Use actual duration if the block was stopped early, otherwise use planned duration
+            let duration = block.wasStoppedEarly ? (block.actualDuration ?? block.duration) : block.duration
+            return total + duration / 60.0 // Convert seconds to minutes
+        }
+        let hours = Int(totalMinutes) / 60
+        let minutes = Int(totalMinutes) % 60
+        return (hours: hours, minutes: minutes)
+    }
+    
+    private func getFilteredFocusBlocks() -> [FocusBlockManager.FocusBlock] {
+        let calendar = Calendar.current
+        let now = Date()
+        
+        print("📊 PerformanceView.getFilteredFocusBlocks() called with timeRange: \(selectedTimeRange)")
+        print("📊 Total focus blocks in manager: \(focusBlockManager.focusBlocks.count)")
+        
+        switch selectedTimeRange {
+        case .day:
+            let startOfDay = calendar.startOfDay(for: now)
+            let endOfDay = calendar.date(byAdding: .day, value: 1, to: startOfDay) ?? now
+            let filtered = focusBlockManager.focusBlocks.filter { block in
+                block.startTime >= startOfDay && block.startTime < endOfDay
+            }
+            print("📊 Day filter: \(filtered.count) blocks")
+            for block in filtered {
+                print("📊 - \(block.title) (ID: \(block.id.uuidString.prefix(8))) - Was stopped early: \(block.wasStoppedEarly)")
+            }
+            return filtered
+        case .week:
+            let startOfWeek = calendar.dateInterval(of: .weekOfYear, for: now)?.start ?? now
+            let endOfWeek = calendar.date(byAdding: .weekOfYear, value: 1, to: startOfWeek) ?? now
+            let filtered = focusBlockManager.focusBlocks.filter { block in
+                block.startTime >= startOfWeek && block.startTime < endOfWeek
+            }
+            print("📊 Week filter: \(filtered.count) blocks")
+            for block in filtered {
+                print("📊 - \(block.title) (ID: \(block.id.uuidString.prefix(8))) - Was stopped early: \(block.wasStoppedEarly)")
+            }
+            return filtered
+        case .month:
+            let startOfMonth = calendar.dateInterval(of: .month, for: now)?.start ?? now
+            let endOfMonth = calendar.date(byAdding: .month, value: 1, to: startOfMonth) ?? now
+            let filtered = focusBlockManager.focusBlocks.filter { block in
+                block.startTime >= startOfMonth && block.startTime < endOfMonth
+            }
+            print("📊 Month filter: \(filtered.count) blocks")
+            for block in filtered {
+                print("📊 - \(block.title) (ID: \(block.id.uuidString.prefix(8))) - Was stopped early: \(block.wasStoppedEarly)")
+            }
+            return filtered
+        }
+    }
+    
+    private func getPerformanceColor(_ score: Double) -> Color {
+        // Handle case where no focus blocks exist (score = -1)
+        if score < 0 {
+            return .gray.opacity(0.5)         // Light grey for no data
+        }
+        
+        // Use same color system as PerformanceBadge in focus block suggestions
+        if score >= 80 { return .red }        // Peak Performance (≥80%)
+        if score >= 60 { return .orange }     // High Performance (≥60%)
+        return .blue                          // Low Performance (<60%)
+    }
+    
+    private func getPerformanceLevel(_ score: Double) -> String {
+        // Handle case where no focus blocks exist (score = -1)
+        if score < 0 {
+            return "No Data"
+        }
+        
+        // Map performance scores to levels (similar to energy levels but for performance)
+        if score >= 80 { return "High" }           // Peak Performance
+        if score >= 60 { return "Medium-High" }    // High Performance  
+        if score >= 40 { return "Medium" }         // Moderate Performance
+        if score >= 20 { return "Medium-Low" }     // Low Performance
+        return "Low"                               // Very Low Performance
+    }
+    
+    // MARK: - Trend Calculation
+    
+    private func getTrendText() -> String {
+        let currentScore = getOverallPerformanceScore()
+        let previousScore = getPreviousPeriodPerformanceScore()
+        let difference = currentScore - previousScore
+        
+        if abs(difference) < 1 {
+            return "0%"
+        } else if difference > 0 {
+            return "+\(Int(difference))%"
+        } else {
+            return "\(Int(difference))%"
+        }
+    }
+    
+    private func getTrendIcon() -> String {
+        let currentScore = getOverallPerformanceScore()
+        let previousScore = getPreviousPeriodPerformanceScore()
+        let difference = currentScore - previousScore
+        
+        if abs(difference) < 1 {
+            return "minus"
+        } else if difference > 0 {
+            return "arrow.up.right"
+        } else {
+            return "arrow.down.right"
+        }
+    }
+    
+    private func getTrendColor() -> Color {
+        let currentScore = getOverallPerformanceScore()
+        let previousScore = getPreviousPeriodPerformanceScore()
+        let difference = currentScore - previousScore
+        
+        if abs(difference) < 1 {
+            return .secondary
+        } else if difference > 0 {
+            return .red            // Peak Energy (75-100%)
+        } else {
+            return .blue           // Low Energy (0-25%)
+        }
+    }
+    
+    private func getPreviousPeriodPerformanceScore() -> Double {
+        let calendar = Calendar.current
+        let now = Date()
+        
+        switch selectedTimeRange {
+        case .day:
+            // Compare with yesterday
+            let yesterday = calendar.date(byAdding: .day, value: -1, to: now) ?? now
+            let startOfYesterday = calendar.startOfDay(for: yesterday)
+            let endOfYesterday = calendar.date(byAdding: .day, value: 1, to: startOfYesterday) ?? now
+            let yesterdayBlocks = focusBlockManager.focusBlocks.filter { block in
+                block.startTime >= startOfYesterday && block.startTime < endOfYesterday
+            }
+            return calculatePerformanceScore(for: yesterdayBlocks)
+            
+        case .week:
+            // Compare with previous week
+            let previousWeek = calendar.date(byAdding: .weekOfYear, value: -1, to: now) ?? now
+            let startOfPreviousWeek = calendar.dateInterval(of: .weekOfYear, for: previousWeek)?.start ?? now
+            let endOfPreviousWeek = calendar.date(byAdding: .weekOfYear, value: 1, to: startOfPreviousWeek) ?? now
+            let previousWeekBlocks = focusBlockManager.focusBlocks.filter { block in
+                block.startTime >= startOfPreviousWeek && block.startTime < endOfPreviousWeek
+            }
+            return calculatePerformanceScore(for: previousWeekBlocks)
+            
+        case .month:
+            // Compare with previous month
+            let previousMonth = calendar.date(byAdding: .month, value: -1, to: now) ?? now
+            let startOfPreviousMonth = calendar.dateInterval(of: .month, for: previousMonth)?.start ?? now
+            let endOfPreviousMonth = calendar.date(byAdding: .month, value: 1, to: startOfPreviousMonth) ?? now
+            let previousMonthBlocks = focusBlockManager.focusBlocks.filter { block in
+                block.startTime >= startOfPreviousMonth && block.startTime < endOfPreviousMonth
+            }
+            return calculatePerformanceScore(for: previousMonthBlocks)
+        }
+    }
+    
+    private func calculatePerformanceScore(for blocks: [FocusBlockManager.FocusBlock]) -> Double {
+        guard !blocks.isEmpty else { return 0 }
+        
+        let totalScore = blocks.reduce(0.0) { total, block in
+            let hour = Calendar.current.component(.hour, from: block.startTime)
+            let energyScore = focusBlockManager.getUserActivityEnergyScore(for: block.type, hour: hour)
+            let activityType = ActivityTypeMapper.activityType(for: block.type)
+            let compatibility = SmartRecommendationEngine.calculateActivityMatch(energyScore: energyScore, activityType: activityType) / 100
+            return total + (compatibility * 100)
+        }
+        
+        return totalScore / Double(blocks.count)
+    }
+    
+    // MARK: - Energy Level Color Coding
+    
+    private func getEnergyLevelColor(_ energyLevel: String) -> Color {
+        switch energyLevel.lowercased() {
+        case "high":
+            return .red            // Peak Energy (75-100%)
+        case "medium-high":
+            return .orange         // High Energy (50-75%)
+        case "medium":
+            return .green           // Moderate (25-50%)
+        case "medium-low":
+            return .blue            // Low Energy (0-25%)
+        case "low":
+            return .blue            // Low Energy (0-25%)
+        default:
+            return .secondary
+        }
+    }
+}
+
+struct EnergyPerformanceChart: View {
+    let timeRange: PerformanceView.TimeRange
+    let focusBlockManager: FocusBlockManager
+    
+    @State private var selectedHour: Int? = nil
+    @State private var showTooltip = false
+    @State private var tooltipPosition: CGPoint = .zero
+    @State private var animationProgress: Double = 0.0
+    
+    // Professional color palette
+    private let backgroundColor = Color(hex: "#F8FAFC")
+    private let primaryTextColor = Color(hex: "#1F2937")
+    private let secondaryTextColor = Color(hex: "#6B7280")
+    private let gridLineColor = Color(hex: "#E5E7EB")
+    
+    // Energy gradient colors (blue to red)
+    private let energyGradientColors = [
+        Color(hex: "#3B82F6"), // Blue
+        Color(hex: "#EF4444")  // Red
+    ]
+    
+    private let performanceColor = Color(hex: "#8B5CF6") // Purple
+    
+    // TCM Energy zone colors with transparency
+    private let tcmZoneColors = [
+        Color.blue.opacity(0.15),      // Low Energy (0-25%) - Blue
+        Color.green.opacity(0.15),     // Moderate (25-50%) - Green  
+        Color.orange.opacity(0.15),    // High Energy (50-75%) - Orange
+        Color.red.opacity(0.15)        // Peak Energy (75-100%) - Red
+    ]
+    
+    private let energyZoneColors = [
+        Color(hex: "#3b82f6").opacity(0.1),      // Low Energy (0-25%) - Blue
+        Color(hex: "#10b981").opacity(0.1),      // Moderate (25-50%) - Green  
+        Color(hex: "#f59e0b").opacity(0.1),      // High Energy (50-75%) - Orange
+        Color(hex: "#ef4444").opacity(0.1)       // Peak Energy (75-100%) - Red
+    ]
+    
+    private var chartData: [(hour: Int, energyLevel: String, energyScore: Double, performanceScore: Double)] {
+        var data: [(hour: Int, energyLevel: String, energyScore: Double, performanceScore: Double)] = []
+        let filteredBlocks = getFilteredFocusBlocks()
+        
+        for hour in 0..<24 {
+            let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
+            let energyScore = SmartRecommendationEngine.convertEnergyLevelToScore(energyLevel)
+            
+            // Calculate performance based on actual focus blocks at this hour
+            let blocksAtHour = filteredBlocks.filter { 
+                Calendar.current.component(.hour, from: $0.startTime) == hour 
+            }
+            
+            let performanceScore: Double
+            if blocksAtHour.isEmpty {
+                // If no blocks at this hour, calculate theoretical performance
+                let activityTypes = FocusBlockManager.FocusBlockType.allCases
+                let totalScore = activityTypes.reduce(0.0) { total, activity in
+                    let activityType = ActivityTypeMapper.activityType(for: activity)
+                    let compatibility = SmartRecommendationEngine.calculateActivityMatch(energyScore: energyScore, activityType: activityType) / 100
+                    return total + (compatibility * 100)
+                }
+                performanceScore = totalScore / Double(activityTypes.count)
+            } else {
+                // Calculate actual performance from focus blocks
+                let totalScore = blocksAtHour.reduce(0.0) { total, block in
+                    let activityType = ActivityTypeMapper.activityType(for: block.type)
+                    let requirement = ScheduleView.getActivityEnergyRequirementStatic(activityType)
+                    let compatibility = max(0.0, 1.0 - abs(energyScore - requirement) / 5.0)
+                    return total + (compatibility * 100)
+                }
+                performanceScore = totalScore / Double(blocksAtHour.count)
+            }
+            
+            data.append((hour: hour, energyLevel: energyLevel, energyScore: energyScore, performanceScore: performanceScore))
+        }
+        
+        return data
+    }
+    
+    private func getFilteredFocusBlocks() -> [FocusBlockManager.FocusBlock] {
+        let calendar = Calendar.current
+        let now = Date()
+        
+        switch timeRange {
+        case .day:
+            let startOfDay = calendar.startOfDay(for: now)
+            let endOfDay = calendar.date(byAdding: .day, value: 1, to: startOfDay) ?? now
+            return focusBlockManager.focusBlocks.filter { block in
+                block.startTime >= startOfDay && block.startTime < endOfDay
+            }
+        case .week:
+            let startOfWeek = calendar.dateInterval(of: .weekOfYear, for: now)?.start ?? now
+            let endOfWeek = calendar.date(byAdding: .weekOfYear, value: 1, to: startOfWeek) ?? now
+            return focusBlockManager.focusBlocks.filter { block in
+                block.startTime >= startOfWeek && block.startTime < endOfWeek
+            }
+        case .month:
+            let startOfMonth = calendar.dateInterval(of: .month, for: now)?.start ?? now
+            let endOfMonth = calendar.date(byAdding: .month, value: 1, to: startOfMonth) ?? now
+            return focusBlockManager.focusBlocks.filter { block in
+                block.startTime >= startOfMonth && block.startTime < endOfMonth
+            }
+        }
+    }
+    
+    var body: some View {
+        VStack(spacing: 0) {
+            // Enhanced Header with gradient background
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Energy Schedule")
+                            .font(.system(size: 24, weight: .bold, design: .default))
+                            .foregroundColor(.white)
+                        
+                        Text("Your personalized energy pattern for today")
+                            .font(.system(size: 14, weight: .medium, design: .default))
+                            .foregroundColor(.white.opacity(0.9))
+                    }
+                    
+                    Spacer()
+                    
+                    // Energy status indicator
+                    VStack(spacing: 3) {
+                        Circle()
+                            .fill(getCurrentEnergyColor())
+                            .frame(width: 10, height: 10)
+                        Text("Now")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundColor(.white.opacity(0.8))
+                    }
+                }
+                
+                // Quick stats row
+                HStack(spacing: 16) {
+                    QuickStatView(
+                        title: "Peak",
+                        value: getPeakEnergyTime(),
+                        color: .red
+                    )
+                    QuickStatView(
+                        title: "Current",
+                        value: "\(Int(getCurrentEnergyPercentage()))%",
+                        color: getCurrentEnergyColor()
+                    )
+                    QuickStatView(
+                        title: "Trend",
+                        value: getEnergyTrend(),
+                        color: getTrendColor()
+                    )
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
+            .background(
+                LinearGradient(
+                    gradient: Gradient(colors: [
+                        Color(hex: "#667eea"),
+                        Color(hex: "#764ba2")
+                    ]),
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            )
+            .cornerRadius(20, corners: [.topLeft, .topRight])
+            
+            // Enhanced Chart Container with modern design
+            VStack(spacing: 0) {
+                GeometryReader { geometry in
+                    let chartWidth = geometry.size.width
+                    let chartHeight = geometry.size.height
+                    let padding: CGFloat = 40
+                    let plotWidth = chartWidth - (padding * 2)
+                    let plotHeight = chartHeight - (padding * 2)
+                    
+                    ZStack {
+                        // Modern background with subtle gradient
+                        RoundedRectangle(cornerRadius: 16)
+                            .fill(
+                                LinearGradient(
+                                    gradient: Gradient(colors: [
+                                        Color.white,
+                                        Color(hex: "#f8fafc")
+                                    ]),
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                        
+                        // Background energy zones removed for cleaner look
+                        
+                        // Enhanced grid lines with better styling
+                        ForEach([0, 6, 12, 18, 23], id: \.self) { hour in
+                            let y = padding + (CGFloat(hour) / 23.0) * plotHeight
+                            
+                            Path { path in
+                                path.move(to: CGPoint(x: padding, y: y))
+                                path.addLine(to: CGPoint(x: chartWidth - padding, y: y))
+                            }
+                            .stroke(
+                                Color(hex: "#e2e8f0"),
+                                style: StrokeStyle(lineWidth: 1, dash: [4, 4])
+                            )
+                        }
+                        
+                        // Enhanced Energy Line with gradient and glow effect
+                        Path { path in
+                            let data = chartData
+                            var points: [CGPoint] = []
+                            
+                            for (index, dataPoint) in data.enumerated() {
+                                let energyPercentage = (dataPoint.energyScore / 5.0) * 100.0
+                                let x = padding + (CGFloat(energyPercentage) / 100.0) * plotWidth
+                                let y = padding + (CGFloat(index) / 23.0) * plotHeight
+                                points.append(CGPoint(x: x, y: y))
+                            }
+                            
+                            if !points.isEmpty {
+                                path.move(to: points[0])
+                                for i in 1..<points.count {
+                                    let previousPoint = points[i-1]
+                                    let currentPoint = points[i]
+                                    let controlPoint1 = CGPoint(
+                                        x: previousPoint.x,
+                                        y: previousPoint.y + (currentPoint.y - previousPoint.y) * 0.3
+                                    )
+                                    let controlPoint2 = CGPoint(
+                                        x: currentPoint.x,
+                                        y: previousPoint.y + (currentPoint.y - previousPoint.y) * 0.7
+                                    )
+                                    path.addCurve(to: currentPoint, control1: controlPoint1, control2: controlPoint2)
+                                }
+                            }
+                        }
+                        .stroke(
+                            LinearGradient(
+                                gradient: Gradient(colors: [
+                                    Color.blue,      // Low energy
+                                    Color.yellow,    // Medium energy  
+                                    Color.orange,    // High energy
+                                    Color.red        // Peak energy
+                                ]),
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            ),
+                            style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round)
+                        )
+                        .scaleEffect(x: animationProgress)
+                        .animation(.easeInOut(duration: 1.5), value: animationProgress)
+                        .shadow(color: Color.red.opacity(0.3), radius: 8, x: 0, y: 2)
+                        
+                        // Enhanced Performance Line with modern styling
+                        Path { path in
+                            let data = chartData
+                            var points: [CGPoint] = []
+                            
+                            for (index, dataPoint) in data.enumerated() {
+                                let x = padding + (CGFloat(dataPoint.performanceScore) / 100.0) * plotWidth
+                                let y = padding + (CGFloat(index) / 23.0) * plotHeight
+                                points.append(CGPoint(x: x, y: y))
+                            }
+                            
+                            if !points.isEmpty {
+                                path.move(to: points[0])
+                                for i in 1..<points.count {
+                                    let previousPoint = points[i-1]
+                                    let currentPoint = points[i]
+                                    let controlPoint1 = CGPoint(
+                                        x: previousPoint.x,
+                                        y: previousPoint.y + (currentPoint.y - previousPoint.y) * 0.3
+                                    )
+                                    let controlPoint2 = CGPoint(
+                                        x: currentPoint.x,
+                                        y: previousPoint.y + (currentPoint.y - previousPoint.y) * 0.7
+                                    )
+                                    path.addCurve(to: currentPoint, control1: controlPoint1, control2: controlPoint2)
+                                }
+                            }
+                        }
+                        .stroke(
+                            LinearGradient(
+                                gradient: Gradient(colors: [
+                                    Color(hex: "#9c27b0"),
+                                    Color(hex: "#673ab7")
+                                ]),
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            ),
+                            style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round, dash: [12, 6])
+                        )
+                        .scaleEffect(x: animationProgress)
+                        .animation(.easeInOut(duration: 1.5), value: animationProgress)
+                        .shadow(color: Color(hex: "#9c27b0").opacity(0.3), radius: 8, x: 0, y: 2)
+                        
+                        // Interactive data points with hover tooltips
+                        ForEach(Array(chartData.enumerated()), id: \.offset) { index, dataPoint in
+                            let energyPercentage = (dataPoint.energyScore / 5.0) * 100.0
+                            let x = padding + (CGFloat(energyPercentage) / 100.0) * plotWidth
+                            let y = padding + (CGFloat(index) / 23.0) * plotHeight
+                            
+                            Circle()
+                                .fill(Color.white)
+                                .frame(width: 8, height: 8)
+                                .overlay(
+                                    Circle()
+                                        .stroke(getTCMEnergyColorForScore(dataPoint.energyScore), lineWidth: 2)
+                                )
+                                .position(x: x, y: y)
+                                .scaleEffect(animationProgress)
+                                .animation(.easeInOut(duration: 1.5).delay(Double(index) * 0.05), value: animationProgress)
+                                .onTapGesture {
+                                    selectedHour = index
+                                    tooltipPosition = CGPoint(x: x, y: y - 60)
+                                    showTooltip = true
+                                }
+                        }
+                        
+                        // Enhanced Time Labels with better typography
+                        ForEach([0, 6, 12, 18, 23], id: \.self) { hour in
+                            let y = padding + (CGFloat(hour) / 23.0) * plotHeight
+                            let timeText = hour == 0 ? "12 AM" : 
+                                          hour == 6 ? "6 AM" : 
+                                          hour == 12 ? "12 PM" : 
+                                          hour == 18 ? "6 PM" : "11 PM"
+                            
+                            Text(timeText)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(Color(hex: "#475569"))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 3)
+                                .background(
+                                    Capsule()
+                                        .fill(Color.white.opacity(0.9))
+                                        .shadow(color: .black.opacity(0.1), radius: 2, x: 0, y: 1)
+                                )
+                                .position(x: 18, y: y)
+                        }
+                        
+                        // Enhanced Energy Level Labels - aligned with TCM colors
+                        ForEach([(20, "Low", Color.blue), 
+                                 (40, "Medium", Color.green), 
+                                 (60, "High", Color.orange), 
+                                 (80, "Peak", Color.red)], 
+                                id: \.0) { level in
+                            let x = padding + (CGFloat(level.0) / 100.0) * plotWidth
+                            
+                            VStack(spacing: 3) {
+                                Circle()
+                                    .fill(level.2)
+                                    .frame(width: 6, height: 6)
+                                Text(level.1)
+                                    .font(.system(size: 10, weight: .medium))
+                                    .foregroundColor(Color(hex: "#475569"))
+                            }
+                            .position(x: x, y: chartHeight - 16)
+                        }
+                        
+                        // Enhanced current time indicator with modern design
+                        let currentHour = Calendar.current.component(.hour, from: Date())
+                        let currentY = padding + (CGFloat(currentHour) / 23.0) * plotHeight
+                        
+                        VStack(spacing: 0) {
+                            Path { path in
+                                path.move(to: CGPoint(x: padding, y: currentY))
+                                path.addLine(to: CGPoint(x: chartWidth - padding, y: currentY))
+                            }
+                            .stroke(
+                                LinearGradient(
+                                    gradient: Gradient(colors: [
+                                        Color(hex: "#ef4444"),
+                                        Color(hex: "#dc2626")
+                                    ]),
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                ),
+                                style: StrokeStyle(lineWidth: 3, lineCap: .round)
+                            )
+                            .shadow(color: Color(hex: "#ef4444").opacity(0.5), radius: 4, x: 0, y: 0)
+                            
+                            // Current time label
+                            Text("NOW")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(
+                                    Capsule()
+                                        .fill(Color(hex: "#ef4444"))
+                                )
+                                .position(x: chartWidth - 30, y: currentY)
+                        }
+                        
+                        // Enhanced Tooltip with detailed information
+                        if showTooltip, let hour = selectedHour {
+                            let dataPoint = chartData[hour]
+                            let timeText = hour == 0 ? "12:00 AM" : 
+                                          hour < 12 ? "\(hour):00 AM" : 
+                                          hour == 12 ? "12:00 PM" : "\(hour - 12):00 PM"
+                            
+                            VStack(spacing: 10) {
+                                // Header
+                                HStack {
+                                    Text("Time: \(timeText)")
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundColor(Color(hex: "#1e293b"))
+                                    Spacer()
+                                    Button(action: { showTooltip = false }) {
+                                        Image(systemName: "xmark.circle.fill")
+                                            .foregroundColor(Color(hex: "#94a3b8"))
+                                    }
+                                }
+                                
+                                Divider()
+                                
+                                // Energy Level
+                                HStack {
+                                    Circle()
+                                        .fill(getTCMEnergyColorForScore(dataPoint.energyScore))
+                                        .frame(width: 10, height: 10)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Natural Energy")
+                                            .font(.system(size: 12, weight: .medium))
+                                            .foregroundColor(Color(hex: "#64748b"))
+                                        Text("\(Int(dataPoint.energyScore * 20))% - \(getEnergyLevelName(dataPoint.energyScore))")
+                                            .font(.system(size: 11, weight: .semibold))
+                                            .foregroundColor(Color(hex: "#1e293b"))
+                                    }
+                                    Spacer()
+                                }
+                                
+                                // Performance Score
+                                HStack {
+                                    Circle()
+                                        .fill(Color(hex: "#9c27b0"))
+                                        .frame(width: 10, height: 10)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Task Performance")
+                                            .font(.system(size: 12, weight: .medium))
+                                            .foregroundColor(Color(hex: "#64748b"))
+                                        Text("\(Int(dataPoint.performanceScore))% - \(getPerformanceDescription(dataPoint.performanceScore))")
+                                            .font(.system(size: 11, weight: .semibold))
+                                            .foregroundColor(Color(hex: "#1e293b"))
+                                    }
+                                    Spacer()
+                                }
+                                
+                                // TCM Phase Info
+                                HStack {
+                                    Circle()
+                                        .fill(Color(hex: "#f59e0b"))
+                                        .frame(width: 10, height: 10)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("TCM Phase")
+                                            .font(.system(size: 12, weight: .medium))
+                                            .foregroundColor(Color(hex: "#64748b"))
+                                        Text(getTCMPhaseForHour(hour))
+                                            .font(.system(size: 11, weight: .semibold))
+                                            .foregroundColor(Color(hex: "#1e293b"))
+                                    }
+                                    Spacer()
+                                }
+                            }
+                            .padding(16)
+                            .background(
+                                RoundedRectangle(cornerRadius: 12)
+                                    .fill(Color.white)
+                                    .shadow(color: .black.opacity(0.2), radius: 16, x: 0, y: 8)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12)
+                                    .stroke(Color(hex: "#e2e8f0"), lineWidth: 1)
+                            )
+                            .position(x: tooltipPosition.x, y: tooltipPosition.y)
+                        }
+                    }
+                }
+                .frame(height: 500) // Increased height for better proportions
+            }
+            .background(Color.white)
+            .cornerRadius(20)
+            .shadow(color: .black.opacity(0.1), radius: 12, x: 0, y: 6)
+            .padding(.horizontal, 12) // Reduced padding to make chart wider
+            .onAppear {
+                withAnimation(.easeInOut(duration: 1.5)) {
+                    animationProgress = 1.0
+                }
+            }
+            .onTapGesture {
+                showTooltip = false
+            }
+            
+            // Enhanced Legend with TCM colors and explanation
+            VStack(spacing: 12) {
+                HStack(spacing: 24) {
+                    HStack(spacing: 8) {
+                        Rectangle()
+                            .fill(
+                                LinearGradient(
+                                    gradient: Gradient(colors: [Color.blue, Color.green, Color.orange, Color.red]),
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                            )
+                            .frame(width: 20, height: 3)
+                            .cornerRadius(1.5)
+                        Text("Natural Energy (TCM)")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(Color(hex: "#64748B"))
+                    }
+                    
+                    HStack(spacing: 8) {
+                        Rectangle()
+                            .fill(Color(hex: "#9c27b0"))
+                            .frame(width: 20, height: 3)
+                            .cornerRadius(1.5)
+                            .overlay(
+                                Rectangle()
+                                    .fill(Color.clear)
+                                    .frame(width: 20, height: 3)
+                                    .background(
+                                        Path { path in
+                                            path.move(to: CGPoint(x: 0, y: 1.5))
+                                            path.addLine(to: CGPoint(x: 5, y: 1.5))
+                                            path.move(to: CGPoint(x: 7, y: 1.5))
+                                            path.addLine(to: CGPoint(x: 12, y: 1.5))
+                                            path.move(to: CGPoint(x: 14, y: 1.5))
+                                            path.addLine(to: CGPoint(x: 20, y: 1.5))
+                                        }
+                                        .stroke(Color(hex: "#9c27b0"), lineWidth: 3)
+                                    )
+                            )
+                        Text("Task Performance")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(Color(hex: "#64748B"))
+                    }
+                    
+                    Spacer()
+                }
+                
+                // Explanation text
+                Text("Task Performance shows how well you can perform different activities based on your natural energy levels and focus blocks")
+                    .font(.system(size: 11, weight: .regular))
+                    .foregroundColor(Color(hex: "#94A3B8"))
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 20)
+            
+            // Bottom Color Legend - Shows TCM energy zones
+            HStack(spacing: 0) {
+                ForEach([(Color.blue, "Low Energy\n0-25%"), 
+                         (Color.yellow, "Medium\n25-50%"), 
+                         (Color.orange, "High Energy\n50-75%"), 
+                         (Color.red, "Peak Energy\n75-100%")], 
+                        id: \.1) { color, label in
+                    VStack(spacing: 6) {
+                        Circle()
+                            .fill(color)
+                            .frame(width: 10, height: 10)
+                        Text(label)
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundColor(Color(hex: "#64748B"))
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 12)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8)
+                            .fill(color.opacity(0.1))
+                    )
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 16)
+            
+            // Enhanced Insights Section with modern design
+            VStack(alignment: .leading, spacing: 24) {
+                HStack {
+                    Text("Key Insights")
+                        .font(.system(size: 22, weight: .bold))
+                        .foregroundColor(primaryTextColor)
+                    
+                    Spacer()
+                    
+                    // Insight type selector
+                    HStack(spacing: 8) {
+                        Text("Today")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(
+                                Capsule()
+                                    .fill(Color(hex: "#667eea"))
+                            )
+                        
+                        Text("Week")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(Color(hex: "#64748b"))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(
+                                Capsule()
+                                    .fill(Color(hex: "#f1f5f9"))
+                            )
+                    }
+                }
+                .padding(.horizontal, 24)
+                
+                // Enhanced insights grid
+                VStack(spacing: 16) {
+                    // Top row - Main insights
+                    HStack(spacing: 16) {
+                        EnhancedInsightCard(
+                            title: "Peak Performance",
+                            value: getPeakEnergyTime(),
+                            subtitle: "Best for deep work",
+                            color: Color(hex: "#ef4444"),
+                            icon: "arrow.up.circle.fill",
+                            trend: getPerformanceTrend()
+                        )
+                        
+                        EnhancedInsightCard(
+                            title: "Energy Dip",
+                            value: getEnergyDipTime(),
+                            subtitle: "Take a break",
+                            color: Color(hex: "#3b82f6"),
+                            icon: "arrow.down.circle.fill",
+                            trend: nil
+                        )
+                    }
+                    
+                    // Bottom row - Additional insights
+                    HStack(spacing: 16) {
+                        EnhancedInsightCard(
+                            title: "Optimal Window",
+                            value: getOptimalWindow(),
+                            subtitle: "High performance zone",
+                            color: Color(hex: "#10b981"),
+                            icon: "clock.fill",
+                            trend: nil
+                        )
+                        
+                        EnhancedInsightCard(
+                            title: "Current Status",
+                            value: "\(Int(getCurrentEnergyPercentage()))%",
+                            subtitle: getEnergyTrend(),
+                            color: getCurrentEnergyColor(),
+                            icon: "battery.100.bolt",
+                            trend: nil
+                        )
+                    }
+                }
+                .padding(.horizontal, 20)
+            }
+            .padding(.top, 32)
+        }
+    }
+    
+    // Helper function to get TCM color for performance score
+    private func getTCMColorForPerformance(_ score: Double) -> Color {
+        switch score {
+        case 80...100:
+            return Color.emeraldGreen  // Peak Performance
+        case 60..<80:
+            return Color.orange   // High Performance
+        case 40..<60:
+            return Color.green    // Moderate Performance
+        case 20..<40:
+            return Color.blue     // Low Performance
+        default:
+            return Color.blue.opacity(0.7)  // Very Low Performance
+        }
+    }
+    
+    // Helper function to get energy level colors for grid lines
+    private func getEnergyLevelColor(for percentage: Int) -> Color {
+        switch percentage {
+        case 75...100:
+            return Color.red      // Peak Energy
+        case 50..<75:
+            return Color.orange   // High Energy
+        case 25..<50:
+            return Color.yellow   // Moderate Energy
+        default:
+            return Color.blue     // Low Energy
+        }
+    }
+    
+    // Insight calculation functions
+    private func getPeakEnergyTime() -> String {
+        let data = chartData
+        let maxEnergy = data.max { $0.energyScore < $1.energyScore }
+        guard let peak = maxEnergy else { return "N/A" }
+        
+        let hour = peak.hour
+        let timeText = hour == 0 ? "12:00 AM" : 
+                      hour < 12 ? "\(hour):00 AM" : 
+                      hour == 12 ? "12:00 PM" : "\(hour - 12):00 PM"
+        return timeText
+    }
+    
+    private func getEnergyDipTime() -> String {
+        let data = chartData
+        let minEnergy = data.min { $0.energyScore < $1.energyScore }
+        guard let dip = minEnergy else { return "N/A" }
+        
+        let hour = dip.hour
+        let timeText = hour == 0 ? "12:00 AM" : 
+                      hour < 12 ? "\(hour):00 AM" : 
+                      hour == 12 ? "12:00 PM" : "\(hour - 12):00 PM"
+        return timeText
+    }
+    
+    private func getPerformanceGap() -> String {
+        let data = chartData
+        let avgEnergy = data.map { $0.energyScore * 20 }.reduce(0, +) / Double(data.count)
+        let avgPerformance = data.map { $0.performanceScore }.reduce(0, +) / Double(data.count)
+        let gap = avgEnergy - avgPerformance
+        
+        if gap > 0 {
+            return "\(Int(gap))% below optimal"
+        } else {
+            return "\(Int(-gap))% above optimal"
+        }
+    }
+    
+    private func getOptimalWindow() -> String {
+        let data = chartData
+        let highEnergyHours = data.filter { $0.energyScore >= 4.0 }
+        
+        if highEnergyHours.count >= 2 {
+            let startHour = highEnergyHours.first!.hour
+            let endHour = highEnergyHours.last!.hour
+            
+            let startText = startHour == 0 ? "12 AM" : 
+                           startHour < 12 ? "\(startHour) AM" : 
+                           startHour == 12 ? "12 PM" : "\(startHour - 12) PM"
+            let endText = endHour == 0 ? "12 AM" : 
+                         endHour < 12 ? "\(endHour) AM" : 
+                         endHour == 12 ? "12 PM" : "\(endHour - 12) PM"
+            
+            return "\(startText) - \(endText)"
+        }
+        
+        return "Variable"
+    }
+    
+    // New helper functions for enhanced chart
+    private func getCurrentEnergyPercentage() -> Double {
+        let currentHour = Calendar.current.component(.hour, from: Date())
+        let data = chartData
+        if let currentData = data.first(where: { $0.hour == currentHour }) {
+            return currentData.energyScore * 20 // Convert to percentage
+        }
+        return 50.0 // Default
+    }
+    
+    private func getEnergyTrend() -> String {
+        let currentHour = Calendar.current.component(.hour, from: Date())
+        let data = chartData
+        
+        if currentHour > 0 && currentHour < 23 {
+            let currentEnergy = data.first(where: { $0.hour == currentHour })?.energyScore ?? 0
+            let nextEnergy = data.first(where: { $0.hour == currentHour + 1 })?.energyScore ?? 0
+            
+            if nextEnergy > currentEnergy + 0.5 {
+                return "↗️ Rising"
+            } else if nextEnergy < currentEnergy - 0.5 {
+                return "↘️ Falling"
+            } else {
+                return "→ Stable"
+            }
+        }
+        return "→ Stable"
+    }
+    
+    private func getTrendColor() -> Color {
+        let trend = getEnergyTrend()
+        if trend.contains("↗️") {
+            return .green
+        } else if trend.contains("↘️") {
+            return .red
+        } else {
+            return .blue
+        }
+    }
+    
+    private func getEnergyColorForScore(_ score: Double) -> Color {
+        switch score {
+        case 0..<1.5: return Color(hex: "#3b82f6")      // Low
+        case 1.5..<2.5: return Color(hex: "#10b981")    // Medium-Low
+        case 2.5..<3.5: return Color(hex: "#f59e0b")    // Medium
+        case 3.5..<4.5: return Color(hex: "#f97316")    // Medium-High
+        case 4.5...5.0: return Color(hex: "#ef4444")    // High
+        default: return Color(hex: "#6b7280")           // Default
+        }
+    }
+    
+    private func getTCMEnergyColorForScore(_ score: Double) -> Color {
+        switch score {
+        case 0..<1.0: return Color.blue.opacity(0.7)    // Very Low - Cold
+        case 1.0..<1.5: return Color.blue               // Low - Cool
+        case 1.5..<2.5: return Color.cyan               // Medium-Low - Cool-neutral
+        case 2.5..<3.5: return Color.yellow             // Medium - Warm-neutral
+        case 3.5..<4.5: return Color.orange             // Medium-High - Warm
+        case 4.5...5.0: return Color.red                // High - Hot
+        default: return Color.gray                       // Default
+        }
+    }
+    
+    private func getPerformanceTrend() -> String? {
+        let data = chartData
+        let currentHour = Calendar.current.component(.hour, from: Date())
+        
+        if currentHour > 0 && currentHour < 23 {
+            let currentPerformance = data.first(where: { $0.hour == currentHour })?.performanceScore ?? 0
+            let nextPerformance = data.first(where: { $0.hour == currentHour + 1 })?.performanceScore ?? 0
+            
+            if nextPerformance > currentPerformance + 10 {
+                return "↗️ +\(Int(nextPerformance - currentPerformance))%"
+            } else if nextPerformance < currentPerformance - 10 {
+                return "↘️ -\(Int(currentPerformance - nextPerformance))%"
+            }
+        }
+        return nil
+    }
+    
+    private func getCurrentEnergyColor() -> Color {
+        let currentHour = Calendar.current.component(.hour, from: Date())
+        let data = chartData
+        if let currentData = data.first(where: { $0.hour == currentHour }) {
+            return getTCMEnergyColorForScore(currentData.energyScore)
+        }
+        return Color.gray // Default gray
+    }
+    
+    private func getEnergyLevelName(_ score: Double) -> String {
+        switch score {
+        case 0..<1.5: return "Low"
+        case 1.5..<2.5: return "Medium-Low"
+        case 2.5..<3.5: return "Medium"
+        case 3.5..<4.5: return "Medium-High"
+        case 4.5...5.0: return "High"
+        default: return "Unknown"
+        }
+    }
+    
+    private func getPerformanceDescription(_ score: Double) -> String {
+        switch score {
+        case 0..<20: return "Poor"
+        case 20..<40: return "Low"
+        case 40..<60: return "Fair"
+        case 60..<80: return "Good"
+        case 80...100: return "Excellent"
+        default: return "Unknown"
+        }
+    }
+    
+    private func getTCMPhaseForHour(_ hour: Int) -> String {
+        switch hour {
+        case 23, 0: return "Gallbladder (胆) - Decision making"
+        case 1..<3: return "Liver (肝) - Deep sleep"
+        case 3..<5: return "Lung (肺) - Breathing"
+        case 5..<7: return "Large Intestine (大肠) - Elimination"
+        case 7..<9: return "Stomach (胃) - Digestion"
+        case 9..<11: return "Spleen (脾) - Mental clarity"
+        case 11..<13: return "Heart (心) - Social energy"
+        case 13..<15: return "Small Intestine (小肠) - Processing"
+        case 15..<17: return "Bladder (膀胱) - Focus"
+        case 17..<19: return "Kidney (肾) - Willpower"
+        case 19..<21: return "Pericardium (心包) - Emotional"
+        case 21..<23: return "Triple Burner (三焦) - Preparation"
+        default: return "Transition Phase"
+        }
+    }
+}
+
+// Color extension for hex colors
+extension Color {
+    init(hex: String) {
+        let hex = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        var int: UInt64 = 0
+        Scanner(string: hex).scanHexInt64(&int)
+        let a, r, g, b: UInt64
+        switch hex.count {
+        case 3: // RGB (12-bit)
+            (a, r, g, b) = (255, (int >> 8) * 17, (int >> 4 & 0xF) * 17, (int & 0xF) * 17)
+        case 6: // RGB (24-bit)
+            (a, r, g, b) = (255, int >> 16, int >> 8 & 0xFF, int & 0xFF)
+        case 8: // ARGB (32-bit)
+            (a, r, g, b) = (int >> 24, int >> 16 & 0xFF, int >> 8 & 0xFF, int & 0xFF)
+        default:
+            (a, r, g, b) = (1, 1, 1, 0)
+        }
+
+        self.init(
+            .sRGB,
+            red: Double(r) / 255,
+            green: Double(g) / 255,
+            blue:  Double(b) / 255,
+            opacity: Double(a) / 255
+        )
+    }
+}
+
+// View extension for corner radius
+extension View {
+    func cornerRadius(_ radius: CGFloat, corners: UIRectCorner) -> some View {
+        clipShape(RoundedCorner(radius: radius, corners: corners))
+    }
+}
+
+struct RoundedCorner: Shape {
+    var radius: CGFloat = .infinity
+    var corners: UIRectCorner = .allCorners
+
+    func path(in rect: CGRect) -> Path {
+        let path = UIBezierPath(
+            roundedRect: rect,
+            byRoundingCorners: corners,
+            cornerRadii: CGSize(width: radius, height: radius)
+        )
+        return Path(path.cgPath)
+    }
+}
+
+// Professional Insight Card component
+struct ProfessionalInsightCard: View {
+    let title: String
+    let value: String
+    let subtitle: String
+    let icon: String
+    let color: Color
+    
+    var body: some View {
+        HStack(spacing: 12) {
+            // Icon with background
+            ZStack {
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(Color(hex: "#F3F4F6"))
+                    .frame(width: 40, height: 40)
+                
+                Text(icon)
+                    .font(.system(size: 20))
+            }
+            
+            // Content
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(Color(hex: "#1F2937"))
+                
+                Text(value)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundColor(color)
+                
+                Text(subtitle)
+                    .font(.system(size: 12, weight: .regular))
+                    .foregroundColor(Color(hex: "#6B7280"))
+            }
+            
+            Spacer()
+        }
+        .padding(16)
+        .background(
+            RoundedRectangle(cornerRadius: 12)
+                .fill(Color.white)
+                .shadow(color: .black.opacity(0.1), radius: 3, x: 0, y: 1)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12)
+                        .stroke(Color(hex: "#E5E7EB"), lineWidth: 1)
+                )
+        )
+    }
+}
+
+// Improved Insight Card component with better layout
+struct ImprovedInsightCard: View {
+    let title: String
+    let value: String
+    let subtitle: String
+    let icon: String
+    let color: Color
+    
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            // Header with icon and title
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10)
+                        .fill(color.opacity(0.1))
+                        .frame(width: 44, height: 44)
+                    
+                    Text(icon)
+                        .font(.system(size: 22))
+                }
+                
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(Color(hex: "#1F2937"))
+                    
+                    Text(subtitle)
+                        .font(.system(size: 12, weight: .regular))
+                        .foregroundColor(Color(hex: "#6B7280"))
+                }
+                
+                Spacer()
+            }
+            
+            // Value with emphasis
+            Text(value)
+                .font(.system(size: 18, weight: .bold))
+                .foregroundColor(color)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(20)
+        .background(
+            RoundedRectangle(cornerRadius: 16)
+                .fill(Color.white)
+                .shadow(color: .black.opacity(0.08), radius: 8, x: 0, y: 4)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16)
+                        .stroke(Color(hex: "#F3F4F6"), lineWidth: 1)
+                )
+        )
+    }
+}
+
+// Rise-inspired Insight Card - Clean and minimal with wider layout
+struct RiseInsightCard: View {
+    let title: String
+    let value: String
+    let subtitle: String
+    let color: Color
+    
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundColor(Color(hex: "#64748B"))
+            
+            Text(value)
+                .font(.system(size: 18, weight: .bold))
+                .foregroundColor(color)
+            
+            Text(subtitle)
+                .font(.system(size: 12, weight: .regular))
+                .foregroundColor(Color(hex: "#94A3B8"))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(18)
+        .background(
+            RoundedRectangle(cornerRadius: 14)
+                .fill(Color(hex: "#F8FAFC"))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14)
+                        .stroke(Color(hex: "#E2E8F0"), lineWidth: 1)
+                )
+        )
+    }
+}
+
+// Enhanced Insight Card with modern design
+struct EnhancedInsightCard: View {
+    let title: String
+    let value: String
+    let subtitle: String
+    let color: Color
+    let icon: String
+    let trend: String?
+    
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: icon)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(color)
+                
+                Spacer()
+                
+                if let trend = trend {
+                    Text(trend)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(trend.contains("↗️") ? .green : .red)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(
+                            Capsule()
+                                .fill((trend.contains("↗️") ? Color.green : Color.red).opacity(0.1))
+                        )
+                }
+            }
+            
+            Text(title)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundColor(Color(hex: "#64748B"))
+            
+            Text(value)
+                .font(.system(size: 20, weight: .bold))
+                .foregroundColor(color)
+            
+            Text(subtitle)
+                .font(.system(size: 12, weight: .regular))
+                .foregroundColor(Color(hex: "#94A3B8"))
+                .lineLimit(2)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(18)
+        .background(
+            RoundedRectangle(cornerRadius: 16)
+                .fill(Color.white)
+                .shadow(color: .black.opacity(0.08), radius: 8, x: 0, y: 4)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .stroke(color.opacity(0.2), lineWidth: 1)
+        )
+    }
+}
+
+
+// Legacy Insight Card component (keeping for compatibility)
+struct InsightCard: View {
+    let title: String
+    let value: String
+    let icon: String
+    let color: Color
+    
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(icon)
+                    .font(.title2)
+                Spacer()
+            }
+            
+            Text(title)
+                .font(.system(size: 12, weight: .medium, design: .default))
+                .foregroundColor(.secondary)
+            
+            Text(value)
+                .font(.system(size: 14, weight: .bold, design: .default))
+                .foregroundColor(color)
+        }
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 12)
+                .fill(Color(.systemBackground))
+                .shadow(color: .black.opacity(0.05), radius: 2, x: 0, y: 1)
+        )
+    }
+}
+
+struct SleepMetricCard: View {
+    let title: String
+    let value: String
+    let subtitle: String
+    let icon: String
+    let color: Color
+
+    var body: some View {
+        CardView {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Image(systemName: icon)
+                        .foregroundColor(color)
+                    Spacer()
+                }
+
+                Text(value)
+                    .font(.title2)
+                    .fontWeight(.bold)
+
+                Text(title)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+        }
+    }
+}
+
+struct SleepRecommendationCard: View {
+    let recommendation: SleepRecommendation
+
+    var body: some View {
+        CardView {
+            HStack(spacing: 12) {
+                Image(systemName: recommendation.icon)
+                    .foregroundColor(recommendation.color)
+                    .font(.title2)
+                    .frame(width: 32)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(recommendation.title)
+                        .font(.headline)
+
+                    Text(recommendation.description)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+
+                Spacer()
+            }
+        }
+    }
+}
+
+
+// MARK: - Data Managers (from FIGMA_FUNCTIONAL_VERSION.swift)

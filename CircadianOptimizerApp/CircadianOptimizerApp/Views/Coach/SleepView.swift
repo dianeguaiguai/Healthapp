@@ -218,9 +218,7 @@ struct SleepView: View {
     }
 
     private func formatSleepDuration(_ seconds: TimeInterval) -> String {
-        let hours = Int(seconds) / 3600
-        let minutes = (Int(seconds) % 3600) / 60
-        return "\(hours)h \(minutes)m"
+        return FormattingHelpers.formatSleepDuration(seconds)
     }
 
     private func getSleepRecommendations() -> [SleepRecommendation] {

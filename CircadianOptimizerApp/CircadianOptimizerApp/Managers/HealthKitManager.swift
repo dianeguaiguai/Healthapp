@@ -128,9 +128,7 @@ class HealthKitManager: ObservableObject {
     }
 
     private func formatDuration(_ seconds: TimeInterval) -> String {
-        let hours = Int(seconds) / 3600
-        let minutes = Int(seconds) % 3600 / 60
-        return "\(hours)h \(minutes)m"
+        return FormattingHelpers.formatDuration(seconds)
     }
 
     private func loadHeartRateVariability() {

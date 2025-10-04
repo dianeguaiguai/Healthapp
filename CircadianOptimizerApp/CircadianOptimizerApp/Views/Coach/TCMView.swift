@@ -426,14 +426,7 @@ struct TCMView: View {
     }
 
     private func formatSleepDuration(_ duration: TimeInterval) -> String {
-        let hours = Int(duration) / 3600
-        let minutes = Int(duration.truncatingRemainder(dividingBy: 3600)) / 60
-
-        if hours > 0 {
-            return "\(hours)h \(minutes)m"
-        } else {
-            return "\(minutes)m"
-        }
+        return FormattingHelpers.formatSleepDuration(duration)
     }
 
     private func getSleepQualityColor(_ quality: String) -> Color {
