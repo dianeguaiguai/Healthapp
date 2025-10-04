@@ -73,25 +73,35 @@ class TCMEnergyCalculator {
     }
 
     private static func getTCMPhase(for hour: Int) -> (name: String, character: String, energyLevel: String) {
+        // Use canonical implementation from SmartRecommendationEngine for phase name
+        let phaseName = SmartRecommendationEngine.getTCMPhaseForHour(hour)
+
+        // Map phase name to character and energy level
+        // Calculate hours after wake for energy level determination
         let calendar = Calendar.current
         let wakeHour = calendar.component(.hour, from: UserPreferencesManager.shared.wakeTime)
         var hoursAfterWake = hour - wakeHour
         if hoursAfterWake < 0 { hoursAfterWake += 24 }
 
+        let (character, energyLevel) = getTCMMetadata(for: hoursAfterWake)
+        return (phaseName, character, energyLevel)
+    }
+
+    private static func getTCMMetadata(for hoursAfterWake: Int) -> (character: String, energyLevel: String) {
         switch hoursAfterWake {
-        case 0..<2: return ("Large Intestine Time", "大", "Medium")
-        case 2..<4: return ("Spleen Time", "脾", "High")
-        case 4..<6: return ("Heart Time", "心", "High")
-        case 6..<8: return ("Small Intestine Time", "小", "Medium")
-        case 8..<10: return ("Bladder Time", "膀", "Medium-High")
-        case 10..<12: return ("Kidney Time", "腎", "Medium-High")
-        case 12..<14: return ("Pericardium Time", "包", "Medium")
-        case 14..<16: return ("Triple Burner Time", "三", "Low")
-        case 16..<18: return ("Gallbladder Time", "胆", "Very Low")
-        case 18..<20: return ("Liver Time", "肝", "Very Low")
-        case 20..<22: return ("Lung Time", "肺", "Very Low")
-        case 22..<24: return ("Stomach Time", "胃", "Low")
-        default: return ("Rest Time", "休", "Low")
+        case 0..<2: return ("大", "Medium")
+        case 2..<4: return ("脾", "High")
+        case 4..<6: return ("心", "High")
+        case 6..<8: return ("小", "Medium")
+        case 8..<10: return ("膀", "Medium-High")
+        case 10..<12: return ("腎", "Medium-High")
+        case 12..<14: return ("包", "Medium")
+        case 14..<16: return ("三", "Low")
+        case 16..<18: return ("胆", "Very Low")
+        case 18..<20: return ("肝", "Very Low")
+        case 20..<22: return ("肺", "Very Low")
+        case 22..<24: return ("胃", "Low")
+        default: return ("休", "Low")
         }
     }
 
