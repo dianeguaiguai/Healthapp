@@ -278,9 +278,7 @@ struct EnergyActivityOptimizationCard: View {
 
         if let worstMisalignment = sortedMisalignments.first {
             let block = worstMisalignment.block
-            let timeFormatter = DateFormatter()
-            timeFormatter.timeStyle = .short
-            let blockTime = timeFormatter.string(from: block.startTime)
+            let blockTime = DateFormatterCache.shortTime.string(from: block.startTime)
 
             let peakWindow = userPrefs.peakEnergyWindow
             recommendations.append(OptimizationRecommendation(
@@ -303,10 +301,8 @@ struct EnergyActivityOptimizationCard: View {
         }
 
         if !wellAligned.isEmpty {
-            let timeFormatter = DateFormatter()
-            timeFormatter.timeStyle = .short
             if let goodBlock = wellAligned.first {
-                let blockTime = timeFormatter.string(from: goodBlock.startTime)
+                let blockTime = DateFormatterCache.shortTime.string(from: goodBlock.startTime)
                 recommendations.append(OptimizationRecommendation(
                     id: "good_alignment",
                     icon: "checkmark.circle.fill",
@@ -1333,12 +1329,10 @@ struct FocusBlockMomentumCard: View {
         let weekStart = calendar.dateInterval(of: .weekOfYear, for: now)?.start ?? now
 
         var dayCompletions: [String: Int] = [:]
-        let formatter = DateFormatter()
-        formatter.dateFormat = "EEE"
 
         for i in 0..<7 {
             let day = calendar.date(byAdding: .day, value: i, to: weekStart) ?? weekStart
-            let dayName = formatter.string(from: day)
+            let dayName = DateFormatterCache.dayOfWeekShort.string(from: day)
 
             let dayBlocks = focusBlockManager.focusBlocks.filter { block in
                 calendar.isDate(block.startTime, inSameDayAs: day) && !block.wasStoppedEarly
@@ -1469,9 +1463,7 @@ struct MomentumChart: View {
         let today = calendar.startOfDay(for: Date())
         let day = calendar.date(byAdding: .day, value: -dayOffset, to: today) ?? today
 
-        let formatter = DateFormatter()
-        formatter.dateFormat = "E"
-        return formatter.string(from: day)
+        return DateFormatterCache.dayOfWeekLetter.string(from: day)
     }
 
     private func getCompletedBlocksCount(for dayOffset: Int) -> Int {
@@ -1833,9 +1825,7 @@ struct WeeklyAlignmentChart: View {
         let today = calendar.startOfDay(for: Date())
         let day = calendar.date(byAdding: .day, value: -dayOffset, to: today) ?? today
 
-        let formatter = DateFormatter()
-        formatter.dateFormat = "E"
-        return formatter.string(from: day)
+        return DateFormatterCache.dayOfWeekLetter.string(from: day)
     }
 
     private func getDailyAlignmentScore(for dayOffset: Int) -> Double {

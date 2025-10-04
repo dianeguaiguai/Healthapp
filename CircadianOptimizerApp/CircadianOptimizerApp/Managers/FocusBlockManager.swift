@@ -683,9 +683,7 @@ class FocusBlockManager: ObservableObject {
 
         // Reduced debug logging - only log when there's an actual conflict and it's a new check
         if hasConflict {
-            let formatter = DateFormatter()
-            formatter.timeStyle = .short
-            print("⚠️ Conflict: \(formatter.string(from: startTime))-\(formatter.string(from: endTime)) (FB:\(focusBlockConflict) CAL:\(calendarConflict))")
+            print("⚠️ Conflict: \(DateFormatterCache.shortTime.string(from: startTime))-\(DateFormatterCache.shortTime.string(from: endTime)) (FB:\(focusBlockConflict) CAL:\(calendarConflict))")
         }
 
         return hasConflict
@@ -1482,9 +1480,7 @@ struct EnergyFeedbackSheet: View {
     }
 
     private func formatTime(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.timeStyle = .short
-        return formatter.string(from: date)
+        return DateFormatterCache.shortTime.string(from: date)
     }
 
     private func submitFeedback() {

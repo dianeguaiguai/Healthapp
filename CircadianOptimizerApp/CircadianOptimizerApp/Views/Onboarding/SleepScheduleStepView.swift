@@ -292,14 +292,11 @@ struct SleepScheduleStepView: View {
         let peakStartHour = (wakeHour + 2) % 24
         let peakEndHour = (wakeHour + 3) % 24
 
-        let formatter = DateFormatter()
-        formatter.dateFormat = "h a"
-
         let startDate = calendar.date(bySettingHour: peakStartHour, minute: 0, second: 0, of: Date()) ?? Date()
         let endDate = calendar.date(bySettingHour: peakEndHour, minute: 0, second: 0, of: Date()) ?? Date()
 
-        let startTime = formatter.string(from: startDate)
-        let endTime = formatter.string(from: endDate)
+        let startTime = DateFormatterCache.hourMinute.string(from: startDate)
+        let endTime = DateFormatterCache.hourMinute.string(from: endDate)
 
         return "\(startTime)-\(endTime)"
     }

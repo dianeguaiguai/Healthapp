@@ -160,13 +160,6 @@ struct CurrentMealGuidanceCard: View {
 
     // Helper function to format time ranges dynamically
     private func formatTimeRange(start: Int, end: Int) -> String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "h:mm a"
-
-        let calendar = Calendar.current
-        let startDate = calendar.date(bySettingHour: start, minute: 0, second: 0, of: Date()) ?? Date()
-        let endDate = calendar.date(bySettingHour: end, minute: 0, second: 0, of: Date()) ?? Date()
-
-        return "\(formatter.string(from: startDate)) - \(formatter.string(from: endDate))"
+        return FormattingHelpers.formatTimeRange(start: start, end: end)
     }
 }

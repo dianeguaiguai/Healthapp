@@ -296,9 +296,7 @@ struct ScheduleView: View {
 
 
     private func formatDate(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "EEEE, MMMM d"
-        return formatter.string(from: date)
+        return DateFormatterCache.longDate.string(from: date)
     }
     // FIXED: Now uses ScheduleManager with wake-relative timing (not hardcoded 9:00, 13:00, 17:00)
     private func getSuggestedFocusBlocks() -> [SuggestedFocusBlock] {
@@ -734,9 +732,7 @@ struct ScheduleView: View {
     }
 
     private func getSpecificEnergyMismatchSuggestion(for item: ScheduleItem, activityType: ActivityType, currentTime: Int, allItems: [ScheduleItem]) -> String {
-        let timeFormatter = DateFormatter()
-        timeFormatter.timeStyle = .short
-        let itemTime = timeFormatter.string(from: item.startTime)
+        let itemTime = DateFormatterCache.shortTime.string(from: item.startTime)
 
         switch activityType {
         case .deepWork:
@@ -1225,10 +1221,8 @@ struct ScheduleView: View {
         if hoursAfterWake < 1.5 {
             let optimalStartHour = (wakeHour + 2) % 24
             let optimalStartMinute = 0
-            let formatter = DateFormatter()
-            formatter.dateFormat = "h:mm a"
             if let optimalTime = calendar.date(bySettingHour: optimalStartHour, minute: optimalStartMinute, second: 0, of: currentTime) {
-                return "☕ Wait until \(formatter.string(from: optimalTime)) for optimal caffeine timing"
+                return "☕ Wait until \(DateFormatterCache.hourMinute.string(from: optimalTime)) for optimal caffeine timing"
             }
         }
 
@@ -1248,12 +1242,9 @@ struct ScheduleView: View {
         let startHour = (wakeHour + 2) % 24  // ~2 hours after wake
         let endHour = (wakeHour + 8) % 24    // 8 hours after wake
 
-        let formatter = DateFormatter()
-        formatter.dateFormat = "h:mm a"
-
         if let startTime = calendar.date(bySettingHour: startHour, minute: 0, second: 0, of: currentTime),
            let endTime = calendar.date(bySettingHour: endHour, minute: 0, second: 0, of: currentTime) {
-            return "Optimal window: \(formatter.string(from: startTime)) - \(formatter.string(from: endTime))"
+            return "Optimal window: \(DateFormatterCache.hourMinute.string(from: startTime)) - \(DateFormatterCache.hourMinute.string(from: endTime))"
         }
 
         return "Optimal window: 1.5-8 hours after waking"

@@ -446,7 +446,7 @@ struct ProfileView: View {
         let exportData = [
             "focusBlocks": "User focus blocks data",
             "preferences": "User preferences data",
-            "exported": DateFormatter().string(from: Date())
+            "exported": DateFormatterCache.iso8601.string(from: Date())
         ]
 
         // In a real app, this would create a JSON file and share it
