@@ -287,6 +287,7 @@ struct SmartFocusBlockCreator: View {
             expectedDurationMinutes: durationMinutes,
             config: config
         )
+        .sorted { $0.startTime < $1.startTime } // Sort by nearest time first
 
         if let preferredTime = config.preferredStartTime {
             selectedRecommendation = recommendations.first { recommendation in
