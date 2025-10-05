@@ -11,7 +11,8 @@ struct HomeView: View {
     @State private var currentTime = Date()
     @State private var greeting = ""
     @State private var showingClockView = false
-    @State private var showingCreateFocusBlock = false
+    @State private var showingSmartCreator = false
+    @State private var creatorConfig: SmartFocusBlockCreatorConfig = .default
 
     let timer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
 
@@ -47,19 +48,21 @@ struct HomeView: View {
                     MorningBriefingCard(
                         focusBlockManager: focusBlockManager,
                         onCreateBlock: {
-                            showingCreateFocusBlock = true
+                            openFocusBlockCreator(config: .default)
                         }
                     )
                     .padding(.horizontal, 24)
                 }
 
-                // Section 1: Energy Now Card (Replaces Current State Hero)
-                EnergyNowCard(
-                    currentTime: currentTime,
-                    focusBlockManager: focusBlockManager,
-                    locationManager: locationManager,
-                    energyDisplayMode: energyDisplayMode
-                )
+                // Section 1: Energy Now Card (Hidden during morning hours)
+                if shouldShowEnergyNowCard() {
+                    EnergyNowCard(
+                        currentTime: currentTime,
+                        focusBlockManager: focusBlockManager,
+                        locationManager: locationManager,
+                        energyDisplayMode: energyDisplayMode
+                    )
+                }
 
                 // Section 2: Current Meal Guidance (Context-Aware - Only Shows During Meal Windows)
                 CurrentMealGuidanceCard(currentTime: currentTime)
@@ -89,6 +92,13 @@ struct HomeView: View {
         .onReceive(timer) { _ in
             currentTime = Date()
             updateGreeting()
+        }
+        .sheet(isPresented: $showingSmartCreator) {
+            SmartFocusBlockCreator(
+                focusBlockManager: focusBlockManager,
+                calendarManager: CalendarManager(),
+                config: creatorConfig
+            )
         }
     }
     
@@ -238,6 +248,14 @@ struct HomeView: View {
         }
     }
 
+    // MARK: - Focus Block Creation
+
+    private func openFocusBlockCreator(config: SmartFocusBlockCreatorConfig) {
+        creatorConfig = config
+        showingSmartCreator = true
+        HapticManager.shared.impact(style: .medium)
+    }
+
     // MARK: - Conditional Display Logic
 
     private func shouldShowMorningBriefing() -> Bool {
@@ -245,6 +263,11 @@ struct HomeView: View {
         let hour = calendar.component(.hour, from: currentTime)
         // Show between 6 AM and 10 AM
         return hour >= 6 && hour < 10
+    }
+
+    private func shouldShowEnergyNowCard() -> Bool {
+        // Hide during morning briefing hours (6-10 AM)
+        return !shouldShowMorningBriefing()
     }
 
     private func shouldShowStreakRiskWarning() -> Bool {

@@ -8,79 +8,99 @@ struct CurrentMealGuidanceCard: View {
 
     var body: some View {
         if let mealInfo = getCurrentMealInfo(), !isDismissed {
-            CardView {
-                VStack(alignment: .leading, spacing: 16) {
-                    HStack(alignment: .top) {
-                        // Meal Emoji Icon
-                        Text(mealInfo.emoji)
-                            .font(.system(size: 44))
+            VStack(alignment: .leading, spacing: 20) {
+                HStack(alignment: .top) {
+                    // Meal Emoji Icon
+                    Text(mealInfo.emoji)
+                        .font(.system(size: 40))
 
-                        VStack(alignment: .leading, spacing: 4) {
-                            // Friendly Title
-                            Text(mealInfo.friendlyTitle)
-                                .font(.title3)
-                                .fontWeight(.bold)
-                                .foregroundColor(.primary)
-
-                            Text(mealInfo.timeRange)
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
-                        }
-
-                        Spacer()
-
-                        Button(action: {
-                            HapticManager.shared.impact(style: .light)
-                            isDismissed = true
-                        }) {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.title3)
-                                .foregroundColor(.secondary.opacity(0.6))
-                        }
-                    }
-
-                    // Friendly Description
-                    Text(mealInfo.friendlyDescription)
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    // Calorie Guidance
-                    HStack {
-                        Image(systemName: "flame.fill")
-                            .font(.caption)
-                            .foregroundColor(mealInfo.color)
-                        Text(mealInfo.calories)
-                            .font(.subheadline)
-                            .fontWeight(.medium)
+                    VStack(alignment: .leading, spacing: 4) {
+                        // Friendly Title
+                        Text(mealInfo.friendlyTitle)
+                            .font(.title2.bold())
                             .foregroundColor(.primary)
-                    }
-                    .padding(.vertical, 8)
-                    .padding(.horizontal, 12)
-                    .background(mealInfo.color.opacity(0.1))
-                    .cornerRadius(8)
 
-                    // Learn More Button
+                        Text(mealInfo.timeRange)
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                    }
+
+                    Spacer()
+
                     Button(action: {
-                        HapticManager.shared.impact(style: .medium)
-                        showingMealGuide = true
+                        HapticManager.shared.impact(style: .light)
+                        isDismissed = true
                     }) {
-                        HStack {
-                            Text("Learn More About Meal Timing")
-                                .font(.subheadline)
-                                .fontWeight(.semibold)
-                            Image(systemName: "arrow.right.circle.fill")
-                                .font(.subheadline)
-                        }
-                        .foregroundColor(mealInfo.color)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                        .background(mealInfo.color.opacity(0.1))
-                        .cornerRadius(10)
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.title3)
+                            .foregroundColor(.secondary.opacity(0.6))
                     }
                 }
-                .padding(20)
+
+                Divider()
+
+                // Friendly Description
+                Text(mealInfo.friendlyDescription)
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                // Calorie Guidance
+                HStack {
+                    Image(systemName: "flame.fill")
+                        .font(.caption)
+                        .foregroundColor(mealInfo.color)
+                    Text(mealInfo.calories)
+                        .font(.subheadline)
+                        .fontWeight(.medium)
+                        .foregroundColor(.primary)
+                }
+                .padding(.vertical, 8)
+                .padding(.horizontal, 12)
+                .background(mealInfo.color.opacity(0.15))
+                .cornerRadius(8)
+
+                Divider()
+
+                // Learn More Button
+                Button(action: {
+                    HapticManager.shared.impact(style: .medium)
+                    showingMealGuide = true
+                }) {
+                    HStack {
+                        Text("Learn More About Meal Timing")
+                            .font(.subheadline)
+                            .fontWeight(.semibold)
+                        Spacer()
+                        Image(systemName: "arrow.right.circle.fill")
+                            .font(.subheadline)
+                    }
+                    .foregroundColor(mealInfo.color)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(mealInfo.color.opacity(0.15))
+                    .cornerRadius(10)
+                }
             }
+            .padding(20)
+            .background(
+                RoundedRectangle(cornerRadius: 16)
+                    .fill(
+                        LinearGradient(
+                            gradient: Gradient(colors: [
+                                mealInfo.color.opacity(0.1),
+                                mealInfo.color.opacity(0.05)
+                            ]),
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 16)
+                    .stroke(mealInfo.color.opacity(0.3), lineWidth: 2)
+            )
+            .shadow(color: Color.black.opacity(0.08), radius: 12, x: 0, y: 6)
             .transition(.move(edge: .top).combined(with: .opacity))
             .animation(.spring(), value: isDismissed)
             .sheet(isPresented: $showingMealGuide) {

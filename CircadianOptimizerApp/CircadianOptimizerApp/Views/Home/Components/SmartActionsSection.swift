@@ -5,8 +5,6 @@ struct SmartActionsSection: View {
     let currentTime: Date
     @ObservedObject var focusBlockManager: FocusBlockManager
     @Binding var selectedTab: Tab
-    @State private var showingSmartCreator = false
-    @State private var creatorConfig: SmartFocusBlockCreatorConfig = .default
 
     var body: some View {
         CardView {
@@ -34,13 +32,7 @@ struct SmartActionsSection: View {
                         SmartSuggestionRow(
                             suggestion: suggestion,
                             onAdd: {
-                                creatorConfig = SmartFocusBlockCreatorConfig(
-                                    preselectedType: ActivityTypeMapper.focusType(for: suggestion.activityType),
-                                    preferredStartTime: suggestion.startTime,
-                                    source: .suggestion(suggestion)
-                                )
-                                showingSmartCreator = true
-                                HapticManager.shared.impact(style: .medium)
+                                addFocusBlockDirectly(from: suggestion)
                             }
                         )
                     }
@@ -64,13 +56,22 @@ struct SmartActionsSection: View {
             }
             .padding(20)
         }
-        .sheet(isPresented: $showingSmartCreator) {
-            SmartFocusBlockCreator(
-                focusBlockManager: focusBlockManager,
-                calendarManager: CalendarManager(),
-                config: creatorConfig
-            )
-        }
+    }
+
+    private func addFocusBlockDirectly(from suggestion: SuggestedFocusBlock) {
+        // Create FocusBlock from suggestion
+        let focusType = ActivityTypeMapper.focusType(for: suggestion.activityType)
+
+        let block = FocusBlockManager.FocusBlock(
+            title: suggestion.title,
+            startTime: suggestion.startTime,
+            duration: suggestion.duration,
+            tcmPhase: suggestion.tcmPhase,
+            type: focusType
+        )
+
+        focusBlockManager.addFocusBlock(block)
+        HapticManager.shared.notification(type: .success)
     }
 
     private func getSmartSuggestions() -> [SuggestedFocusBlock] {

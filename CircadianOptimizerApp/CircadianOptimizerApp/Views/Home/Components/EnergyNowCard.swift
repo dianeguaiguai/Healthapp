@@ -8,7 +8,6 @@ struct EnergyNowCard: View {
     let energyDisplayMode: Bool
     @State private var showingFullClock = false
     @State private var timeRemaining: TimeInterval = 0
-    @State private var showingSmartCreator = false
     @State private var modalSelectedHour: Int? = nil
 
     let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
@@ -151,39 +150,6 @@ struct EnergyNowCard: View {
                             }
                         }
                     }
-                } else {
-                    // Schedule Focus Block CTA
-                    Button(action: {
-                        HapticManager.shared.impact(style: .medium)
-                        showingSmartCreator = true
-                    }) {
-                        HStack(spacing: 12) {
-                            Image(systemName: "calendar.badge.plus")
-                                .font(.title3)
-
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Schedule Focus Block")
-                                    .font(.headline)
-                                    .fixedSize(horizontal: false, vertical: true)
-
-                                Text("Perfect for \(getOptimalActivityType())")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-
-                            Spacer()
-
-                            Image(systemName: "chevron.right")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-                        .foregroundColor(.primary)
-                        .padding(.vertical, 12)
-                        .padding(.horizontal, 16)
-                        .background(Color.primaryRed.opacity(0.05))
-                        .cornerRadius(12)
-                    }
                 }
 
                 // Full-width Learn More button at bottom
@@ -324,14 +290,6 @@ struct EnergyNowCard: View {
                     modalSelectedHour = currentHour
                 }
             }
-        }
-        .sheet(isPresented: $showingSmartCreator) {
-            SmartFocusBlockCreator(
-                focusBlockManager: focusBlockManager,
-                calendarManager: CalendarManager(),
-                config: .default,
-                energyDisplayMode: energyDisplayMode
-            )
         }
     }
 

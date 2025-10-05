@@ -100,7 +100,7 @@ struct ProfileView: View {
                                     .foregroundColor(.secondary)
                                     .multilineTextAlignment(.center)
                             }
-                            .frame(maxWidth: .infinity)
+                            .frame(maxWidth: .infinity, minHeight: 140)
                             .padding()
                             .background(
                                 RoundedRectangle(cornerRadius: 12)
@@ -121,7 +121,7 @@ struct ProfileView: View {
                                     .foregroundColor(.secondary)
                                     .multilineTextAlignment(.center)
                             }
-                            .frame(maxWidth: .infinity)
+                            .frame(maxWidth: .infinity, minHeight: 140)
                             .padding()
                             .background(
                                 RoundedRectangle(cornerRadius: 12)
@@ -142,7 +142,7 @@ struct ProfileView: View {
                                     .foregroundColor(.secondary)
                                     .multilineTextAlignment(.center)
                             }
-                            .frame(maxWidth: .infinity)
+                            .frame(maxWidth: .infinity, minHeight: 140)
                             .padding()
                             .background(
                                 RoundedRectangle(cornerRadius: 12)
