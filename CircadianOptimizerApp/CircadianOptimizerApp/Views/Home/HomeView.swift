@@ -58,6 +58,12 @@ struct HomeView: View {
                 CurrentMealGuidanceCard(currentTime: currentTime)
                     .padding(.horizontal, 24)
 
+                // Evening Reflection Card (7 PM - 1 AM) - Appears before Energy Now
+                if shouldShowEveningReflection() {
+                    EveningReflectionCard(focusBlockManager: focusBlockManager)
+                        .padding(.horizontal, 24)
+                }
+
                 // Section 2: Energy Now Card (Hidden during morning hours)
                 if shouldShowEnergyNowCard() {
                     EnergyNowCard(
@@ -76,12 +82,6 @@ struct HomeView: View {
                     focusBlockManager: focusBlockManager,
                     selectedTab: $selectedTab
                 )
-
-                // Evening Reflection Card (7 PM - 1 AM)
-                if shouldShowEveningReflection() {
-                    EveningReflectionCard(focusBlockManager: focusBlockManager)
-                        .padding(.horizontal, 24)
-                }
 
                 // Section 4: Daily Progress Ring
                 DailyProgressSection(
