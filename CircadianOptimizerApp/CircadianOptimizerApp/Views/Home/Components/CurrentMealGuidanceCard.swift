@@ -78,6 +78,7 @@ struct CurrentMealGuidanceCard: View {
                     .foregroundColor(mealInfo.color)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)
+                    .padding(.horizontal, 16)
                     .background(mealInfo.color.opacity(0.15))
                     .cornerRadius(10)
                 }

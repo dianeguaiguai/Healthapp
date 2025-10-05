@@ -36,13 +36,31 @@ struct EnergyNowCard: View {
                     }
 
                     VStack(alignment: .leading, spacing: 6) {
-                        // Energy Level
-                        Text("\(getCurrentEnergyLevel()) Energy")
-                            .font(.title3)
-                            .fontWeight(.bold)
-                            .foregroundColor(getCurrentEnergyColor())
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
+                        // Energy Level with NOW badge
+                        HStack(spacing: 8) {
+                            Text("\(getCurrentEnergyLevel()) Energy")
+                                .font(.title3)
+                                .fontWeight(.bold)
+                                .foregroundColor(getCurrentEnergyColor())
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+
+                            // NOW badge
+                            HStack(spacing: 4) {
+                                Circle()
+                                    .fill(getCurrentEnergyColor())
+                                    .frame(width: 6, height: 6)
+
+                                Text("NOW")
+                                    .font(.caption2)
+                                    .fontWeight(.bold)
+                                    .foregroundColor(getCurrentEnergyColor())
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(getCurrentEnergyColor().opacity(0.15))
+                            .cornerRadius(8)
+                        }
 
                         // TCM Phase Name with Time Range
                         Text("\(getCurrentTCMPhase().name) (\(getCurrentTimeRange()))")
