@@ -879,7 +879,7 @@ private struct PerformancePreview: View {
         if energyDisplayMode {
             // Smart mode: Convert personalized score to level
             let personalizedScore = focusBlockManager.getUserActivityEnergyScore(for: type, hour: hour)
-            return convertEnergyScoreToLevel(personalizedScore)
+            return EnergyHelpers.convertEnergyScoreToLevel(personalizedScore)
         } else {
             // TCM mode: Use traditional TCM energy level
             return SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
@@ -904,17 +904,6 @@ private struct PerformancePreview: View {
     // Helper function to convert TCM energy level to numeric score
     private func convertTCMEnergyToScore(_ tcmLevel: String) -> Double {
         return SmartRecommendationEngine.convertEnergyLevelToScore(tcmLevel)
-    }
-
-    // Helper function to convert numeric score to energy level label
-    private func convertEnergyScoreToLevel(_ score: Double) -> String {
-        switch score {
-        case 4.5...: return "High"
-        case 3.5..<4.5: return "Medium-High"
-        case 2.5..<3.5: return "Medium"
-        case 1.5..<2.5: return "Medium-Low"
-        default: return "Low"
-        }
     }
 
     private var conflict: ConflictEvaluation {
@@ -1196,7 +1185,7 @@ struct SmartRecommendationEngine {
             energyScore = calculateTCMEnergyScore(for: hour)
         }
         // Convert score to level string
-        return convertEnergyScoreToLevel(energyScore)
+        return EnergyHelpers.convertEnergyScoreToLevel(energyScore)
     }
 
     // Direct calculation without FocusBlockManager (for components that don't have it)
@@ -1220,19 +1209,6 @@ struct SmartRecommendationEngine {
         case 12..<14: return 2.5 // Pre-sleep wind down
         case 14..<16: return 1.5 // Sleep window (14-15 hours awake)
         default: return 1.5      // Deep sleep period
-        }
-    }
-
-    // Helper to convert numeric score (0-6) to level string
-    static func convertEnergyScoreToLevel(_ score: Double) -> String {
-        switch score {
-        case 0..<1.5: return "Very Low"
-        case 1.5..<2.5: return "Low"
-        case 2.5..<3.5: return "Medium-Low"
-        case 3.5..<4.5: return "Medium"
-        case 4.5..<5.5: return "High"
-        case 5.5...6.0: return "Very High"
-        default: return "Medium"
         }
     }
 

@@ -862,7 +862,7 @@ class FocusBlockManager: ObservableObject {
         let now = Date()
         return focusBlocks.filter { block in
             let blockEndTime = block.actualEndTime
-            return blockEndTime < now && // Block has ended
+            return blockEndTime <= now && // Block has ended (includes blocks stopped at current second)
                    now.timeIntervalSince(blockEndTime) < 3600 && // Within 1 hour of completion
                    block.reportedEnergyLevel == nil // No feedback yet
         }
@@ -903,25 +903,140 @@ class FocusBlockManager: ObservableObject {
         // Find and update the focus block
         if let index = focusBlocks.firstIndex(where: { $0.id == blockId }) {
             let block = focusBlocks[index]
+            let hour = Calendar.current.component(.hour, from: block.startTime)
+            let tcmBaselineScore = getTCMEnergyScore(for: hour)
+
+            // ═══════════════════════════════════════════════════════════════
+            // 📊 DEBUG LOG: FEEDBACK SUBMISSION
+            // ═══════════════════════════════════════════════════════════════
+            print("\n" + String(repeating: "═", count: 70))
+            print("📊 FEEDBACK SUBMITTED")
+            print(String(repeating: "─", count: 70))
+
+            // Block details
+            let startTimeStr = DateFormatterCache.shortTime.string(from: block.startTime)
+            let durationMin = Int((block.actualDuration ?? block.duration) / 60)
+            print("   Block: \(block.title) @ \(startTimeStr) (\(durationMin) min)")
+            print("   Type: \(block.type.rawValue)")
+
+            // User feedback
+            let energyEmoji = EnergyHelpers.getEnergyEmoji(for: energyLevel)
+            print("   User Energy: \(energyLevel)/5 \(energyEmoji)")
+
+            if !contextTags.isEmpty {
+                let tagNames = contextTags.map { $0.rawValue }.joined(separator: ", ")
+                print("   Context: [\(tagNames)]")
+            } else {
+                print("   Context: None")
+            }
+
+            print(String(repeating: "─", count: 70))
+
+            // Capture BEFORE state for general energy profile
+            let beforeGeneralProfile = energyProfiles[hour]
+            let beforeGeneralScore = beforeGeneralProfile?.avgReportedScore ?? 3.0
+            let beforeGeneralSamples = beforeGeneralProfile?.samples ?? 0
+
+            // Capture BEFORE state for activity-specific profile
+            let beforeActivityProfile = activityEnergyProfiles[block.type]?[hour]
+            let beforeActivityScore = beforeActivityProfile?.avgReportedScore ?? 3.0
+            let beforeActivitySamples = beforeActivityProfile?.samples ?? 0
+
+            // Update focus block
             focusBlocks[index].reportedEnergyLevel = energyLevel
             focusBlocks[index].contextTags = contextTags
             focusBlocks[index].feedbackSubmittedAt = Date()
             saveFocusBlocks()
 
             // Update general energy profile
-            let hour = Calendar.current.component(.hour, from: block.startTime)
             updateEnergyProfile(for: hour, with: energyLevel)
 
             // Update activity-specific energy profile
             updateActivityEnergyProfile(for: block.type, hour: hour, energyLevel: energyLevel)
+
+            // Capture AFTER state for general energy profile
+            let afterGeneralProfile = energyProfiles[hour]!
+            let afterGeneralScore = afterGeneralProfile.avgReportedScore
+            let afterGeneralSamples = afterGeneralProfile.samples
+            let generalScoreChange = afterGeneralScore - beforeGeneralScore
+
+            // Capture AFTER state for activity-specific profile
+            let afterActivityProfile = activityEnergyProfiles[block.type]![hour]!
+            let afterActivityScore = afterActivityProfile.avgReportedScore
+            let afterActivitySamples = afterActivityProfile.samples
+            let activityScoreChange = afterActivityScore - beforeActivityScore
+
+            // ═══════════════════════════════════════════════════════════════
+            // 📈 DEBUG LOG: ENERGY PROFILE UPDATES
+            // ═══════════════════════════════════════════════════════════════
+            print("📈 GENERAL ENERGY PROFILE UPDATED (Hour: \(hour):00)")
+            print("   Before: \(String(format: "%.2f", beforeGeneralScore)) (\(beforeGeneralSamples) samples)")
+            print("   After:  \(String(format: "%.2f", afterGeneralScore)) (\(afterGeneralSamples) samples)")
+
+            if generalScoreChange > 0 {
+                print("   Change: +\(String(format: "%.2f", generalScoreChange)) ↗️ (improving)")
+            } else if generalScoreChange < 0 {
+                print("   Change: \(String(format: "%.2f", generalScoreChange)) ↘️ (declining)")
+            } else {
+                print("   Change: 0.00 → (stable)")
+            }
+
+            print(String(repeating: "─", count: 70))
+            print("🎯 ACTIVITY PROFILE UPDATED (\(block.type.rawValue) @ \(hour):00)")
+            print("   Before: \(String(format: "%.2f", beforeActivityScore)) (\(beforeActivitySamples) samples)")
+            print("   After:  \(String(format: "%.2f", afterActivityScore)) (\(afterActivitySamples) samples)")
+
+            if activityScoreChange > 0 {
+                print("   Change: +\(String(format: "%.2f", activityScoreChange)) ↗️ (improving)")
+            } else if activityScoreChange < 0 {
+                print("   Change: \(String(format: "%.2f", activityScoreChange)) ↘️ (declining)")
+            } else {
+                print("   Change: 0.00 → (stable)")
+            }
+
+            print(String(repeating: "─", count: 70))
+
+            // ═══════════════════════════════════════════════════════════════
+            // 🧠 DEBUG LOG: LEARNING INSIGHTS
+            // ═══════════════════════════════════════════════════════════════
+            print("🧠 LEARNING INSIGHTS")
+
+            // TCM comparison
+            let tcmLevelStr = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
+            let userFeedbackScore = Double(energyLevel)
+            let deviationFromTCM = userFeedbackScore - tcmBaselineScore
+            let deviationPercent = (deviationFromTCM / tcmBaselineScore) * 100.0
+
+            print("   TCM Baseline: \(String(format: "%.2f", tcmBaselineScore)) (\(tcmLevelStr))")
+            print("   User Feedback: \(String(format: "%.2f", userFeedbackScore))")
+            print("   User Average: \(String(format: "%.2f", afterActivityScore)) (\(afterActivitySamples) samples)")
+
+            if abs(deviationPercent) >= 10 {
+                if deviationPercent > 0 {
+                    print("   Pattern: User performs \(String(format: "%.0f", abs(deviationPercent)))% BETTER than TCM at this hour ⬆️")
+                } else {
+                    print("   Pattern: User performs \(String(format: "%.0f", abs(deviationPercent)))% WORSE than TCM at this hour ⬇️")
+                }
+            } else {
+                print("   Pattern: User matches TCM baseline ≈")
+            }
+
+            // Sample size assessment
+            if afterActivitySamples < 3 {
+                print("   Data Quality: 🟡 Need more samples (min 3 for reliable patterns)")
+            } else if afterActivitySamples < 10 {
+                print("   Data Quality: 🟢 Moderate confidence (\(afterActivitySamples) samples)")
+            } else {
+                print("   Data Quality: 🟢 High confidence (\(afterActivitySamples) samples)")
+            }
+
+            print(String(repeating: "═", count: 70) + "\n")
 
             // Analyze context patterns
             analyzeContextPatterns(energyLevel: energyLevel, tags: contextTags, activityType: block.type, hour: hour)
 
             // Regenerate insights
             generateEnergyInsights()
-
-            print("📊 Enhanced energy feedback submitted for \(block.title)")
         }
     }
 
