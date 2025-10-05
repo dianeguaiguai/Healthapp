@@ -13,7 +13,6 @@ struct MainAppView: View {
     @AppStorage("energyDisplayMode") private var energyDisplayMode = true // Unified system (always true)
 
     // Energy feedback management
-    @State private var showingEnergyFeedback = false
     @State private var blockAwaitingFeedback: FocusBlockManager.FocusBlock?
     @State private var feedbackCheckTimer: Timer?
 
@@ -87,10 +86,15 @@ struct MainAppView: View {
         .onDisappear {
             feedbackCheckTimer?.invalidate()
         }
-        .sheet(isPresented: $showingEnergyFeedback) {
-            if let block = blockAwaitingFeedback {
-                EnergyFeedbackSheet(focusBlockManager: focusBlockManager, focusBlock: block)
+        .sheet(item: $blockAwaitingFeedback, onDismiss: {
+            // Reset state when sheet is dismissed
+            blockAwaitingFeedback = nil
+            // Check for next block after a short delay
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                checkForCompletedBlocks()
             }
+        }) { block in
+            EnergyFeedbackSheet(focusBlockManager: focusBlockManager, focusBlock: block)
         }
     }
 
@@ -107,10 +111,15 @@ struct MainAppView: View {
     private func checkForCompletedBlocks() {
         let completedBlocks = focusBlockManager.getCompletedBlocksAwaitingFeedback()
 
+        print("📋 Checking for completed blocks: Found \(completedBlocks.count) blocks awaiting feedback")
+
         // Show feedback for the first completed block (one at a time)
         if let firstBlock = completedBlocks.first, blockAwaitingFeedback == nil {
+            print("✅ Setting block for feedback: \(firstBlock.title)")
+            // When using .sheet(item:), just set the item to trigger the sheet
             blockAwaitingFeedback = firstBlock
-            showingEnergyFeedback = true
+        } else if blockAwaitingFeedback != nil {
+            print("⏸️ Skipping - already showing feedback for: \(blockAwaitingFeedback?.title ?? "unknown")")
         }
     }
 
