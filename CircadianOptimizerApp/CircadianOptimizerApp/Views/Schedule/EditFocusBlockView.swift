@@ -81,7 +81,7 @@ struct EditFocusBlockView: View {
                             let durationSeconds = TimeInterval(durationMinutes * 60)
                             let tcmRecommendation = focusBlockManager.getTCMRecommendation(for: startDate)
 
-                            // Create updated block preserving the original ID and other properties
+                            // Create updated block preserving ALL original properties
                             let updatedBlock = FocusBlockManager.FocusBlock(
                                 id: block.id, // Preserve original ID
                                 title: selectedType.rawValue,
@@ -94,7 +94,9 @@ struct EditFocusBlockView: View {
                                 createdAt: block.createdAt, // Preserve original creation date
                                 reportedEnergyLevel: block.reportedEnergyLevel, // Preserve feedback data
                                 contextTags: block.contextTags, // Preserve context tags
-                                feedbackSubmittedAt: block.feedbackSubmittedAt // Preserve feedback timestamp
+                                feedbackSubmittedAt: block.feedbackSubmittedAt, // Preserve feedback timestamp
+                                actualDuration: block.actualDuration, // Preserve stop data
+                                stoppedAt: block.stoppedAt // Preserve stop timestamp
                             )
 
                             focusBlockManager.updateFocusBlock(updatedBlock)

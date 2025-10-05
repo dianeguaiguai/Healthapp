@@ -80,6 +80,10 @@ struct MainAppView: View {
         .onChange(of: isDarkMode) { _, newValue in
             applyDarkModeSetting()
         }
+        .onChange(of: focusBlockManager.feedbackTrigger) { _, _ in
+            // Immediately check for feedback when a block is stopped
+            checkForCompletedBlocks()
+        }
         .onDisappear {
             feedbackCheckTimer?.invalidate()
         }

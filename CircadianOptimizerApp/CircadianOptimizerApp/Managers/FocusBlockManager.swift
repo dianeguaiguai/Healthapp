@@ -23,6 +23,9 @@ class FocusBlockManager: ObservableObject {
     @Published var weeklyEnergyPatterns: [String: Double] = [:]
     @Published var energyInsights: [EnergyInsight] = []
 
+    // Feedback trigger - increments when a block is stopped to trigger feedback check
+    @Published var feedbackTrigger: Int = 0
+
     init(calendarManager: CalendarManager? = nil) {
         self.calendarManager = calendarManager
         loadFocusBlocks()
@@ -195,6 +198,8 @@ class FocusBlockManager: ObservableObject {
             self.reportedEnergyLevel = reportedEnergyLevel
             self.contextTags = contextTags
             self.feedbackSubmittedAt = feedbackSubmittedAt
+            self.actualDuration = nil
+            self.stoppedAt = nil
         }
 
         // Copy constructor with modified start time
@@ -627,8 +632,10 @@ class FocusBlockManager: ObservableObject {
         // Force UI update by triggering objectWillChange after all updates are complete
         DispatchQueue.main.async {
             self.objectWillChange.send()
+            // Trigger feedback check in MainAppView
+            self.feedbackTrigger += 1
         }
-        
+
         print("📋 Stopped focus block: \(block.title) - Actual duration: \(Int(actualDuration/60)) minutes")
         print("📋 Original duration: \(Int(block.duration/60)) minutes")
         print("📋 Actual end time: \(updatedBlock.actualEndTime)")
