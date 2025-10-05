@@ -212,9 +212,12 @@ class FocusBlockManager: ObservableObject {
 
         var status: FocusBlockStatus {
             let now = Date()
-            if now >= startTime && now <= endTime {
+            // Use actualEndTime to properly handle blocks stopped early
+            let effectiveEndTime = actualEndTime
+
+            if now >= startTime && now <= effectiveEndTime {
                 return .active
-            } else if now > endTime {
+            } else if now > effectiveEndTime {
                 return .completed
             } else {
                 return .scheduled
@@ -1342,155 +1345,6 @@ extension ActivityType {
         case .meal: return "Meals"
         case .creative: return "Creative"
         }
-    }
-}
-
-// MARK: - Energy Feedback Sheet (moved from ContentView.swift)
-struct EnergyFeedbackSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @ObservedObject var focusBlockManager: FocusBlockManager
-    let focusBlock: FocusBlockManager.FocusBlock
-
-    @State private var energyRating: Int = 3
-    @State private var selectedTags: Set<FocusBlockManager.ContextTag> = []
-
-    var body: some View {
-        NavigationView {
-            VStack(spacing: 24) {
-                // Header
-                VStack(spacing: 8) {
-                    Text("How was your energy?")
-                        .font(.title2)
-                        .fontWeight(.semibold)
-
-                    Text(focusBlock.title)
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-
-                    Text("\(formatTime(focusBlock.startTime)) - \(formatTime(focusBlock.startTime.addingTimeInterval(focusBlock.duration)))")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-                .padding(.top)
-
-                // Energy Rating
-                VStack(spacing: 12) {
-                    Text("Energy Level")
-                        .font(.headline)
-
-                    HStack(spacing: 16) {
-                        ForEach(1...5, id: \.self) { rating in
-                            Button(action: {
-                                energyRating = rating
-                            }) {
-                                VStack(spacing: 4) {
-                                    Image(systemName: rating <= energyRating ? "star.fill" : "star")
-                                        .font(.title2)
-                                        .foregroundColor(rating <= energyRating ? .yellow : .gray)
-
-                                    Text(energyLabel(for: rating))
-                                        .font(.caption2)
-                                        .foregroundColor(rating <= energyRating ? .primary : .secondary)
-                                }
-                            }
-                            .buttonStyle(PlainButtonStyle())
-                        }
-                    }
-                }
-
-                // Context Tags
-                VStack(spacing: 12) {
-                    Text("Why? (Optional)")
-                        .font(.headline)
-
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 2), spacing: 8) {
-                        ForEach(FocusBlockManager.ContextTag.allCases, id: \.self) { tag in
-                            Button(action: {
-                                if selectedTags.contains(tag) {
-                                    selectedTags.remove(tag)
-                                } else {
-                                    selectedTags.insert(tag)
-                                }
-                            }) {
-                                HStack(spacing: 6) {
-                                    Image(systemName: tag.icon)
-                                        .font(.caption)
-                                        .frame(width: 16)
-
-                                    Text(tag.rawValue)
-                                        .font(.caption)
-                                        .lineLimit(1)
-                                }
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
-                                .background(selectedTags.contains(tag) ? tag.color.opacity(0.2) : Color.gray.opacity(0.1))
-                                .foregroundColor(selectedTags.contains(tag) ? tag.color : .primary)
-                                .cornerRadius(8)
-                            }
-                            .buttonStyle(PlainButtonStyle())
-                        }
-                    }
-                }
-
-            Spacer()
-
-                // Action Buttons
-                HStack(spacing: 12) {
-                    Button("Skip") {
-                        dismiss()
-                    }
-                    .font(.body)
-                    .foregroundColor(.secondary)
-                    .frame(maxWidth: .infinity)
-
-                    Button("Submit") {
-                        submitFeedback()
-                    }
-                    .font(.body.weight(.semibold))
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .background(Color.blue)
-                    .cornerRadius(12)
-                }
-                .padding(.bottom)
-            }
-            .padding()
-            .navigationTitle("Energy Feedback")
-            .navigationBarTitleDisplayMode(.inline)
-            .navigationBarBackButtonHidden(true)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    Button("Cancel") {
-                        dismiss()
-                    }
-                }
-            }
-        }
-    }
-
-    private func energyLabel(for rating: Int) -> String {
-        switch rating {
-        case 1: return "Very Low"
-        case 2: return "Low"
-        case 3: return "Medium"
-        case 4: return "High"
-        case 5: return "Very High"
-        default: return "Medium"
-        }
-    }
-
-    private func formatTime(_ date: Date) -> String {
-        return DateFormatterCache.shortTime.string(from: date)
-    }
-
-    private func submitFeedback() {
-        focusBlockManager.submitEnergyFeedback(
-            for: focusBlock.id,
-            energyLevel: energyRating,
-            contextTags: Array(selectedTags)
-        )
-        dismiss()
     }
 }
 

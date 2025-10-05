@@ -3,6 +3,9 @@ import SwiftUI
 
 struct DailyProgressSection: View {
     @ObservedObject var focusBlockManager: FocusBlockManager
+    @State private var currentTime = Date()
+
+    let timer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
 
     var body: some View {
         CardView {
@@ -59,6 +62,9 @@ struct DailyProgressSection: View {
                 }
             }
             .padding(20)
+        }
+        .onReceive(timer) { _ in
+            currentTime = Date()
         }
     }
 
