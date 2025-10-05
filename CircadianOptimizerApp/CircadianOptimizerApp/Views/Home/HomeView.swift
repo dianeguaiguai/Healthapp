@@ -54,7 +54,11 @@ struct HomeView: View {
                     .padding(.horizontal, 24)
                 }
 
-                // Section 1: Energy Now Card (Hidden during morning hours)
+                // Section 1: Current Meal Guidance (Context-Aware - Only Shows During Meal Windows)
+                CurrentMealGuidanceCard(currentTime: currentTime)
+                    .padding(.horizontal, 24)
+
+                // Section 2: Energy Now Card (Hidden during morning hours)
                 if shouldShowEnergyNowCard() {
                     EnergyNowCard(
                         currentTime: currentTime,
@@ -65,9 +69,6 @@ struct HomeView: View {
                         onCreateBlock: { openFocusBlockCreator(config: .default) }
                     )
                 }
-
-                // Section 2: Current Meal Guidance (Context-Aware - Only Shows During Meal Windows)
-                CurrentMealGuidanceCard(currentTime: currentTime)
 
                 // Section 3: Smart Actions (Suggestions + Schedule Navigation)
                 SmartActionsSection(
