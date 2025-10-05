@@ -16,37 +16,39 @@ enum TimeHelpers {
 
     /// Check if morning briefing card should be displayed
     ///
-    /// Shows between 6 AM and 10 AM to encourage morning planning ritual
+    /// Shows in the first 4 hours after waking (wake-time adaptive)
     ///
     /// - Parameter currentTime: Current time (defaults to Date())
     /// - Returns: true if card should be shown
     static func shouldShowMorningBriefing(at currentTime: Date = Date()) -> Bool {
-        let hour = Calendar.current.component(.hour, from: currentTime)
-        return hour >= 6 && hour < 10
+        let hours = hoursAfterWake(at: currentTime)
+        return hours >= AppConstants.RelativeTime.morningBriefingStart
+            && hours < AppConstants.RelativeTime.morningBriefingEnd
     }
 
     /// Check if evening reflection card should be displayed
     ///
-    /// Shows between 7 PM and 1 AM to encourage evening reflection ritual
+    /// Shows 4-1 hours before sleep time (wake-time adaptive)
     ///
     /// - Parameter currentTime: Current time (defaults to Date())
     /// - Returns: true if card should be shown
     static func shouldShowEveningReflection(at currentTime: Date = Date()) -> Bool {
-        let hour = Calendar.current.component(.hour, from: currentTime)
-        return hour >= 19 || hour < 1
+        let hoursBeforeSleep = hoursBeforeSleepTime(at: currentTime)
+        return hoursBeforeSleep <= AppConstants.RelativeTime.eveningReflectionBeforeSleep
+            && hoursBeforeSleep >= AppConstants.RelativeTime.eveningReflectionLatest
     }
 
     /// Check if streak risk warning should be displayed
     ///
-    /// Shows after 8 PM if user hasn't completed any activity today
+    /// Shows 16+ hours after wake if user hasn't completed any activity today (wake-time adaptive)
     ///
     /// - Parameters:
     ///   - currentTime: Current time (defaults to Date())
     ///   - todayHasActivity: Whether user has recorded activity today
     /// - Returns: true if warning should be shown
     static func shouldShowStreakRiskWarning(at currentTime: Date = Date(), todayHasActivity: Bool) -> Bool {
-        let hour = Calendar.current.component(.hour, from: currentTime)
-        return hour >= 20 && !todayHasActivity
+        let hours = hoursAfterWake(at: currentTime)
+        return hours >= AppConstants.RelativeTime.streakRiskHoursAfterWake && !todayHasActivity
     }
 
     // MARK: - Meal Window Checks
@@ -122,6 +124,25 @@ enum TimeHelpers {
         let wakeHour = calendar.component(.hour, from: wake)
 
         var hours = Double(currentHour) - Double(wakeHour) + Double(currentMinute) / 60.0
+        if hours < 0 { hours += 24 }
+        return hours
+    }
+
+    /// Calculate hours until sleep time (relative to user's sleep schedule)
+    ///
+    /// - Parameters:
+    ///   - currentTime: Current time (defaults to Date())
+    ///   - sleepTime: Sleep time from user preferences
+    /// - Returns: Hours before sleep (0-23.99), positive value
+    static func hoursBeforeSleepTime(at currentTime: Date = Date(), sleepTime: Date? = nil) -> Double {
+        let calendar = Calendar.current
+        let currentHour = calendar.component(.hour, from: currentTime)
+        let currentMinute = calendar.component(.minute, from: currentTime)
+
+        let sleep = sleepTime ?? UserPreferencesManager.shared.sleepTime
+        let sleepHour = calendar.component(.hour, from: sleep)
+
+        var hours = Double(sleepHour) - Double(currentHour) - Double(currentMinute) / 60.0
         if hours < 0 { hours += 24 }
         return hours
     }

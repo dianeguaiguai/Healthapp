@@ -1,0 +1,153 @@
+import Foundation
+
+/// Centralized constants for the CircadianOptimizer app
+/// All time-based constants use RELATIVE time (hours after wake/before sleep) for wake-time adaptation
+struct AppConstants {
+
+    // MARK: - Relative Time Windows
+
+    /// Time windows relative to user's wake time (for wake-time adaptation)
+    struct RelativeTime {
+
+        // MARK: Morning Window (hours after wake)
+
+        /// Morning briefing starts immediately after wake
+        static let morningBriefingStart: Double = 0
+
+        /// Morning briefing ends 4 hours after wake
+        static let morningBriefingEnd: Double = 4
+
+        // MARK: Evening Window (hours before sleep)
+
+        /// Evening reflection starts 4 hours before sleep
+        static let eveningReflectionBeforeSleep: Double = 4
+
+        /// Evening reflection latest time (1 hour before sleep)
+        static let eveningReflectionLatest: Double = 1
+
+        // MARK: Schedule Optimization
+
+        /// Threshold for "late hour" suggestions (11 hours after wake)
+        /// Used to suggest moving tasks to tomorrow instead of later today
+        static let lateHourThreshold: Double = 11
+
+        /// Streak risk warning time (23 hours after wake, close to sleep)
+        static let streakRiskHoursAfterWake: Double = 16
+
+        // MARK: Meal Timing (hours after wake)
+
+        /// Breakfast window start (30 min after wake)
+        static let breakfastStart: Double = 0.5
+
+        /// Breakfast window end (2.5 hours after wake)
+        static let breakfastEnd: Double = 2.5
+
+        /// Lunch window start (4 hours after wake)
+        static let lunchStart: Double = 4.0
+
+        /// Lunch window end (6 hours after wake)
+        static let lunchEnd: Double = 6.0
+
+        /// Dinner window start (10 hours after wake)
+        static let dinnerStart: Double = 10.0
+
+        /// Dinner window end (12 hours after wake)
+        static let dinnerEnd: Double = 12.0
+
+        // MARK: Energy Phases (hours after wake)
+
+        /// Sleep inertia phase (first hour after wake)
+        static let sleepInertia: Double = 1
+
+        /// Peak energy start (2 hours after wake - cortisol peak)
+        static let peakEnergyStart: Double = 2
+
+        /// Peak energy end (4 hours after wake)
+        static let peakEnergyEnd: Double = 4
+
+        /// Afternoon energy dip (~6 hours after wake)
+        static let afternoonDip: Double = 6
+
+        /// Caffeine cutoff (8-10 hours after wake, depending on sleep time)
+        static let caffeineCutoffHours: Double = 8
+    }
+
+    // MARK: - Energy Calculation Weights
+
+    /// Weights used in energy score calculations
+    struct EnergyWeights {
+
+        /// Weight for onboarding preferences in general energy calculation (50%)
+        static let onboardingGeneral = 0.50
+
+        /// Weight for onboarding preferences in activity-specific calculation (100%)
+        static let onboardingActivity = 1.00
+
+        /// Maximum weight for user feedback (35%)
+        static let maxUserFeedback = 0.35
+
+        /// Time decay factor for older feedback (90% weight per week old)
+        static let timeDecay = 0.9
+    }
+
+    // MARK: - Duration Constants
+
+    /// Standard duration values in seconds
+    struct Duration {
+
+        /// One hour in seconds
+        static let oneHour: TimeInterval = 3600
+
+        /// Two hours in seconds
+        static let twoHours: TimeInterval = 7200
+
+        /// One day in seconds
+        static let oneDay: TimeInterval = 86400
+
+        /// Helper function to convert hours to TimeInterval
+        static func hours(_ count: Double) -> TimeInterval {
+            return count * oneHour
+        }
+
+        /// Helper function to convert minutes to TimeInterval
+        static func minutes(_ count: Double) -> TimeInterval {
+            return count * 60
+        }
+    }
+
+    // MARK: - Thresholds
+
+    /// Threshold values for various calculations
+    struct Thresholds {
+
+        /// Energy mismatch threshold - low severity (≤50% match)
+        static let energyMismatchLow = 50
+
+        /// Energy mismatch threshold - high severity (≤30% match)
+        static let energyMismatchHigh = 30
+
+        /// Minimum samples needed for confidence in patterns
+        static let minSamplesForConfidence = 3
+
+        /// Target samples for maximum user feedback weight
+        static let targetSamplesForMax = 20
+
+        /// Feedback window after completing block (1 hour)
+        static let feedbackWindow: TimeInterval = Duration.oneHour
+    }
+
+    // MARK: - Sleep Constants
+
+    /// Sleep-related constants
+    struct Sleep {
+
+        /// Target sleep duration (8 hours)
+        static let targetHours: TimeInterval = Duration.hours(8)
+
+        /// Minimum recommended sleep (6 hours)
+        static let minimumHours: TimeInterval = Duration.hours(6)
+
+        /// Optimal sleep duration (7.5 hours)
+        static let optimalHours: TimeInterval = Duration.hours(7.5)
+    }
+}

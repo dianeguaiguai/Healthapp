@@ -734,7 +734,8 @@ struct ScheduleView: View {
 
     private func getSpecificEnergyMismatchSuggestion(for item: ScheduleItem, activityType: ActivityType, currentTime: Int, allItems: [ScheduleItem]) -> String {
         let itemTime = DateFormatterCache.shortTime.string(from: item.startTime)
-        let isLateHour = currentTime >= 18
+        let hoursAfterWake = TimeHelpers.hoursAfterWake(at: item.startTime)
+        let isLateHour = hoursAfterWake >= AppConstants.RelativeTime.lateHourThreshold
         let whenSuffix = isLateHour ? " to tomorrow" : ""
 
         switch activityType {
@@ -753,10 +754,10 @@ struct ScheduleView: View {
         var actions: [ConflictAction] = []
         let optimalTimes = getOptimalTimeForActivity(activityType)
         let calendar = Calendar.current
-        let currentHour = calendar.component(.hour, from: item.startTime)
+        let hoursAfterWake = TimeHelpers.hoursAfterWake(at: item.startTime)
 
-        // For late hours (after 6 PM), suggest moving to tomorrow instead
-        let isLateHour = currentHour >= 18
+        // For late hours (11+ hours after wake), suggest moving to tomorrow instead
+        let isLateHour = hoursAfterWake >= AppConstants.RelativeTime.lateHourThreshold
 
         if isLateHour {
             // Suggest tomorrow's optimal times
