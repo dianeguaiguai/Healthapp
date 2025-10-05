@@ -541,7 +541,8 @@ struct ScheduleView: View {
         }
 
         // Check energy mismatches ONLY for scheduled user focus blocks (not suggestions)
-        let userFocusBlocks = todaysItems.filter { $0.type == .focusBlock }
+        // Filter out past blocks - no optimizations for completed blocks
+        let userFocusBlocks = todaysItems.filter { $0.type == .focusBlock && $0.endTime > currentTime }
         for item in userFocusBlocks {
             let hour = Calendar.current.component(.hour, from: item.startTime)
             let activityType = getActivityTypeFromTitle(item.title)
@@ -733,48 +734,66 @@ struct ScheduleView: View {
 
     private func getSpecificEnergyMismatchSuggestion(for item: ScheduleItem, activityType: ActivityType, currentTime: Int, allItems: [ScheduleItem]) -> String {
         let itemTime = DateFormatterCache.shortTime.string(from: item.startTime)
+        let isLateHour = currentTime >= 18
+        let whenSuffix = isLateHour ? " to tomorrow" : ""
 
         switch activityType {
         case .deepWork:
-            return "🧠 Deep Work at \(itemTime) is during low energy time. Move to peak energy hours for maximum cognitive performance."
+            return "🧠 Deep Work at \(itemTime) is during low energy time. Move\(whenSuffix) to peak energy hours for maximum cognitive performance."
         case .physical:
-            return "💪 Physical training at \(itemTime) is during suboptimal energy time. Move to afternoon energy peak for better performance."
+            return "💪 Physical training at \(itemTime) is during suboptimal energy time. Move\(whenSuffix) to afternoon energy peak for better performance."
         case .learning:
-            return "📚 Learning at \(itemTime) doesn't align with memory enhancement windows. Consider moving for better retention."
+            return "📚 Learning at \(itemTime) doesn't align with memory enhancement windows. Consider moving\(whenSuffix) for better retention."
         default:
-            return "⚡ Activity at \(itemTime) could be optimized by moving to a better energy window."
+            return "⚡ Activity at \(itemTime) could be optimized by moving\(whenSuffix) to a better energy window."
         }
     }
 
     private func getAvailableTimeActions(for item: ScheduleItem, activityType: ActivityType, allItems: [ScheduleItem]) -> [ConflictAction] {
         var actions: [ConflictAction] = []
         let optimalTimes = getOptimalTimeForActivity(activityType)
+        let calendar = Calendar.current
+        let currentHour = calendar.component(.hour, from: item.startTime)
 
-        // Find available time slots by checking conflicts
-        let availableTimes = optimalTimes.filter { hour in
-            let calendar = Calendar.current
-            guard let proposedTime = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: item.startTime) else { return false }
-            let proposedEndTime = proposedTime.addingTimeInterval(item.endTime.timeIntervalSince(item.startTime))
+        // For late hours (after 6 PM), suggest moving to tomorrow instead
+        let isLateHour = currentHour >= 18
 
-            // Check if this time conflicts with other items (excluding the current item)
-            for otherItem in allItems {
-                if otherItem.id != item.id {
-                    if isOverlapping(proposedTime, proposedEndTime, otherItem.startTime, otherItem.endTime) {
-                        return false
+        if isLateHour {
+            // Suggest tomorrow's optimal times
+            for optimalHour in optimalTimes.prefix(2) {
+                actions.append(ConflictAction(
+                    id: UUID(),
+                    title: "Move to Tomorrow \(String(format: "%02d:00", optimalHour))",
+                    type: .reschedule(item: item),
+                    impact: 70
+                ))
+            }
+        } else {
+            // Find available time slots by checking conflicts (today)
+            let availableTimes = optimalTimes.filter { hour in
+                guard let proposedTime = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: item.startTime) else { return false }
+                let proposedEndTime = proposedTime.addingTimeInterval(item.endTime.timeIntervalSince(item.startTime))
+
+                // Check if this time conflicts with other items (excluding the current item)
+                for otherItem in allItems {
+                    if otherItem.id != item.id {
+                        if isOverlapping(proposedTime, proposedEndTime, otherItem.startTime, otherItem.endTime) {
+                            return false
+                        }
                     }
                 }
+                return true
             }
-            return true
-        }
 
-        // Add specific time suggestions for available slots
-        for availableTime in availableTimes.prefix(2) {
-            actions.append(ConflictAction(
-                id: UUID(),
-                title: "Move to \(String(format: "%02d:00", availableTime))",
-                type: .reschedule(item: item),
-                impact: 70
-            ))
+            // Add specific time suggestions for available slots
+            for availableTime in availableTimes.prefix(2) {
+                actions.append(ConflictAction(
+                    id: UUID(),
+                    title: "Move to \(String(format: "%02d:00", availableTime))",
+                    type: .reschedule(item: item),
+                    impact: 70
+                ))
+            }
         }
 
         // Add keep current option
