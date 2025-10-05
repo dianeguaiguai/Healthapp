@@ -77,6 +77,12 @@ struct HomeView: View {
                     selectedTab: $selectedTab
                 )
 
+                // Evening Reflection Card (7 PM - 1 AM)
+                if shouldShowEveningReflection() {
+                    EveningReflectionCard(focusBlockManager: focusBlockManager)
+                        .padding(.horizontal, 24)
+                }
+
                 // Section 4: Daily Progress Ring
                 DailyProgressSection(
                     focusBlockManager: focusBlockManager
@@ -278,5 +284,12 @@ struct HomeView: View {
         let hour = calendar.component(.hour, from: currentTime)
         // Show after 8 PM if streak is at risk
         return hour >= 20 && streakManager.isStreakAtRisk()
+    }
+
+    private func shouldShowEveningReflection() -> Bool {
+        let calendar = Calendar.current
+        let hour = calendar.component(.hour, from: currentTime)
+        // Show between 7 PM and 1 AM
+        return hour >= 19 || hour < 1
     }
 }
