@@ -379,40 +379,14 @@ struct EnergyNowCard: View {
 
     private func getCurrentTCMPhase() -> (character: String, name: String, description: String) {
         let hour = Calendar.current.component(.hour, from: currentTime)
-        switch hour {
-        case 5..<7: return ("大", "Large Intestine", "Elimination and morning preparation")
-        case 7..<9: return ("胃", "Stomach", "Best time for breakfast and digestion")
-        case 9..<11: return ("脾", "Spleen", "Peak mental clarity and focus")
-        case 11..<13: return ("心", "Heart", "Heart energy peaks, good for meetings")
-        case 13..<15: return ("小", "Small Intestine", "Time for lunch and light activity")
-        case 15..<17: return ("膀", "Bladder", "Optimal for deep work and study")
-        case 17..<19: return ("肾", "Kidney", "Wind down and prepare for evening")
-        case 19..<21: return ("心", "Pericardium", "Social time and light activities")
-        case 21..<23: return ("三", "Triple Burner", "Begin sleep preparation")
-        case 23, 0: return ("胆", "Gallbladder", "Decision making and planning")
-        case 1..<3: return ("肝", "Liver", "Deep sleep and detoxification")
-        case 3..<5: return ("肺", "Lung", "Breathing and oxygen circulation")
-        default: return ("转", "Transition", "Energy transition period")
-        }
+        let phase = EnergyHelpers.getTCMPhase(for: hour)
+        return (phase.character, phase.name, phase.description)
     }
 
     private func getCurrentTimeRange() -> String {
         let hour = Calendar.current.component(.hour, from: currentTime)
-        switch hour {
-        case 5..<7: return "5-7 AM"
-        case 7..<9: return "7-9 AM"
-        case 9..<11: return "9-11 AM"
-        case 11..<13: return "11 AM-1 PM"
-        case 13..<15: return "1-3 PM"
-        case 15..<17: return "3-5 PM"
-        case 17..<19: return "5-7 PM"
-        case 19..<21: return "7-9 PM"
-        case 21..<23: return "9-11 PM"
-        case 23, 0: return "11 PM-1 AM"
-        case 1..<3: return "1-3 AM"
-        case 3..<5: return "3-5 AM"
-        default: return ""
-        }
+        let phase = EnergyHelpers.getTCMPhase(for: hour)
+        return phase.timeRange
     }
 
     private func getCurrentEnergyLevel() -> String {
@@ -427,14 +401,7 @@ struct EnergyNowCard: View {
     }
 
     private func convertEnergyScoreToLevel(_ score: Double) -> String {
-        switch score {
-        case 5.5...6.0: return "High"
-        case 4.5..<5.5: return "Medium-High"
-        case 3.5..<4.5: return "Medium"
-        case 2.5..<3.5: return "Medium-Low"
-        case 1.5..<2.5: return "Low"
-        default: return "Very Low"
-        }
+        return EnergyHelpers.convertEnergyScoreToLevel(score)
     }
 
     private func getCurrentEnergyColor() -> Color {

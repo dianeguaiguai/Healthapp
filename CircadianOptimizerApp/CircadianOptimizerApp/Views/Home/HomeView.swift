@@ -268,10 +268,7 @@ struct HomeView: View {
     // MARK: - Conditional Display Logic
 
     private func shouldShowMorningBriefing() -> Bool {
-        let calendar = Calendar.current
-        let hour = calendar.component(.hour, from: currentTime)
-        // Show between 6 AM and 10 AM
-        return hour >= 6 && hour < 10
+        return TimeHelpers.shouldShowMorningBriefing(at: currentTime)
     }
 
     private func shouldShowEnergyNowCard() -> Bool {
@@ -280,16 +277,13 @@ struct HomeView: View {
     }
 
     private func shouldShowStreakRiskWarning() -> Bool {
-        let calendar = Calendar.current
-        let hour = calendar.component(.hour, from: currentTime)
-        // Show after 8 PM if streak is at risk
-        return hour >= 20 && streakManager.isStreakAtRisk()
+        return TimeHelpers.shouldShowStreakRiskWarning(
+            at: currentTime,
+            todayHasActivity: streakManager.todayHasActivity
+        )
     }
 
     private func shouldShowEveningReflection() -> Bool {
-        let calendar = Calendar.current
-        let hour = calendar.component(.hour, from: currentTime)
-        // Show between 7 PM and 1 AM
-        return hour >= 19 || hour < 1
+        return TimeHelpers.shouldShowEveningReflection(at: currentTime)
     }
 }
