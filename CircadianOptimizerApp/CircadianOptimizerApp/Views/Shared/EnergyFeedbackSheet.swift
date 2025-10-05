@@ -12,7 +12,7 @@ struct EnergyFeedbackSheet: View {
 
     @State private var energyRating: Int? = nil
     @State private var performanceRating: Int? = nil
-    @State private var selectedTags: Set<ContextTag> = []
+    @State private var selectedTags: Set<FocusBlockManager.ContextTag> = []
     @State private var notes: String = ""
 
     var body: some View {
