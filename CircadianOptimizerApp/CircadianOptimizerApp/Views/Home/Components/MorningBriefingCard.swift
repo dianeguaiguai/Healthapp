@@ -275,7 +275,7 @@ struct InsightRow: View {
 struct MorningBriefingCard_Previews: PreviewProvider {
     static var previews: some View {
         MorningBriefingCard(
-            focusBlockManager: FocusBlockManager.shared,
+            focusBlockManager: FocusBlockManager(),
             onCreateBlock: {}
         )
         .padding()
