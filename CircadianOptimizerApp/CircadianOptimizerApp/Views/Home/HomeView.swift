@@ -60,7 +60,9 @@ struct HomeView: View {
                         currentTime: currentTime,
                         focusBlockManager: focusBlockManager,
                         locationManager: locationManager,
-                        energyDisplayMode: energyDisplayMode
+                        energyDisplayMode: energyDisplayMode,
+                        shouldShowMorningBriefing: shouldShowMorningBriefing(),
+                        onCreateBlock: { openFocusBlockCreator(config: .default) }
                     )
                 }
 

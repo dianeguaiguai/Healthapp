@@ -6,6 +6,8 @@ struct EnergyNowCard: View {
     @ObservedObject var focusBlockManager: FocusBlockManager
     @ObservedObject var locationManager: LocationManager
     let energyDisplayMode: Bool
+    let shouldShowMorningBriefing: Bool
+    let onCreateBlock: () -> Void
     @State private var showingFullClock = false
     @State private var timeRemaining: TimeInterval = 0
     @State private var modalSelectedHour: Int? = nil
@@ -149,6 +151,39 @@ struct EnergyNowCard: View {
                                 .cornerRadius(12)
                             }
                         }
+                    }
+                } else if !shouldShowMorningBriefing {
+                    // Create Focus Block CTA (only when no active block AND morning briefing hidden)
+                    Button(action: {
+                        HapticManager.shared.impact(style: .medium)
+                        onCreateBlock()
+                    }) {
+                        HStack(spacing: 12) {
+                            Image(systemName: "calendar.badge.plus")
+                                .font(.title3)
+
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Create Focus Block")
+                                    .font(.headline)
+                                    .fixedSize(horizontal: false, vertical: true)
+
+                                Text("Perfect for \(getOptimalActivityType())")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+
+                            Spacer()
+
+                            Image(systemName: "chevron.right")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                        .foregroundColor(.primary)
+                        .padding(.vertical, 12)
+                        .padding(.horizontal, 16)
+                        .background(getCurrentEnergyColor().opacity(0.1))
+                        .cornerRadius(12)
                     }
                 }
 
