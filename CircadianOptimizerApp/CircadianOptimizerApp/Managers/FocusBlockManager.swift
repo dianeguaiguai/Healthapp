@@ -488,6 +488,10 @@ class FocusBlockManager: ObservableObject {
         focusBlocks.append(newBlock)
         focusBlocks.sort { $0.startTime < $1.startTime }
         saveFocusBlocks()
+
+        // Record activity for streak tracking
+        StreakManager.shared.recordActivity()
+
         print("📋 Added focus block: \(newBlock.title) at \(newBlock.startTime)")
     }
 

@@ -112,6 +112,9 @@ struct QuickEnergyCheckSection: View {
         UserDefaults.standard.set(rating, forKey: key)
         UserDefaults.standard.set(Date(), forKey: "lastEnergyCheckTime")
 
+        // Record activity for streak tracking
+        StreakManager.shared.recordActivity()
+
         // Could also send to analytics or learning system here
         print("Energy rating saved: \(rating) at \(lastCheckTime)")
     }

@@ -5,11 +5,13 @@ struct HomeView: View {
     @ObservedObject var locationManager: LocationManager
     @ObservedObject var healthKitManager: HealthKitManager
     @ObservedObject var focusBlockManager: FocusBlockManager
+    @ObservedObject var streakManager = StreakManager.shared
     @Binding var selectedTab: Tab
     let energyDisplayMode: Bool // false = TCM, true = Smart
     @State private var currentTime = Date()
     @State private var greeting = ""
     @State private var showingClockView = false
+    @State private var showingCreateFocusBlock = false
 
     let timer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
 
@@ -29,6 +31,27 @@ struct HomeView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 24)
                 .padding(.top, 20)
+
+                // Streak Banner (Always shown)
+                StreakBanner()
+                    .padding(.horizontal, 24)
+
+                // Streak Risk Warning (Shown after 8 PM if no activity today)
+                if shouldShowStreakRiskWarning() {
+                    StreakRiskBanner()
+                        .padding(.horizontal, 24)
+                }
+
+                // Morning Briefing Card (Shown 6 AM - 10 AM)
+                if shouldShowMorningBriefing() {
+                    MorningBriefingCard(
+                        focusBlockManager: focusBlockManager,
+                        onCreateBlock: {
+                            showingCreateFocusBlock = true
+                        }
+                    )
+                    .padding(.horizontal, 24)
+                }
 
                 // Section 1: Energy Now Card (Replaces Current State Hero)
                 EnergyNowCard(
@@ -213,5 +236,21 @@ struct HomeView: View {
         case 3..<5: return "Respiratory restoration"
         default: return "Time for rest and recovery"
         }
+    }
+
+    // MARK: - Conditional Display Logic
+
+    private func shouldShowMorningBriefing() -> Bool {
+        let calendar = Calendar.current
+        let hour = calendar.component(.hour, from: currentTime)
+        // Show between 6 AM and 10 AM
+        return hour >= 6 && hour < 10
+    }
+
+    private func shouldShowStreakRiskWarning() -> Bool {
+        let calendar = Calendar.current
+        let hour = calendar.component(.hour, from: currentTime)
+        // Show after 8 PM if streak is at risk
+        return hour >= 20 && streakManager.isStreakAtRisk()
     }
 }

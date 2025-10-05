@@ -7,6 +7,7 @@ import UserNotifications
 
 struct ProfileView: View {
     let focusBlockManager: FocusBlockManager
+    @ObservedObject var streakManager = StreakManager.shared
     @State private var notificationsEnabled = true
     @State private var locationEnabled = true
     @State private var healthKitEnabled = true
@@ -68,6 +69,100 @@ struct ProfileView: View {
                             }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
+                        }
+                    }
+                }
+                .padding(.horizontal, 24)
+
+                // Streak Stats
+                CardView {
+                    VStack(spacing: 20) {
+                        HStack {
+                            Label("Your Progress", systemImage: "chart.line.uptrend.xyaxis")
+                                .font(.headline)
+                                .foregroundColor(.primaryRed)
+                            Spacer()
+                        }
+
+                        // Streak Stats Grid
+                        HStack(spacing: 16) {
+                            // Current Streak
+                            VStack(spacing: 8) {
+                                Text(streakManager.getStreakEmoji())
+                                    .font(.system(size: 40))
+
+                                Text("\(streakManager.currentStreak)")
+                                    .font(.title.bold())
+                                    .foregroundColor(.primary)
+
+                                Text("Current Streak")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                                    .multilineTextAlignment(.center)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding()
+                            .background(
+                                RoundedRectangle(cornerRadius: 12)
+                                    .fill(Color.orange.opacity(0.1))
+                            )
+
+                            // Longest Streak
+                            VStack(spacing: 8) {
+                                Text("🏆")
+                                    .font(.system(size: 40))
+
+                                Text("\(streakManager.longestStreak)")
+                                    .font(.title.bold())
+                                    .foregroundColor(.primary)
+
+                                Text("Best Streak")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                                    .multilineTextAlignment(.center)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding()
+                            .background(
+                                RoundedRectangle(cornerRadius: 12)
+                                    .fill(Color.primaryRed.opacity(0.1))
+                            )
+
+                            // Total Active Days
+                            VStack(spacing: 8) {
+                                Text("📅")
+                                    .font(.system(size: 40))
+
+                                Text("\(streakManager.totalActiveDays)")
+                                    .font(.title.bold())
+                                    .foregroundColor(.primary)
+
+                                Text("Total Days")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                                    .multilineTextAlignment(.center)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding()
+                            .background(
+                                RoundedRectangle(cornerRadius: 12)
+                                    .fill(Color.emeraldGreen.opacity(0.1))
+                            )
+                        }
+
+                        // Motivational Message
+                        if streakManager.currentStreak > 0 {
+                            HStack(spacing: 8) {
+                                Image(systemName: "star.fill")
+                                    .font(.caption)
+                                    .foregroundColor(.orange)
+
+                                Text(getStreakMotivation())
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.horizontal)
                         }
                     }
                 }
@@ -475,6 +570,22 @@ struct ProfileView: View {
             return String(components[0].prefix(1) + components[1].prefix(1)).uppercased()
         } else {
             return String(name.prefix(2)).uppercased()
+        }
+    }
+
+    private func getStreakMotivation() -> String {
+        let streak = streakManager.currentStreak
+
+        if streak >= 30 {
+            return "Legendary! You've built an incredible habit. Keep it up!"
+        } else if streak >= 14 {
+            return "Amazing consistency! You're in the top tier of users."
+        } else if streak >= 7 {
+            return "One week strong! You're building real momentum."
+        } else if streak >= 3 {
+            return "Great job! Keep the streak alive for maximum benefits."
+        } else {
+            return "Keep going! Every day brings you closer to your goals."
         }
     }
 }
