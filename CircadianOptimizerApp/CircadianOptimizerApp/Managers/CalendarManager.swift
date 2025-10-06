@@ -1,44 +1,55 @@
 import Foundation
 import EventKit
 import SwiftUI
+import Combine
 
 // MARK: - Calendar Manager
 // Handles EventKit integration, calendar permissions, and focus block synchronization
 
 class CalendarManager: ObservableObject {
     private let eventStore = EKEventStore()
+    private let permissionManager = PermissionManager.shared
 
-    @Published var authorizationStatus: EKAuthorizationStatus = .notDetermined
     @Published var todayEvents: [EKEvent] = []
 
     init() {
-        authorizationStatus = EKEventStore.authorizationStatus(for: .event)
+        // Use PermissionManager as the single source of truth for calendar status
+        // No need to maintain separate authorizationStatus
+        
+        // Load events if permission is already granted
+        if authorizationStatus == .fullAccess || authorizationStatus == .authorized {
+            loadTodayEvents()
+        }
+        
+        // Observe permission changes to reload events when permission is granted
+        permissionManager.$calendarStatus
+            .sink { [weak self] status in
+                if status == .fullAccess || status == .authorized {
+                    self?.loadTodayEvents()
+                } else {
+                    self?.todayEvents = []
+                }
+            }
+            .store(in: &cancellables)
+    }
+    
+    private var cancellables = Set<AnyCancellable>()
+    
+    // Computed property that gets status from PermissionManager
+    var authorizationStatus: EKAuthorizationStatus {
+        return permissionManager.calendarStatus
     }
 
     func requestCalendarAccess() {
         AppLogger.info("Requesting calendar access. Current status: \(authorizationStatus.rawValue)", category: .calendar)
         AppLogger.debug("Status meanings: 0=notDetermined, 1=restricted, 2=denied, 3=authorized, 4=fullAccess", category: .calendar)
         
-        if #available(iOS 17.0, *) {
-            eventStore.requestFullAccessToEvents { [weak self] granted, error in
-                DispatchQueue.main.async {
-                    self?.authorizationStatus = granted ? .fullAccess : .denied
-                    AppLogger.info("Calendar access request result: \(granted ? "granted" : "denied")", category: .calendar)
-                    if granted {
-                        self?.loadTodayEvents()
-                    }
-                }
-            }
-        } else {
-            eventStore.requestAccess(to: .event) { [weak self] granted, error in
-                DispatchQueue.main.async {
-                    self?.authorizationStatus = granted ? .authorized : .denied
-                    AppLogger.info("Calendar access request result: \(granted ? "granted" : "denied")", category: .calendar)
-                    if granted {
-                        self?.loadTodayEvents()
-                    }
-                }
-            }
+        // Delegate to PermissionManager for consistent permission handling
+        permissionManager.requestCalendarPermission()
+        
+        // Load events if permission is already granted
+        if authorizationStatus == .fullAccess || authorizationStatus == .authorized {
+            loadTodayEvents()
         }
     }
 
