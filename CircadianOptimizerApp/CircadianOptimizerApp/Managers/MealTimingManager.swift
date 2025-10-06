@@ -155,7 +155,7 @@ class MealTimingManager: ObservableObject {
     // MARK: - Private Helper Methods
     
     /// Calculate meal times based on research-based approach
-    private func calculateMealTimes(wakeTime: Date, sleepTime: Date) -> MealTimes {
+    func calculateMealTimes(wakeTime: Date, sleepTime: Date) -> MealTimes {
         let calendar = Calendar.current
         
         // Breakfast: 1 hour after wake time

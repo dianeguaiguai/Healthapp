@@ -9,6 +9,7 @@ struct ProfileView: View {
     let focusBlockManager: FocusBlockManager
     @ObservedObject var healthKitManager: HealthKitManager
     @ObservedObject var streakManager = StreakManager.shared
+    @ObservedObject var notificationManager = NotificationManager.shared
     @State private var notificationsEnabled = true
     @State private var locationEnabled = true
     @State private var healthKitEnabled = true
@@ -18,6 +19,7 @@ struct ProfileView: View {
     @State private var showingPrivacySettings = false
     @State private var showingEnergyDebug = false
     @State private var showingHealthKitInfo = false
+    @State private var showingNotificationSettings = false
     @Environment(\.colorScheme) var colorScheme
     @AppStorage("isDarkMode") private var isDarkMode = false
     @AppStorage("energyDisplayMode") private var energyDisplayMode = true // Unified system (always true)
@@ -225,6 +227,51 @@ struct ProfileView: View {
                                             if let url = URL(string: UIApplication.openSettingsURLString) {
                                                 UIApplication.shared.open(url)
                                             }
+                                        }
+                                        HapticManager.shared.impact(style: .light)
+                                    }) {
+                                        Image(systemName: "chevron.right")
+                                            .foregroundColor(.secondary)
+                                            .font(.caption)
+                                    }
+                                }
+                            }
+                        )
+
+                        // Notifications Section
+                        SettingsRow(
+                            icon: "bell.fill",
+                            title: "Smart Notifications",
+                            subtitle: getNotificationStatus(),
+                            action: {
+                                HStack {
+                                    // Status badge
+                                    if notificationManager.authorizationStatus == .authorized {
+                                        Text("Active")
+                                            .font(.caption2)
+                                            .fontWeight(.semibold)
+                                            .foregroundColor(.green)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 4)
+                                            .background(Color.green.opacity(0.15))
+                                            .cornerRadius(6)
+                                    } else if notificationManager.authorizationStatus == .denied {
+                                        Text("Disabled")
+                                            .font(.caption2)
+                                            .fontWeight(.semibold)
+                                            .foregroundColor(.red)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 4)
+                                            .background(Color.red.opacity(0.15))
+                                            .cornerRadius(6)
+                                    }
+                                    
+                                    // Chevron
+                                    Button(action: {
+                                        if notificationManager.authorizationStatus == .notDetermined {
+                                            notificationManager.requestNotificationPermission()
+                                        } else {
+                                            showingNotificationSettings = true
                                         }
                                         HapticManager.shared.impact(style: .light)
                                     }) {
@@ -474,6 +521,9 @@ struct ProfileView: View {
         .sheet(isPresented: $showingHealthKitInfo) {
             HealthKitInfoSheet(healthKitManager: healthKitManager)
         }
+        .sheet(isPresented: $showingNotificationSettings) {
+            NotificationSettingsSheet(notificationManager: notificationManager)
+        }
         .onAppear {
             // Sync preferences with actual permissions
             syncPreferencesWithPermissions()
@@ -631,6 +681,23 @@ struct ProfileView: View {
             return "Enabled - No recent data"
         } else {
             return "Tap to enable automatic sleep tracking"
+        }
+    }
+    
+    private func getNotificationStatus() -> String {
+        switch notificationManager.authorizationStatus {
+        case .notDetermined:
+            return "Tap to enable smart notifications"
+        case .denied:
+            return "Permission denied - Enable in Settings"
+        case .authorized:
+            return notificationManager.notificationsEnabled ? "Active" : "Disabled"
+        case .provisional:
+            return "Limited notifications"
+        case .ephemeral:
+            return "Temporary access"
+        @unknown default:
+            return "Unknown status"
         }
     }
 }

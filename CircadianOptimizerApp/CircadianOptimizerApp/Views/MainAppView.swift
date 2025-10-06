@@ -8,6 +8,7 @@ struct MainAppView: View {
     @StateObject private var healthKitManager = HealthKitManager()
     @StateObject private var calendarManager = CalendarManager()
     @StateObject private var focusBlockManager = FocusBlockManager()
+    @StateObject private var notificationManager = NotificationManager.shared
     @Environment(\.colorScheme) var colorScheme
     @AppStorage("isDarkMode") private var isDarkMode = false
     @AppStorage("energyDisplayMode") private var energyDisplayMode = true // Unified system (always true)
@@ -88,6 +89,14 @@ struct MainAppView: View {
 
             // Start monitoring for completed focus blocks
             startFeedbackMonitoring()
+            
+            // Initialize notification system
+            notificationManager.setFocusBlockManager(focusBlockManager)
+            notificationManager.setHealthKitManager(healthKitManager)
+            notificationManager.checkAuthorizationStatus()
+            if notificationManager.authorizationStatus == .authorized {
+                notificationManager.scheduleSmartNotifications()
+            }
         }
         .onChange(of: isDarkMode) { _, newValue in
             applyDarkModeSetting()
