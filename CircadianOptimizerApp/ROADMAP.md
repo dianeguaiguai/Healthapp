@@ -26,7 +26,7 @@
 **Commits:** 4 (perf improvements, formatDuration, extensions, TCM consolidation)
 **Impact:** Cleaner codebase, better performance, single source of truth
 
-### Onboarding Data Integration (Oct 2025) ⭐ **NEW**
+### Onboarding Data Integration (Oct 2025)
 - ✅ **Increased onboarding weight** (15% → 50% for meaningful impact on energy scores)
 - ✅ **Night owl support** (wake-time adaptive questionnaire, covers all 24 hours)
 - ✅ **Better granularity** (3-hour blocks instead of 4-hour for precise selection)
@@ -42,9 +42,40 @@
 **Files Updated:** 4 files (FocusBlockManager, UserPreferencesManager, PersonalEnergyPatternsStepView, ActivityEnergyRequirementsStepView)
 **Commits:** 3 (weight increase, night owl + cleanup, granularity improvement)
 
+### Technical Debt Cleanup (Oct 2025) ⭐ **NEW**
+- ✅ **Structured logging system** (AppLogger with categories & log levels)
+- ✅ **Replaced 192 print statements** across 14 files with AppLogger
+- ✅ **Duration constants system** (AppConstants.Duration & Sleep constants)
+- ✅ **Replaced 46 hardcoded values** (3600 → semantic constants)
+- ✅ **Debug-only logging** (#if DEBUG wrapper, no logs in production)
+- ✅ **Updated CODING_GUIDELINES.md v2.0** (comprehensive refactoring standards)
+
+**Impact:**
+- Clean, categorized logging (focusBlock, calendar, health, location, schedule, etc.)
+- Self-documenting duration code (oneHour, twoHours, Sleep.targetHours)
+- Easier debugging with log levels (debug, info, warning, error, success)
+- Single source of truth for time constants
+
+**Files Updated:** 14 files + documentation
+**Commits:** 3 (Phase 2: logging, Phase 3: constants, Phase 4: docs)
+
 ---
 
 ## 📅 **Session History**
+
+### Session 5: Oct 2025 - Technical Debt Cleanup (Logging & Constants)
+**Focus**: Priority 5 - Technical Debt Reduction
+**Achievements**:
+- Created AppLogger system with categories and log levels
+- Replaced 192 print statements across 14 files with structured logging
+- Created AppConstants for duration and sleep constants
+- Replaced 46 hardcoded `3600` values with semantic constants
+- Updated CODING_GUIDELINES.md to v2.0 with comprehensive standards
+- Debug-only logging (#if DEBUG wrapper)
+
+**Commits**: 3 commits (a31557b, 2fc4173, 4aa6de7)
+**Files Modified**: 14 files + documentation
+**Impact**: Professional logging system, self-documenting code, easier maintenance
 
 ### Session 4: Oct 2025 - Onboarding Data Integration Complete
 **Focus**: Priority 2A - Onboarding Data Usage
@@ -201,11 +232,12 @@
 ## 📊 **Priority 5: Performance & Technical Debt**
 
 ### Technical Improvements:
-1. **Remove Debug Prints** - 152 print statements should use proper logging
-2. **Add Unit Tests** - Energy calculations, time math, wake-time adaptation
-3. **Add UI Tests** - Critical user flows
-4. **Improve Error Handling** - Many force unwraps and optionals
-5. **Add Analytics** - Track feature usage, crash reporting
+1. ✅ **Remove Debug Prints** - Replaced 192 print statements with AppLogger system
+2. ✅ **Duration Constants** - Replaced 46 hardcoded values with semantic constants
+3. **Add Unit Tests** - Energy calculations, time math, wake-time adaptation
+4. **Add UI Tests** - Critical user flows
+5. **Improve Error Handling** - Many force unwraps and optionals
+6. **Add Analytics** - Track feature usage, crash reporting
 
 ---
 
@@ -275,10 +307,12 @@
 - ✅ Onboarding data fully leveraged (Priority 2A complete)
 - ✅ Wake-time adaptation working system-wide
 - ✅ Code deduplication complete, performance optimized
+- ✅ Structured logging system implemented (Priority 5 partial)
+- ✅ Duration constants standardized (Priority 5 partial)
 - ⏳ HealthKit permissions granted but features not implemented (Priority 2B next)
 - ⏳ Feedback system exists but needs visibility improvements (Priority 2C)
 
-**Technical Debt:**
-- ~150 debug print statements (should use proper logging)
+**Remaining Technical Debt:**
 - No unit tests for energy calculations
 - No UI tests for critical flows
+- Error handling needs improvement (force unwraps)

@@ -13,7 +13,7 @@ struct ScheduleView: View {
     @State private var showingClockView = false
     @State private var dismissedConflicts: Set<UUID> = [] // Track dismissed conflicts
     @State private var lastLoadedDay: Date? = nil // Track when dismissed conflicts were last loaded
-    let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    let timer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
 
     var body: some View {
         ScrollView {
@@ -555,22 +555,16 @@ struct ScheduleView: View {
             
             // Calculate match score using the same method as UI
             let matchScore = SmartRecommendationEngine.calculateActivityMatch(energyScore: currentEnergyScore, activityType: activityType)
-            
-            // Debug logging for energy mismatch detection
-            let mode = energyDisplayMode ? "Smart" : "TCM"
-            AppLogger.debug("Energy Check (\(mode)): \(item.title) at \(hour):00 - Current Score: \(String(format: "%.1f", currentEnergyScore))", category: .schedule)
-            AppLogger.debug("Match Score: \(String(format: "%.1f", matchScore))% for \(activityType)", category: .schedule)
 
             // Use 50% threshold for optimization triggers (same as UI logic)
             if matchScore <= 50 {
                 let severity: ConflictSeverity = matchScore <= 30 ? .high : .medium
-                AppLogger.warning("Energy Mismatch Detected: \(item.title) at \(hour):00 - Severity: \(severity)", category: .schedule)
 
                 // Only show medium/high severity mismatches to reduce noise
                 if severity != .low {
                     // Create stable UUID based on conflict content
                     let stableId = createStableConflictId(for: item, type: .energyMismatch)
-                    
+
                     let conflict = ScheduleConflict(
                         id: stableId,
                         type: .energyMismatch,
@@ -580,7 +574,6 @@ struct ScheduleView: View {
                         actions: getAvailableTimeActions(for: item, activityType: activityType, allItems: todaysItems)
                     )
                     conflicts.append(conflict)
-                    AppLogger.debug("Energy Conflict Added: \(item.title) at \(hour):00 with stable ID: \(stableId)", category: .schedule)
                 }
             }
         }

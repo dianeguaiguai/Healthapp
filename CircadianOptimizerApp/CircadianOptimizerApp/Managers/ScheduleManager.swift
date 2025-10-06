@@ -334,15 +334,9 @@ class ScheduleManager {
                 activityType: activityType
             )
 
-            // Debug logging for energy mismatch detection
-            let mode = energyDisplayMode ? "Smart" : "TCM"
-            AppLogger.debug("Energy Check (\(mode)): \(item.title) at \(hour):00 - Current Score: \(String(format: "%.1f", currentEnergyScore))", category: .schedule)
-            AppLogger.debug("Match Score: \(String(format: "%.1f", matchScore))% for \(activityType)", category: .schedule)
-
             // Use 50% threshold for optimization triggers (same as UI logic)
             if matchScore <= 50 {
                 let severity: ConflictSeverity = matchScore <= 30 ? .high : .medium
-                AppLogger.warning("Energy Mismatch Detected: \(item.title) at \(hour):00 - Severity: \(severity)", category: .schedule)
 
                 // Only show medium/high severity mismatches to reduce noise
                 if severity != .low {
@@ -366,7 +360,6 @@ class ScheduleManager {
                         actions: [] // Actions would be populated by calling code with full context
                     )
                     conflicts.append(conflict)
-                    AppLogger.debug("Energy Conflict Added: \(item.title) at \(hour):00 with stable ID: \(stableId)", category: .schedule)
                 }
             }
         }
