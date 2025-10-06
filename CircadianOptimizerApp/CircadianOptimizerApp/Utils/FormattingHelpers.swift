@@ -87,6 +87,17 @@ enum FormattingHelpers {
 
         return "\(startString) - \(endString)"
     }
+    
+    /// Format a time range with Date objects
+    /// - Parameters:
+    ///   - start: Start date
+    ///   - end: End date
+    /// - Returns: Formatted time range string
+    static func formatTimeRange(start: Date, end: Date) -> String {
+        let startString = DateFormatterCache.hourMinute.string(from: start)
+        let endString = DateFormatterCache.hourMinute.string(from: end)
+        return "\(startString) - \(endString)"
+    }
 
     /// Formats a time range with custom minutes
     ///

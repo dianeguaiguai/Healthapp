@@ -1174,41 +1174,43 @@ struct ScheduleView: View {
         // Generate for today and tomorrow
         for (dayIndex, day) in [currentTime, calendar.date(byAdding: .day, value: 1, to: currentTime) ?? currentTime].enumerated() {
             let dayName = dayIndex == 0 ? "Today" : "Tomorrow"
+            let wakeTime = UserPreferencesManager.shared.wakeTime
+            let sleepTime = UserPreferencesManager.shared.sleepTime
+            
+            // Calculate meal times using the new research-based approach
+            let mealTimes = calculateMealTimesForDay(day: day, wakeTime: wakeTime, sleepTime: sleepTime)
 
-            // Substantial Breakfast (7:30-8:30 AM) - 30-40% daily calories
-            let breakfastStart = calendar.date(bySettingHour: 7, minute: 30, second: 0, of: day) ?? day
+            // Breakfast: 1 hour after wake
             let breakfast = SuggestedFocusBlock(
                 id: UUID(),
                 title: "Substantial Breakfast",
-                startTime: breakfastStart,
+                startTime: mealTimes.breakfastStart,
                 duration: AppConstants.Duration.oneHour,
-                tcmPhase: "Stomach Time",
+                tcmPhase: "1 hour after waking",
                 reason: "Peak digestive fire - largest meal (30-40% calories) - \(dayName)",
-                status: .available, // Meals are generally always available
+                status: .available,
                 activityType: .meal
             )
 
-            // Moderate Lunch (12:00-13:00 PM) - 20-30% daily calories
-            let lunchStart = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: day) ?? day
+            // Lunch: 4.5 hours after breakfast
             let lunch = SuggestedFocusBlock(
                 id: UUID(),
                 title: "Moderate Lunch",
-                startTime: lunchStart,
+                startTime: mealTimes.lunchStart,
                 duration: AppConstants.Duration.oneHour,
-                tcmPhase: "Heart Time",
+                tcmPhase: "4.5 hours after breakfast",
                 reason: "Social connection optimal - moderate meal (20-30% calories) - \(dayName)",
                 status: .available,
                 activityType: .meal
             )
 
-            // Light Dinner (18:30-19:30 PM) - 20-25% daily calories
-            let dinnerStart = calendar.date(bySettingHour: 18, minute: 30, second: 0, of: day) ?? day
+            // Dinner: 4 hours before sleep
             let dinner = SuggestedFocusBlock(
                 id: UUID(),
                 title: "Light Dinner",
-                startTime: dinnerStart,
+                startTime: mealTimes.dinnerStart,
                 duration: AppConstants.Duration.oneHour,
-                tcmPhase: "Kidney Time",
+                tcmPhase: "4 hours before sleep",
                 reason: "Early evening transition - lightest meal (20-25% calories) - \(dayName)",
                 status: .available,
                 activityType: .meal
@@ -1219,28 +1221,60 @@ struct ScheduleView: View {
 
         return mealSuggestions
     }
+    
+    private func calculateMealTimesForDay(day: Date, wakeTime: Date, sleepTime: Date) -> (breakfastStart: Date, lunchStart: Date, dinnerStart: Date) {
+        let calendar = Calendar.current
+        
+        // Set wake and sleep times for the specific day
+        let dayWakeTime = calendar.date(bySettingHour: calendar.component(.hour, from: wakeTime), 
+                                       minute: calendar.component(.minute, from: wakeTime), 
+                                       second: 0, of: day) ?? day
+        
+        let daySleepTime = calendar.date(bySettingHour: calendar.component(.hour, from: sleepTime), 
+                                        minute: calendar.component(.minute, from: sleepTime), 
+                                        second: 0, of: day) ?? day
+        
+        // Breakfast: 1 hour after wake time
+        let breakfastStart = calendar.date(byAdding: .hour, value: Int(MealTimingManager.breakfastHoursAfterWake), to: dayWakeTime) ?? dayWakeTime
+        
+        // Lunch: 4.5 hours after breakfast
+        let lunchStart = calendar.date(byAdding: .hour, value: Int(MealTimingManager.lunchHoursAfterBreakfast), to: breakfastStart) ?? breakfastStart
+        
+        // Dinner: 4 hours before sleep time
+        let dinnerStart = calendar.date(byAdding: .hour, value: -Int(MealTimingManager.dinnerHoursBeforeSleep), to: daySleepTime) ?? daySleepTime
+        
+        return (breakfastStart: breakfastStart, lunchStart: lunchStart, dinnerStart: dinnerStart)
+    }
 
     private func getCaffeineTimingWarning() -> String? {
         let calendar = Calendar.current
         let currentHour = calendar.component(.hour, from: currentTime)
         let currentMinute = calendar.component(.minute, from: currentTime)
-        let wakeHour = calendar.component(.hour, from: UserPreferencesManager.shared.wakeTime)
+        let wakeTime = UserPreferencesManager.shared.wakeTime
+        let sleepTime = UserPreferencesManager.shared.sleepTime
 
-        // Calculate hours since wake (with fractional hours for minutes)
-        var hoursAfterWake = Double(currentHour) - Double(wakeHour) + Double(currentMinute) / 60.0
-        if hoursAfterWake < 0 { hoursAfterWake += 24 }
+        // Calculate optimal caffeine time: 1.5 hours after wake
+        let optimalCaffeineTime = calendar.date(byAdding: .hour, value: 1, to: wakeTime) ?? wakeTime
+        let optimalCaffeineHour = calendar.component(.hour, from: optimalCaffeineTime)
+        let optimalCaffeineMinute = calendar.component(.minute, from: optimalCaffeineTime)
+        
+        let currentTotalMinutes = currentHour * 60 + currentMinute
+        let optimalCaffeineTotalMinutes = optimalCaffeineHour * 60 + optimalCaffeineMinute
 
-        // Huberman protocol: Wait 90-120 minutes after waking (cortisol peak)
-        if hoursAfterWake < 1.5 {
-            let optimalStartHour = (wakeHour + 2) % 24
-            let optimalStartMinute = 0
-            if let optimalTime = calendar.date(bySettingHour: optimalStartHour, minute: optimalStartMinute, second: 0, of: currentTime) {
+        // Check if we're before optimal caffeine time
+        if currentTotalMinutes < optimalCaffeineTotalMinutes {
+            if let optimalTime = calendar.date(bySettingHour: optimalCaffeineHour, minute: optimalCaffeineMinute, second: 0, of: currentTime) {
                 return "☕ Wait until \(DateFormatterCache.hourMinute.string(from: optimalTime)) for optimal caffeine timing"
             }
         }
 
-        // Avoid caffeine 8-10 hours after wake (caffeine half-life + sleep protection)
-        if hoursAfterWake >= 8 {
+        // Check if we're too close to sleep (6+ hours before sleep)
+        let sleepHour = calendar.component(.hour, from: sleepTime)
+        let sleepMinute = calendar.component(.minute, from: sleepTime)
+        let sleepTotalMinutes = sleepHour * 60 + sleepMinute
+        let cutoffTime = sleepTotalMinutes - (6 * 60) // 6 hours before sleep
+        
+        if currentTotalMinutes >= cutoffTime {
             return "⚠️ Avoid caffeine this late to protect sleep quality"
         }
 
@@ -1249,18 +1283,14 @@ struct ScheduleView: View {
 
     private func getOptimalCaffeineWindow() -> String {
         let calendar = Calendar.current
-        let wakeHour = calendar.component(.hour, from: UserPreferencesManager.shared.wakeTime)
+        let wakeTime = UserPreferencesManager.shared.wakeTime
+        let sleepTime = UserPreferencesManager.shared.sleepTime
 
-        // Optimal window: 1.5-8 hours after wake (Huberman protocol)
-        let startHour = (wakeHour + 2) % 24  // ~2 hours after wake
-        let endHour = (wakeHour + 8) % 24    // 8 hours after wake
+        // Optimal window: 1.5 hours after wake to 6 hours before sleep
+        let startTime = calendar.date(byAdding: .hour, value: 1, to: wakeTime) ?? wakeTime
+        let endTime = calendar.date(byAdding: .hour, value: -6, to: sleepTime) ?? sleepTime
 
-        if let startTime = calendar.date(bySettingHour: startHour, minute: 0, second: 0, of: currentTime),
-           let endTime = calendar.date(bySettingHour: endHour, minute: 0, second: 0, of: currentTime) {
-            return "Optimal window: \(DateFormatterCache.hourMinute.string(from: startTime)) - \(DateFormatterCache.hourMinute.string(from: endTime))"
-        }
-
-        return "Optimal window: 1.5-8 hours after waking"
+        return "Optimal window: \(DateFormatterCache.hourMinute.string(from: startTime)) - \(DateFormatterCache.hourMinute.string(from: endTime))"
     }
 
     private func getMealConflictWarning(for focusBlock: SuggestedFocusBlock) -> String? {
@@ -1270,7 +1300,7 @@ struct ScheduleView: View {
         let blockEndHour = calendar.component(.hour, from: blockEnd)
 
         // Check for conflicts with optimal meal times
-        let mealTimes = [(7, 8, "breakfast"), (12, 13, "lunch"), (18, 19, "dinner")]
+        let mealTimes = MealTimingManager.shared.getMealTimesForConflicts()
 
         for (mealStart, mealEnd, mealName) in mealTimes {
             // Check if focus block overlaps with meal time
@@ -1310,16 +1340,32 @@ struct ScheduleView: View {
             ))
         }
 
-        // Caffeine Delay Warning (Before 7:30 AM)
-        if currentHour < 7 || (currentHour == 7 && currentMinute < 30) {
+        // Caffeine Delay Warning (Before 1.5 hours after wake)
+        let wakeTime = UserPreferencesManager.shared.wakeTime
+        let wakeHour = Calendar.current.component(.hour, from: wakeTime)
+        let wakeMinute = Calendar.current.component(.minute, from: wakeTime)
+        let optimalCaffeineHour = (wakeHour + 1) % 24  // 1.5 hours after wake
+        let optimalCaffeineMinute = wakeMinute + 30
+        
+        let currentTotalMinutes = currentHour * 60 + currentMinute
+        let optimalCaffeineTotalMinutes = optimalCaffeineHour * 60 + optimalCaffeineMinute
+        
+        if currentTotalMinutes < optimalCaffeineTotalMinutes {
+            let optimalCaffeineTime = FormattingHelpers.formatTimeRange(
+                startHour: optimalCaffeineHour, 
+                startMinute: optimalCaffeineMinute, 
+                endHour: optimalCaffeineHour, 
+                endMinute: optimalCaffeineMinute
+            )
+            
             alerts.append(CircadianAlert(
                 id: UUID(),
                 type: .caffeineDelay,
                 priority: .medium,
                 title: "☕ Hold off on Caffeine",
-                message: "Wait until 7:30 AM for optimal caffeine timing to avoid cortisol interference",
-                actionTitle: "Remind me at 7:30",
-                timeWindow: "Wait until 7:30 AM",
+                message: "Wait until \(optimalCaffeineTime) for optimal caffeine timing to avoid cortisol interference",
+                actionTitle: "Remind me later",
+                timeWindow: "Wait until \(optimalCaffeineTime)",
                 tcmContext: "Allow natural cortisol peak to occur uninterrupted"
             ))
         }
@@ -1380,16 +1426,27 @@ struct ScheduleView: View {
             ))
         }
 
-        // Late Eating Warning (After 7:30 PM)
-        if currentHour >= 19 && currentMinute >= 30 {
+        // Late Eating Warning (After 9 hours after wake)
+        let lateEatingHour = (wakeHour + 9) % 24  // 9 hours after wake
+        let lateEatingMinute = wakeMinute
+        let lateEatingTotalMinutes = lateEatingHour * 60 + lateEatingMinute
+        
+        if currentTotalMinutes >= lateEatingTotalMinutes {
+            let lateEatingTime = FormattingHelpers.formatTimeRange(
+                startHour: lateEatingHour, 
+                startMinute: lateEatingMinute, 
+                endHour: lateEatingHour, 
+                endMinute: lateEatingMinute
+            )
+            
             alerts.append(CircadianAlert(
                 id: UUID(),
                 type: .lateEating,
                 priority: .low,
                 title: "🍽️ Late Eating Alert",
-                message: "Avoid eating after 7:30 PM to optimize digestion and sleep quality",
+                message: "Avoid eating after \(lateEatingTime) to optimize digestion and sleep quality",
                 actionTitle: "Understood",
-                timeWindow: "Complete eating by 7:30 PM",
+                timeWindow: "Complete eating by \(lateEatingTime)",
                 tcmContext: "Allow digestive system to rest and prepare for sleep"
             ))
         }

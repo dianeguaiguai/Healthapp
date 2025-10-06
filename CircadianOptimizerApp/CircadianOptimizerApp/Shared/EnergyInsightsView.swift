@@ -113,6 +113,7 @@ struct EnergyActivityOptimizationCard: View {
     let energyDisplayMode: Bool
     let timeRange: CoachView.InsightsTimeRange
     @ObservedObject private var userPrefs = UserPreferencesManager.shared
+    @State private var cachedAlignmentScore: Int = 0
 
     var body: some View {
         CardView {
@@ -139,7 +140,7 @@ struct EnergyActivityOptimizationCard: View {
                                 Circle()
                                     .fill(getOverallAlignmentColor())
                                     .frame(width: 12, height: 12)
-                                Text("\(getOverallAlignmentScore())%")
+                                Text("\(cachedAlignmentScore)%")
                                     .font(.subheadline)
                                     .fontWeight(.medium)
                             }
@@ -181,6 +182,15 @@ struct EnergyActivityOptimizationCard: View {
             .padding(20)
         }
         .padding(.horizontal, 24)
+        .onAppear {
+            cachedAlignmentScore = getOverallAlignmentScore()
+        }
+        .onChange(of: focusBlockManager.focusBlocks.count) { _ in
+            cachedAlignmentScore = getOverallAlignmentScore()
+        }
+        .onChange(of: timeRange) { _ in
+            cachedAlignmentScore = getOverallAlignmentScore()
+        }
     }
 
     private func getCurrentEnergyLevel() -> String {
@@ -246,8 +256,7 @@ struct EnergyActivityOptimizationCard: View {
     }
 
     private func getOverallAlignmentColor() -> Color {
-        let score = getOverallAlignmentScore()
-        switch score {
+        switch cachedAlignmentScore {
         case 80...100: return Color.emeraldGreen
         case 60..<80: return .orange
         default: return .red

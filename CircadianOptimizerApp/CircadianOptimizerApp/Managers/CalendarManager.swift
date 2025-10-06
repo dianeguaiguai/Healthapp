@@ -13,15 +13,17 @@ class CalendarManager: ObservableObject {
 
     init() {
         authorizationStatus = EKEventStore.authorizationStatus(for: .event)
-        AppLogger.info("Initial calendar authorization status: \(authorizationStatus.rawValue)", category: .calendar)
-        AppLogger.debug("Status meanings: 0=notDetermined, 1=restricted, 2=denied, 3=authorized, 4=fullAccess", category: .calendar)
     }
 
     func requestCalendarAccess() {
+        AppLogger.info("Requesting calendar access. Current status: \(authorizationStatus.rawValue)", category: .calendar)
+        AppLogger.debug("Status meanings: 0=notDetermined, 1=restricted, 2=denied, 3=authorized, 4=fullAccess", category: .calendar)
+        
         if #available(iOS 17.0, *) {
             eventStore.requestFullAccessToEvents { [weak self] granted, error in
                 DispatchQueue.main.async {
                     self?.authorizationStatus = granted ? .fullAccess : .denied
+                    AppLogger.info("Calendar access request result: \(granted ? "granted" : "denied")", category: .calendar)
                     if granted {
                         self?.loadTodayEvents()
                     }
@@ -31,6 +33,7 @@ class CalendarManager: ObservableObject {
             eventStore.requestAccess(to: .event) { [weak self] granted, error in
                 DispatchQueue.main.async {
                     self?.authorizationStatus = granted ? .authorized : .denied
+                    AppLogger.info("Calendar access request result: \(granted ? "granted" : "denied")", category: .calendar)
                     if granted {
                         self?.loadTodayEvents()
                     }

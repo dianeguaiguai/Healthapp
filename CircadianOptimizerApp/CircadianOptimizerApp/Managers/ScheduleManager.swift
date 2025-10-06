@@ -246,6 +246,40 @@ class ScheduleManager {
             )
 
             suggestions.append(contentsOf: [deepWork, secondaryWork, nsdrBlock, lightTasks, exerciseBlock, learningBlock])
+            
+            // Generate additional suggestions for personal energy peaks not covered by preset suggestions
+            let presetHours = Set([(wakeHour + 2) % 24, (wakeHour + 3) % 24, (wakeHour + 6) % 24, (wakeHour + 7) % 24, (wakeHour + 8) % 24, (wakeHour + 10) % 24])
+            let personalEnergyPeaks = UserPreferencesManager.shared.personalEnergyPeaks
+            
+            // Find personal energy peak hours that aren't covered by preset suggestions
+            let uncoveredPeakHours = personalEnergyPeaks.filter { !presetHours.contains($0) }
+            
+            // Generate alternative suggestions for uncovered peak hours
+            for peakHour in uncoveredPeakHours {
+                // Skip if this hour is in the past for today
+                if dayIndex == 0 {
+                    let peakTime = calendar.date(bySettingHour: peakHour, minute: wakeMinute, second: 0, of: day) ?? day
+                    if peakTime < currentTime { continue }
+                }
+                
+                // Determine the best focus block type for this peak hour
+                let focusBlockType = getBestFocusBlockTypeForPeakHour(peakHour, wakeHour: wakeHour)
+                let activityType = ActivityTypeMapper.activityType(for: focusBlockType)
+                let startTime = calendar.date(bySettingHour: peakHour, minute: wakeMinute, second: 0, of: day) ?? day
+                
+                let alternativeSuggestion = SuggestedFocusBlock(
+                    id: UUID(),
+                    title: getActivityTitle(for: focusBlockType),
+                    startTime: startTime,
+                    duration: getActivityDuration(for: focusBlockType),
+                    tcmPhase: SmartRecommendationEngine.getTCMPhaseForHour(peakHour, focusBlockManager: focusBlockManager),
+                    reason: "Alternative \(getActivityTitle(for: focusBlockType)) during your personal energy peak - \(dayName)",
+                    status: statusFor(start: startTime, duration: getActivityDuration(for: focusBlockType)),
+                    activityType: activityType
+                )
+                
+                suggestions.append(alternativeSuggestion)
+            }
         }
 
         return suggestions
@@ -380,6 +414,60 @@ class ScheduleManager {
     }
 
     // MARK: - Helper Functions
+    
+    /// Determine the best focus block type for a given peak hour
+    private static func getBestFocusBlockTypeForPeakHour(_ peakHour: Int, wakeHour: Int) -> FocusBlockManager.FocusBlockType {
+        let hoursSinceWake = (peakHour - wakeHour + 24) % 24
+        
+        // Early morning (0-3 hours after wake): Light tasks and planning
+        if hoursSinceWake <= 3 {
+            return .admin
+        }
+        // Morning peak (3-6 hours after wake): Deep work and creative tasks
+        else if hoursSinceWake <= 6 {
+            return .deepWork
+        }
+        // Midday (6-9 hours after wake): Meetings and collaboration
+        else if hoursSinceWake <= 9 {
+            return .meeting
+        }
+        // Afternoon (9-12 hours after wake): Physical activity and learning
+        else if hoursSinceWake <= 12 {
+            return .exercise
+        }
+        // Evening (12+ hours after wake): Light tasks and reflection
+        else {
+            return .admin
+        }
+    }
+    
+    /// Get activity title for display using FocusBlockType
+    private static func getActivityTitle(for focusBlockType: FocusBlockManager.FocusBlockType) -> String {
+        switch focusBlockType {
+        case .deepWork: return "Deep Work"
+        case .creative: return "Creative Work"
+        case .learning: return "Learning & Skills"
+        case .meeting: return "Meetings"
+        case .admin: return "Administrative Tasks"
+        case .exercise: return "Exercise"
+        case .recovery: return "Recovery"
+        case .meal: return "Meal"
+        }
+    }
+    
+    /// Get appropriate duration for focus block type
+    private static func getActivityDuration(for focusBlockType: FocusBlockManager.FocusBlockType) -> TimeInterval {
+        switch focusBlockType {
+        case .deepWork: return AppConstants.Duration.hours(1.5)
+        case .creative: return AppConstants.Duration.hours(1.5)
+        case .learning: return AppConstants.Duration.hours(1.5)
+        case .meeting: return AppConstants.Duration.oneHour
+        case .admin: return AppConstants.Duration.oneHour
+        case .exercise: return AppConstants.Duration.twoHours
+        case .recovery: return AppConstants.Duration.oneHour
+        case .meal: return AppConstants.Duration.oneHour
+        }
+    }
 
     /// Filter suggestions to only show available/schedulable ones for a specific day
     static func getAvailableSuggestions(

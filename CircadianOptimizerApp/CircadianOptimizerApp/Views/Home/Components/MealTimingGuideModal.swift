@@ -3,6 +3,7 @@ import SwiftUI
 
 struct MealTimingGuideModal: View {
     @Environment(\.dismiss) var dismiss
+    @ObservedObject private var mealTimingManager = MealTimingManager.shared
 
     var body: some View {
         NavigationView {
@@ -24,11 +25,11 @@ struct MealTimingGuideModal: View {
                     // Meal Cards
                     VStack(spacing: 16) {
                         MealTimingDetailCard(
-                            time: "7:30 AM - 8:30 AM",
+                            time: getPersonalizedBreakfastTime(),
                             title: "Substantial Breakfast",
                             calories: "30-40% of daily calories",
                             description: "Peak digestive fire - largest meal",
-                            tcmPhase: "Stomach Time (7-9 AM)",
+                            tcmPhase: "1 hour after waking",
                             icon: "sun.and.horizon.fill",
                             color: .orange,
                             recommendations: [
@@ -40,11 +41,11 @@ struct MealTimingGuideModal: View {
                         )
 
                         MealTimingDetailCard(
-                            time: "12:00 PM - 1:00 PM",
+                            time: getPersonalizedLunchTime(),
                             title: "Moderate Lunch",
                             calories: "20-30% of daily calories",
                             description: "Social connection optimal",
-                            tcmPhase: "Heart Time (11 AM-1 PM)",
+                            tcmPhase: "4.5 hours after breakfast",
                             icon: "heart.fill",
                             color: .red,
                             recommendations: [
@@ -56,11 +57,11 @@ struct MealTimingGuideModal: View {
                         )
 
                         MealTimingDetailCard(
-                            time: "6:30 PM - 7:30 PM",
+                            time: getPersonalizedDinnerTime(),
                             title: "Light Dinner",
                             calories: "20-25% of daily calories",
                             description: "Early evening transition - lightest meal",
-                            tcmPhase: "Kidney Time (5-7 PM)",
+                            tcmPhase: "4 hours before sleep",
                             icon: "moon.fill",
                             color: .blue,
                             recommendations: [
@@ -105,4 +106,43 @@ struct MealTimingGuideModal: View {
             }
         }
     }
+    
+    // MARK: - Helper Functions
+    
+    private func getPersonalizedBreakfastTime() -> String {
+        let wakeTime = UserPreferencesManager.shared.wakeTime
+        let calendar = Calendar.current
+        
+        // Breakfast: 1 hour after wake time
+        let breakfastStart = calendar.date(byAdding: .hour, value: Int(MealTimingManager.breakfastHoursAfterWake), to: wakeTime) ?? wakeTime
+        let breakfastEnd = calendar.date(byAdding: .hour, value: 1, to: breakfastStart) ?? breakfastStart
+        
+        return FormattingHelpers.formatTimeRange(start: breakfastStart, end: breakfastEnd)
+    }
+    
+    private func getPersonalizedLunchTime() -> String {
+        let wakeTime = UserPreferencesManager.shared.wakeTime
+        let calendar = Calendar.current
+        
+        // Breakfast: 1 hour after wake time
+        let breakfastStart = calendar.date(byAdding: .hour, value: Int(MealTimingManager.breakfastHoursAfterWake), to: wakeTime) ?? wakeTime
+        
+        // Lunch: 4.5 hours after breakfast
+        let lunchStart = calendar.date(byAdding: .hour, value: Int(MealTimingManager.lunchHoursAfterBreakfast), to: breakfastStart) ?? breakfastStart
+        let lunchEnd = calendar.date(byAdding: .hour, value: 1, to: lunchStart) ?? lunchStart
+        
+        return FormattingHelpers.formatTimeRange(start: lunchStart, end: lunchEnd)
+    }
+    
+    private func getPersonalizedDinnerTime() -> String {
+        let sleepTime = UserPreferencesManager.shared.sleepTime
+        let calendar = Calendar.current
+        
+        // Dinner: 4 hours before sleep time
+        let dinnerEnd = calendar.date(byAdding: .hour, value: -Int(MealTimingManager.dinnerHoursBeforeSleep), to: sleepTime) ?? sleepTime
+        let dinnerStart = calendar.date(byAdding: .hour, value: -1, to: dinnerEnd) ?? dinnerEnd
+        
+        return FormattingHelpers.formatTimeRange(start: dinnerStart, end: dinnerEnd)
+    }
+    
 }

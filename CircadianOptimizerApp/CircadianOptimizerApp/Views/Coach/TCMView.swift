@@ -113,37 +113,37 @@ struct TCMView: View {
                     CardView {
                         VStack(spacing: 16) {
                             MealTimingView(
-                                time: "7:30 AM",
+                                time: getPersonalizedBreakfastTime(),
                                 title: "Substantial Breakfast",
                                 calories: "30-40% daily calories",
                                 description: "Peak digestive fire - largest meal",
-                                tcmPhase: "Stomach Time",
+                                tcmPhase: "1 hour after waking",
                                 icon: "sun.and.horizon.fill",
-                                isActive: isCurrentMealTime(7, 30, 8, 30)
+                                isActive: MealTimingManager.shared.isInMealWindow(.breakfast, at: currentTime)
                             )
 
                             Divider()
 
                             MealTimingView(
-                                time: "12:00 PM",
+                                time: getPersonalizedLunchTime(),
                                 title: "Moderate Lunch",
                                 calories: "20-30% daily calories",
                                 description: "Social connection optimal",
-                                tcmPhase: "Heart Time",
+                                tcmPhase: "4.5 hours after breakfast",
                                 icon: "heart.fill",
-                                isActive: isCurrentMealTime(12, 0, 13, 0)
+                                isActive: MealTimingManager.shared.isInMealWindow(.lunch, at: currentTime)
                             )
 
                             Divider()
 
                             MealTimingView(
-                                time: "6:30 PM",
+                                time: getPersonalizedDinnerTime(),
                                 title: "Light Dinner",
                                 calories: "20-25% daily calories",
                                 description: "Early evening transition - lightest meal",
-                                tcmPhase: "Kidney Time",
+                                tcmPhase: "4 hours before sleep",
                                 icon: "moon.fill",
-                                isActive: isCurrentMealTime(18, 30, 19, 30)
+                                isActive: MealTimingManager.shared.isInMealWindow(.dinner, at: currentTime)
                             )
                         }
                     }
@@ -441,4 +441,43 @@ struct TCMView: View {
             return .secondary
         }
     }
+    
+    // MARK: - Personalized Meal Timing Helpers
+    
+    private func getPersonalizedBreakfastTime() -> String {
+        let wakeTime = UserPreferencesManager.shared.wakeTime
+        let calendar = Calendar.current
+        
+        // Breakfast: 1 hour after wake time
+        let breakfastStart = calendar.date(byAdding: .hour, value: Int(MealTimingManager.breakfastHoursAfterWake), to: wakeTime) ?? wakeTime
+        let breakfastEnd = calendar.date(byAdding: .hour, value: 1, to: breakfastStart) ?? breakfastStart
+        
+        return FormattingHelpers.formatTimeRange(start: breakfastStart, end: breakfastEnd)
+    }
+    
+    private func getPersonalizedLunchTime() -> String {
+        let wakeTime = UserPreferencesManager.shared.wakeTime
+        let calendar = Calendar.current
+        
+        // Breakfast: 1 hour after wake time
+        let breakfastStart = calendar.date(byAdding: .hour, value: Int(MealTimingManager.breakfastHoursAfterWake), to: wakeTime) ?? wakeTime
+        
+        // Lunch: 4.5 hours after breakfast
+        let lunchStart = calendar.date(byAdding: .hour, value: Int(MealTimingManager.lunchHoursAfterBreakfast), to: breakfastStart) ?? breakfastStart
+        let lunchEnd = calendar.date(byAdding: .hour, value: 1, to: lunchStart) ?? lunchStart
+        
+        return FormattingHelpers.formatTimeRange(start: lunchStart, end: lunchEnd)
+    }
+    
+    private func getPersonalizedDinnerTime() -> String {
+        let sleepTime = UserPreferencesManager.shared.sleepTime
+        let calendar = Calendar.current
+        
+        // Dinner: 4 hours before sleep time
+        let dinnerEnd = calendar.date(byAdding: .hour, value: -Int(MealTimingManager.dinnerHoursBeforeSleep), to: sleepTime) ?? sleepTime
+        let dinnerStart = calendar.date(byAdding: .hour, value: -1, to: dinnerEnd) ?? dinnerEnd
+        
+        return FormattingHelpers.formatTimeRange(start: dinnerStart, end: dinnerEnd)
+    }
+    
 }

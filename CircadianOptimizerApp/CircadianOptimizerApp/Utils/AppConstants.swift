@@ -34,25 +34,9 @@ struct AppConstants {
         /// Streak risk warning time (23 hours after wake, close to sleep)
         static let streakRiskHoursAfterWake: Double = 16
 
-        // MARK: Meal Timing (hours after wake)
-
-        /// Breakfast window start (30 min after wake)
-        static let breakfastStart: Double = 0.5
-
-        /// Breakfast window end (2.5 hours after wake)
-        static let breakfastEnd: Double = 2.5
-
-        /// Lunch window start (4 hours after wake)
-        static let lunchStart: Double = 4.0
-
-        /// Lunch window end (6 hours after wake)
-        static let lunchEnd: Double = 6.0
-
-        /// Dinner window start (10 hours after wake)
-        static let dinnerStart: Double = 10.0
-
-        /// Dinner window end (12 hours after wake)
-        static let dinnerEnd: Double = 12.0
+        // MARK: Meal Timing
+        // Note: All meal timing is now handled by MealTimingManager using relative timing
+        // These constants have been removed to prevent confusion and ensure consistency
 
         // MARK: Energy Phases (hours after wake)
 
