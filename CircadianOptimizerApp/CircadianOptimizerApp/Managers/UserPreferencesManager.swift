@@ -77,7 +77,8 @@ class UserPreferencesManager: ObservableObject {
     }
 
     // MARK: - UserDefaults Keys
-    private enum Keys {
+    enum Keys {
+        // User Profile
         static let userName = "userName"
         static let wakeTime = "wakeTime"
         static let sleepTime = "sleepTime"
@@ -99,6 +100,24 @@ class UserPreferencesManager: ObservableObject {
         static let hasGeneratedMagicMoment = "hasGeneratedMagicMoment"
         static let magicMomentResult = "magicMomentResult"
         static let hasCreatedFirstFocusBlock = "hasCreatedFirstFocusBlock"
+        
+        // Permission Preferences
+        static let notificationsEnabled = "notificationsEnabled"
+        static let locationEnabled = "locationEnabled"
+        static let calendarEnabled = "calendarEnabled"
+        static let healthKitEnabled = "healthKitEnabled"
+        
+        // Notification Sub-categories
+        static let energyDipNotifications = "energyDipNotifications"
+        static let mealTimeNotifications = "mealTimeNotifications"
+        static let focusBlockReminders = "focusBlockReminders"
+        static let streakReminders = "streakReminders"
+        static let sleepDebtAlerts = "sleepDebtAlerts"
+        
+        // Legacy keys for migration
+        static let calendarSyncEnabled = "calendarSyncEnabled"
+        static let calendarSyncUserSet = "calendarSyncUserSet"
+        static let smartModeInitialized = "smartModeInitialized"
     }
 
     // MARK: - Computed Properties

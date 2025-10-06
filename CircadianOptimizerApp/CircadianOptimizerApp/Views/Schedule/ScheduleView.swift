@@ -78,7 +78,7 @@ struct ScheduleView: View {
                         .font(.headline)
                         .padding(.horizontal, 24)
 
-                    if selectedDay == 0 && !UserDefaults.standard.bool(forKey: "calendarSyncEnabled") && calendarManager.authorizationStatus != .fullAccess && calendarManager.authorizationStatus != .writeOnly {
+                    if selectedDay == 0 && !PermissionManager.shared.calendarEnabled && calendarManager.authorizationStatus != .fullAccess && calendarManager.authorizationStatus != .writeOnly {
                         CardView {
                             VStack(spacing: 12) {
                                 Image(systemName: "calendar.badge.minus")

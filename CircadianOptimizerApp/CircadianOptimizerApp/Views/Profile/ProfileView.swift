@@ -10,11 +10,7 @@ struct ProfileView: View {
     @ObservedObject var healthKitManager: HealthKitManager
     @ObservedObject var streakManager = StreakManager.shared
     @ObservedObject var notificationManager = NotificationManager.shared
-    @State private var notificationsEnabled = true
-    @State private var locationEnabled = true
-    @State private var healthKitEnabled = true
-    @State private var calendarEnabled = UserDefaults.standard.bool(forKey: "calendarSyncEnabled")
-    @State private var darkModeEnabled = false
+    @ObservedObject var permissionManager = PermissionManager.shared
     @State private var showingEditProfile = false
     @State private var showingPrivacySettings = false
     @State private var showingEnergyDebug = false
@@ -184,7 +180,7 @@ struct ProfileView: View {
                             title: "Notifications",
                             subtitle: "Activity reminders and tips",
                             action: {
-                                Toggle("", isOn: $notificationsEnabled)
+                                Toggle("", isOn: $permissionManager.notificationsEnabled)
                                     .toggleStyle(SwitchToggleStyle(tint: .primaryRed))
                             }
                         )
@@ -194,7 +190,7 @@ struct ProfileView: View {
                             title: "Location Services",
                             subtitle: "For sunrise/sunset calculations",
                             action: {
-                                Toggle("", isOn: $locationEnabled)
+                                Toggle("", isOn: $permissionManager.locationEnabled)
                                     .toggleStyle(SwitchToggleStyle(tint: .primaryRed))
                             }
                         )
@@ -242,11 +238,11 @@ struct ProfileView: View {
                         SettingsRow(
                             icon: "bell.fill",
                             title: "Smart Notifications",
-                            subtitle: getNotificationStatus(),
+                            subtitle: permissionManager.getNotificationStatusDescription(),
                             action: {
                                 HStack {
                                     // Status badge
-                                    if notificationManager.authorizationStatus == .authorized {
+                                    if permissionManager.isNotificationAuthorized {
                                         Text("Active")
                                             .font(.caption2)
                                             .fontWeight(.semibold)
@@ -255,7 +251,7 @@ struct ProfileView: View {
                                             .padding(.vertical, 4)
                                             .background(Color.green.opacity(0.15))
                                             .cornerRadius(6)
-                                    } else if notificationManager.authorizationStatus == .denied {
+                                    } else if permissionManager.notificationStatus == .denied {
                                         Text("Disabled")
                                             .font(.caption2)
                                             .fontWeight(.semibold)
@@ -268,8 +264,8 @@ struct ProfileView: View {
                                     
                                     // Chevron
                                     Button(action: {
-                                        if notificationManager.authorizationStatus == .notDetermined {
-                                            notificationManager.requestNotificationPermission()
+                                        if permissionManager.notificationStatus == .notDetermined {
+                                            permissionManager.requestNotificationPermission()
                                         } else {
                                             showingNotificationSettings = true
                                         }
@@ -286,21 +282,41 @@ struct ProfileView: View {
                         SettingsRow(
                             icon: "calendar",
                             title: "Calendar Sync",
-                            subtitle: "Focus blocks and events",
+                            subtitle: permissionManager.getCalendarStatusDescription(),
                             action: {
-                                Toggle("", isOn: $calendarEnabled)
-                                    .toggleStyle(SwitchToggleStyle(tint: .primaryRed))
-                                    .onChange(of: calendarEnabled) { _, newValue in
-                                        UserDefaults.standard.set(true, forKey: "calendarSyncUserSet")
-                                        UserDefaults.standard.set(newValue, forKey: "calendarSyncEnabled")
-
-                                        // If disabling calendar sync, remove all existing calendar events
-                                        if !newValue {
-                                            removeAllFocusBlocksFromCalendar()
-                                        }
-
-                                        HapticManager.shared.impact(style: .light)
+                                HStack {
+                                    // Status badge
+                                    if permissionManager.isCalendarAuthorized {
+                                        Text("Active")
+                                            .font(.caption2)
+                                            .fontWeight(.semibold)
+                                            .foregroundColor(.green)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 4)
+                                            .background(Color.green.opacity(0.15))
+                                            .cornerRadius(6)
+                                    } else if permissionManager.calendarStatus == .denied {
+                                        Text("Disabled")
+                                            .font(.caption2)
+                                            .fontWeight(.semibold)
+                                            .foregroundColor(.red)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 4)
+                                            .background(Color.red.opacity(0.15))
+                                            .cornerRadius(6)
                                     }
+                                    
+                                    // Toggle
+                                    Toggle("", isOn: $permissionManager.calendarEnabled)
+                                        .toggleStyle(SwitchToggleStyle(tint: .primaryRed))
+                                        .onChange(of: permissionManager.calendarEnabled) { _, newValue in
+                                            // If disabling calendar sync, remove all existing calendar events
+                                            if !newValue {
+                                                removeAllFocusBlocksFromCalendar()
+                                            }
+                                            HapticManager.shared.impact(style: .light)
+                                        }
+                                }
                             }
                         )
 
@@ -525,8 +541,8 @@ struct ProfileView: View {
             NotificationSettingsSheet(notificationManager: notificationManager)
         }
         .onAppear {
-            // Sync preferences with actual permissions
-            syncPreferencesWithPermissions()
+            // Check all permission statuses
+            permissionManager.checkAllPermissionStatuses()
         }
         .sheet(isPresented: $showingPrivacySettings) {
             PrivacySettingsView()
@@ -541,41 +557,6 @@ struct ProfileView: View {
         }
     }
 
-    private func syncPreferencesWithPermissions() {
-        // Check actual notification permissions
-        UNUserNotificationCenter.current().getNotificationSettings { settings in
-            DispatchQueue.main.async {
-                notificationsEnabled = settings.authorizationStatus == .authorized
-            }
-        }
-
-        // Check location permissions
-        let locationManager = CLLocationManager()
-        locationEnabled = locationManager.authorizationStatus == .authorizedWhenInUse ||
-                         locationManager.authorizationStatus == .authorizedAlways
-
-        // Check HealthKit permissions (simplified)
-        if HKHealthStore.isHealthDataAvailable() {
-            healthKitEnabled = true // Would need proper permission check in real app
-        }
-
-        // Don't override user's calendar sync preference automatically
-        // Only update if not yet set by user
-        if UserDefaults.standard.object(forKey: "calendarSyncUserSet") == nil {
-            let hasPermission = EKEventStore.authorizationStatus(for: .event) == .fullAccess ||
-                               EKEventStore.authorizationStatus(for: .event) == .writeOnly
-            calendarEnabled = hasPermission
-            // Set the user preference to match the initial permission state
-            UserDefaults.standard.set(hasPermission, forKey: "calendarSyncEnabled")
-            UserDefaults.standard.set(true, forKey: "calendarSyncUserSet")
-        } else {
-            // User has already set their preference, respect it
-            calendarEnabled = UserDefaults.standard.bool(forKey: "calendarSyncEnabled")
-        }
-
-        // Sync dark mode state
-        darkModeEnabled = isDarkMode || colorScheme == .dark
-    }
 
     private func removeAllFocusBlocksFromCalendar() {
         let eventStore = EKEventStore()
@@ -684,20 +665,4 @@ struct ProfileView: View {
         }
     }
     
-    private func getNotificationStatus() -> String {
-        switch notificationManager.authorizationStatus {
-        case .notDetermined:
-            return "Tap to enable smart notifications"
-        case .denied:
-            return "Permission denied - Enable in Settings"
-        case .authorized:
-            return notificationManager.notificationsEnabled ? "Active" : "Disabled"
-        case .provisional:
-            return "Limited notifications"
-        case .ephemeral:
-            return "Temporary access"
-        @unknown default:
-            return "Unknown status"
-        }
-    }
 }

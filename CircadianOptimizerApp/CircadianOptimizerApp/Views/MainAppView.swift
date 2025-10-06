@@ -9,6 +9,7 @@ struct MainAppView: View {
     @StateObject private var calendarManager = CalendarManager()
     @StateObject private var focusBlockManager = FocusBlockManager()
     @StateObject private var notificationManager = NotificationManager.shared
+    @StateObject private var permissionManager = PermissionManager.shared
     @Environment(\.colorScheme) var colorScheme
     @AppStorage("isDarkMode") private var isDarkMode = false
     @AppStorage("energyDisplayMode") private var energyDisplayMode = true // Unified system (always true)
@@ -72,19 +73,24 @@ struct MainAppView: View {
             // Connect health kit manager to focus block manager for sleep-adjusted energy
             focusBlockManager.setHealthKitManager(healthKitManager)
 
-            // Request calendar permission if needed
-            if calendarManager.authorizationStatus == .notDetermined {
+            // Check all permission statuses
+            permissionManager.checkAllPermissionStatuses()
+            
+            // Request calendar permission if needed and enabled
+            if permissionManager.calendarEnabled && calendarManager.authorizationStatus == .notDetermined {
                 calendarManager.requestCalendarAccess()
             }
 
-            // Request HealthKit permission and load sleep data
-            if healthKitManager.authorizationStatus == .notDetermined {
-                // Don't auto-request - let onboarding handle it
-                AppLogger.info("HealthKit not yet configured - waiting for user action", category: .health)
-            } else if healthKitManager.authorizationStatus == .sharingAuthorized {
-                healthKitManager.loadDataIfAuthorized()
-            } else if healthKitManager.authorizationStatus == .sharingDenied {
-                AppLogger.warning("HealthKit permission denied - using manual settings", category: .health)
+            // Request HealthKit permission and load sleep data if enabled
+            if permissionManager.healthKitEnabled {
+                if healthKitManager.authorizationStatus == .notDetermined {
+                    // Don't auto-request - let onboarding handle it
+                    AppLogger.info("HealthKit not yet configured - waiting for user action", category: .health)
+                } else if healthKitManager.authorizationStatus == .sharingAuthorized {
+                    healthKitManager.loadDataIfAuthorized()
+                } else if healthKitManager.authorizationStatus == .sharingDenied {
+                    AppLogger.warning("HealthKit permission denied - using manual settings", category: .health)
+                }
             }
 
             // Start monitoring for completed focus blocks
@@ -94,7 +100,7 @@ struct MainAppView: View {
             notificationManager.setFocusBlockManager(focusBlockManager)
             notificationManager.setHealthKitManager(healthKitManager)
             notificationManager.checkAuthorizationStatus()
-            if notificationManager.authorizationStatus == .authorized {
+            if permissionManager.isNotificationAuthorized {
                 notificationManager.scheduleSmartNotifications()
             }
         }

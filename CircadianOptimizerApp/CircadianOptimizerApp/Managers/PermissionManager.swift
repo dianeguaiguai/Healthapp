@@ -1,0 +1,307 @@
+import Foundation
+import SwiftUI
+import UserNotifications
+import CoreLocation
+import EventKit
+import HealthKit
+
+/// Centralized permission management for all app permissions
+class PermissionManager: NSObject, ObservableObject {
+    static let shared = PermissionManager()
+    
+    // MARK: - Published Properties
+    
+    @Published var notificationStatus: UNAuthorizationStatus = .notDetermined
+    @Published var locationStatus: CLAuthorizationStatus = .notDetermined
+    @Published var calendarStatus: EKAuthorizationStatus = .notDetermined
+    @Published var healthKitStatus: HKAuthorizationStatus = .notDetermined
+    
+    // MARK: - Permission Preferences (User's choice to enable/disable)
+    
+    @Published var notificationsEnabled: Bool {
+        didSet { 
+            UserDefaults.standard.set(notificationsEnabled, forKey: UserPreferencesManager.Keys.notificationsEnabled)
+            if notificationsEnabled && notificationStatus == .notDetermined {
+                requestNotificationPermission()
+            }
+        }
+    }
+    
+    @Published var locationEnabled: Bool {
+        didSet { 
+            UserDefaults.standard.set(locationEnabled, forKey: UserPreferencesManager.Keys.locationEnabled)
+            if locationEnabled && locationStatus == .notDetermined {
+                requestLocationPermission()
+            }
+        }
+    }
+    
+    @Published var calendarEnabled: Bool {
+        didSet { 
+            UserDefaults.standard.set(calendarEnabled, forKey: UserPreferencesManager.Keys.calendarEnabled)
+            if calendarEnabled && calendarStatus == .notDetermined {
+                requestCalendarPermission()
+            }
+        }
+    }
+    
+    @Published var healthKitEnabled: Bool {
+        didSet { 
+            UserDefaults.standard.set(healthKitEnabled, forKey: UserPreferencesManager.Keys.healthKitEnabled)
+            if healthKitEnabled && healthKitStatus == .notDetermined {
+                requestHealthKitPermission()
+            }
+        }
+    }
+    
+    // MARK: - Notification Sub-categories
+    
+    @Published var energyDipNotifications: Bool {
+        didSet { UserDefaults.standard.set(energyDipNotifications, forKey: UserPreferencesManager.Keys.energyDipNotifications) }
+    }
+    
+    @Published var mealTimeNotifications: Bool {
+        didSet { UserDefaults.standard.set(mealTimeNotifications, forKey: UserPreferencesManager.Keys.mealTimeNotifications) }
+    }
+    
+    @Published var focusBlockReminders: Bool {
+        didSet { UserDefaults.standard.set(focusBlockReminders, forKey: UserPreferencesManager.Keys.focusBlockReminders) }
+    }
+    
+    @Published var streakReminders: Bool {
+        didSet { UserDefaults.standard.set(streakReminders, forKey: UserPreferencesManager.Keys.streakReminders) }
+    }
+    
+    @Published var sleepDebtAlerts: Bool {
+        didSet { UserDefaults.standard.set(sleepDebtAlerts, forKey: UserPreferencesManager.Keys.sleepDebtAlerts) }
+    }
+    
+    // MARK: - Private Properties
+    
+    private let notificationCenter = UNUserNotificationCenter.current()
+    private let locationManager = CLLocationManager()
+    private let eventStore = EKEventStore()
+    private let healthStore = HKHealthStore()
+    
+    // MARK: - Initialization
+    
+    override init() {
+        // Load user preferences
+        self.notificationsEnabled = UserDefaults.standard.object(forKey: UserPreferencesManager.Keys.notificationsEnabled) as? Bool ?? true
+        self.locationEnabled = UserDefaults.standard.object(forKey: UserPreferencesManager.Keys.locationEnabled) as? Bool ?? true
+        self.calendarEnabled = UserDefaults.standard.object(forKey: UserPreferencesManager.Keys.calendarEnabled) as? Bool ?? true
+        self.healthKitEnabled = UserDefaults.standard.object(forKey: UserPreferencesManager.Keys.healthKitEnabled) as? Bool ?? true
+        
+        // Load notification sub-categories
+        self.energyDipNotifications = UserDefaults.standard.object(forKey: UserPreferencesManager.Keys.energyDipNotifications) as? Bool ?? true
+        self.mealTimeNotifications = UserDefaults.standard.object(forKey: UserPreferencesManager.Keys.mealTimeNotifications) as? Bool ?? true
+        self.focusBlockReminders = UserDefaults.standard.object(forKey: UserPreferencesManager.Keys.focusBlockReminders) as? Bool ?? true
+        self.streakReminders = UserDefaults.standard.object(forKey: UserPreferencesManager.Keys.streakReminders) as? Bool ?? true
+        self.sleepDebtAlerts = UserDefaults.standard.object(forKey: UserPreferencesManager.Keys.sleepDebtAlerts) as? Bool ?? true
+        
+        super.init()
+        
+        // Set up delegates
+        locationManager.delegate = self
+        notificationCenter.delegate = self
+        
+        // Check current permission statuses
+        checkAllPermissionStatuses()
+    }
+    
+    // MARK: - Permission Status Checking
+    
+    func checkAllPermissionStatuses() {
+        checkNotificationStatus()
+        checkLocationStatus()
+        checkCalendarStatus()
+        checkHealthKitStatus()
+    }
+    
+    private func checkNotificationStatus() {
+        notificationCenter.getNotificationSettings { [weak self] settings in
+            DispatchQueue.main.async {
+                self?.notificationStatus = settings.authorizationStatus
+            }
+        }
+    }
+    
+    private func checkLocationStatus() {
+        DispatchQueue.main.async { [weak self] in
+            self?.locationStatus = self?.locationManager.authorizationStatus ?? .notDetermined
+        }
+    }
+    
+    private func checkCalendarStatus() {
+        DispatchQueue.main.async { [weak self] in
+            self?.calendarStatus = EKEventStore.authorizationStatus(for: .event)
+        }
+    }
+    
+    private func checkHealthKitStatus() {
+        DispatchQueue.main.async { [weak self] in
+            self?.healthKitStatus = self?.healthStore.authorizationStatus(for: HKObjectType.categoryType(forIdentifier: .sleepAnalysis)!) ?? .notDetermined
+        }
+    }
+    
+    // MARK: - Permission Requests
+    
+    func requestNotificationPermission() {
+        notificationCenter.requestAuthorization(options: [.alert, .badge, .sound]) { [weak self] granted, error in
+            DispatchQueue.main.async {
+                if granted {
+                    self?.notificationStatus = .authorized
+                    AppLogger.success("Notification permission granted", category: .general)
+                } else {
+                    self?.notificationStatus = .denied
+                    AppLogger.warning("Notification permission denied: \(error?.localizedDescription ?? "Unknown error")", category: .general)
+                }
+            }
+        }
+    }
+    
+    func requestLocationPermission() {
+        locationManager.requestWhenInUseAuthorization()
+    }
+    
+    func requestCalendarPermission() {
+        eventStore.requestFullAccessToEvents { [weak self] granted, error in
+            DispatchQueue.main.async {
+                if granted {
+                    self?.calendarStatus = .fullAccess
+                    AppLogger.success("Calendar permission granted", category: .general)
+                } else {
+                    self?.calendarStatus = .denied
+                    AppLogger.warning("Calendar permission denied: \(error?.localizedDescription ?? "Unknown error")", category: .general)
+                }
+            }
+        }
+    }
+    
+    func requestHealthKitPermission() {
+        guard HKHealthStore.isHealthDataAvailable() else {
+            AppLogger.warning("HealthKit not available on this device", category: .health)
+            return
+        }
+        
+        let sleepType = HKObjectType.categoryType(forIdentifier: .sleepAnalysis)!
+        healthStore.requestAuthorization(toShare: nil, read: [sleepType]) { [weak self] success, error in
+            DispatchQueue.main.async {
+                if success {
+                    self?.healthKitStatus = .sharingAuthorized
+                    AppLogger.success("HealthKit permission granted", category: .health)
+                } else {
+                    self?.healthKitStatus = .sharingDenied
+                    AppLogger.warning("HealthKit permission denied: \(error?.localizedDescription ?? "Unknown error")", category: .health)
+                }
+            }
+        }
+    }
+    
+    // MARK: - Computed Properties for UI
+    
+    var isNotificationAuthorized: Bool {
+        return notificationStatus == .authorized && notificationsEnabled
+    }
+    
+    var isLocationAuthorized: Bool {
+        return (locationStatus == .authorizedWhenInUse || locationStatus == .authorizedAlways) && locationEnabled
+    }
+    
+    var isCalendarAuthorized: Bool {
+        return (calendarStatus == .fullAccess || calendarStatus == .writeOnly) && calendarEnabled
+    }
+    
+    var isHealthKitAuthorized: Bool {
+        return healthKitStatus == .sharingAuthorized && healthKitEnabled
+    }
+    
+    // MARK: - Status Descriptions for UI
+    
+    func getNotificationStatusDescription() -> String {
+        switch notificationStatus {
+        case .notDetermined:
+            return notificationsEnabled ? "Tap to enable notifications" : "Disabled"
+        case .denied:
+            return "Permission denied - Enable in Settings"
+        case .authorized:
+            return notificationsEnabled ? "Active" : "Disabled"
+        case .provisional:
+            return "Limited notifications"
+        case .ephemeral:
+            return "Temporary access"
+        @unknown default:
+            return "Unknown status"
+        }
+    }
+    
+    func getLocationStatusDescription() -> String {
+        switch locationStatus {
+        case .notDetermined:
+            return locationEnabled ? "Tap to enable location services" : "Disabled"
+        case .denied, .restricted:
+            return "Permission denied - Enable in Settings"
+        case .authorizedWhenInUse, .authorizedAlways:
+            return locationEnabled ? "Active" : "Disabled"
+        @unknown default:
+            return "Unknown status"
+        }
+    }
+    
+    func getCalendarStatusDescription() -> String {
+        switch calendarStatus {
+        case .notDetermined:
+            return calendarEnabled ? "Tap to enable calendar access" : "Disabled"
+        case .denied, .restricted:
+            return "Permission denied - Enable in Settings"
+        case .fullAccess, .writeOnly:
+            return calendarEnabled ? "Active" : "Disabled"
+        @unknown default:
+            return "Unknown status"
+        }
+    }
+    
+    func getHealthKitStatusDescription() -> String {
+        switch healthKitStatus {
+        case .notDetermined:
+            return healthKitEnabled ? "Tap to enable HealthKit access" : "Disabled"
+        case .sharingDenied:
+            return "Permission denied - Enable in Settings"
+        case .sharingAuthorized:
+            return healthKitEnabled ? "Active" : "Disabled"
+        @unknown default:
+            return "Unknown status"
+        }
+    }
+    
+    // MARK: - Settings App Navigation
+    
+    func openSettings() {
+        if let url = URL(string: UIApplication.openSettingsURLString) {
+            UIApplication.shared.open(url)
+        }
+    }
+}
+
+// MARK: - CLLocationManagerDelegate
+
+extension PermissionManager: CLLocationManagerDelegate {
+    func locationManager(_ manager: CLLocationManager, didChangeAuthorization status: CLAuthorizationStatus) {
+        DispatchQueue.main.async { [weak self] in
+            self?.locationStatus = status
+        }
+    }
+}
+
+// MARK: - UNUserNotificationCenterDelegate
+
+extension PermissionManager: UNUserNotificationCenterDelegate {
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound])
+    }
+    
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
+        // Handle notification actions
+        completionHandler()
+    }
+}

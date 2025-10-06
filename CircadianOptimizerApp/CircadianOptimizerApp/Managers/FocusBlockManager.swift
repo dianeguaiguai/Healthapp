@@ -53,7 +53,7 @@ class FocusBlockManager: ObservableObject {
     // MARK: - Smart Mode Baseline Initialization
     func initializeSmartModeBaseline() {
         // Only initialize once after onboarding
-        guard !UserDefaults.standard.bool(forKey: "smartModeInitialized") else { return }
+        guard !UserDefaults.standard.bool(forKey: UserPreferencesManager.Keys.smartModeInitialized) else { return }
 
         let prefs = UserPreferencesManager.shared
 
@@ -119,7 +119,7 @@ class FocusBlockManager: ObservableObject {
         saveActivityEnergyProfiles()
 
         // Mark as initialized
-        UserDefaults.standard.set(true, forKey: "smartModeInitialized")
+        UserDefaults.standard.set(true, forKey: UserPreferencesManager.Keys.smartModeInitialized)
 
         AppLogger.success("Smart Mode baseline initialized with user's energy patterns", category: .energy)
         AppLogger.debug("Peak hours: \(prefs.personalEnergyPeaks)", category: .energy)

@@ -3,6 +3,7 @@ import UserNotifications
 
 struct NotificationSettingsSheet: View {
     @ObservedObject var notificationManager: NotificationManager
+    @ObservedObject var permissionManager = PermissionManager.shared
     @Environment(\.dismiss) private var dismiss
     
     var body: some View {
@@ -28,7 +29,7 @@ struct NotificationSettingsSheet: View {
                     .padding(.top)
                     
                     // Permission Status
-                    if notificationManager.authorizationStatus != .authorized {
+                    if permissionManager.notificationStatus != .authorized {
                         VStack(spacing: 12) {
                             HStack {
                                 Image(systemName: "exclamationmark.triangle.fill")
@@ -44,7 +45,7 @@ struct NotificationSettingsSheet: View {
                                 .multilineTextAlignment(.center)
                             
                             Button(action: {
-                                notificationManager.requestNotificationPermission()
+                                permissionManager.requestNotificationPermission()
                             }) {
                                 Text("Enable Notifications")
                                     .font(.headline)
@@ -62,7 +63,7 @@ struct NotificationSettingsSheet: View {
                     }
                     
                     // Notification Categories
-                    if notificationManager.authorizationStatus == .authorized {
+                    if permissionManager.notificationStatus == .authorized {
                         VStack(spacing: 16) {
                             // Master Toggle
                             VStack(spacing: 12) {
@@ -75,9 +76,9 @@ struct NotificationSettingsSheet: View {
                                             .foregroundColor(.secondary)
                                     }
                                     Spacer()
-                                    Toggle("", isOn: $notificationManager.notificationsEnabled)
+                                    Toggle("", isOn: $permissionManager.notificationsEnabled)
                                         .toggleStyle(SwitchToggleStyle(tint: .blue))
-                                        .onChange(of: notificationManager.notificationsEnabled) { _, _ in
+                                        .onChange(of: permissionManager.notificationsEnabled) { _, _ in
                                             notificationManager.saveUserPreferences()
                                         }
                                 }
@@ -87,7 +88,7 @@ struct NotificationSettingsSheet: View {
                             }
                             
                             // Individual Categories
-                            if notificationManager.notificationsEnabled {
+                            if permissionManager.notificationsEnabled {
                                 VStack(spacing: 12) {
                                     ForEach(NotificationManager.NotificationCategory.allCases, id: \.rawValue) { category in
                                         NotificationCategoryRow(
@@ -160,7 +161,7 @@ struct NotificationSettingsSheet: View {
             }
         }
         .onAppear {
-            notificationManager.checkAuthorizationStatus()
+            permissionManager.checkAllPermissionStatuses()
         }
     }
     
@@ -169,30 +170,30 @@ struct NotificationSettingsSheet: View {
     private func getCategoryEnabled(_ category: NotificationManager.NotificationCategory) -> Bool {
         switch category {
         case .energyDip:
-            return notificationManager.energyDipNotifications
+            return permissionManager.energyDipNotifications
         case .mealTime:
-            return notificationManager.mealTimeNotifications
+            return permissionManager.mealTimeNotifications
         case .focusBlock:
-            return notificationManager.focusBlockReminders
+            return permissionManager.focusBlockReminders
         case .streak:
-            return notificationManager.streakReminders
+            return permissionManager.streakReminders
         case .sleepDebt:
-            return notificationManager.sleepDebtAlerts
+            return permissionManager.sleepDebtAlerts
         }
     }
     
     private func setCategoryEnabled(_ category: NotificationManager.NotificationCategory, enabled: Bool) {
         switch category {
         case .energyDip:
-            notificationManager.energyDipNotifications = enabled
+            permissionManager.energyDipNotifications = enabled
         case .mealTime:
-            notificationManager.mealTimeNotifications = enabled
+            permissionManager.mealTimeNotifications = enabled
         case .focusBlock:
-            notificationManager.focusBlockReminders = enabled
+            permissionManager.focusBlockReminders = enabled
         case .streak:
-            notificationManager.streakReminders = enabled
+            permissionManager.streakReminders = enabled
         case .sleepDebt:
-            notificationManager.sleepDebtAlerts = enabled
+            permissionManager.sleepDebtAlerts = enabled
         }
         notificationManager.saveUserPreferences()
     }

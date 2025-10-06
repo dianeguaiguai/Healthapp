@@ -9,16 +9,11 @@ class NotificationManager: NSObject, ObservableObject {
     // MARK: - Published Properties
     
     @Published var authorizationStatus: UNAuthorizationStatus = .notDetermined
-    @Published var notificationsEnabled: Bool = true
-    @Published var energyDipNotifications: Bool = true
-    @Published var mealTimeNotifications: Bool = true
-    @Published var focusBlockReminders: Bool = true
-    @Published var streakReminders: Bool = true
-    @Published var sleepDebtAlerts: Bool = true
     
     // MARK: - Private Properties
     
     private let center = UNUserNotificationCenter.current()
+    private let permissionManager = PermissionManager.shared
     private var focusBlockManager: FocusBlockManager?
     private var healthKitManager: HealthKitManager?
     
@@ -58,8 +53,8 @@ class NotificationManager: NSObject, ObservableObject {
         super.init()
         
         center.delegate = self
-        loadUserPreferences()
         setupNotificationCategories()
+        checkAuthorizationStatus()
     }
     
     // MARK: - Manager Setup
@@ -75,17 +70,7 @@ class NotificationManager: NSObject, ObservableObject {
     // MARK: - Permission Management
     
     func requestNotificationPermission() {
-        center.requestAuthorization(options: [.alert, .badge, .sound]) { [weak self] granted, error in
-            DispatchQueue.main.async {
-                if granted {
-                    self?.authorizationStatus = .authorized
-                    AppLogger.success("Notification permission granted", category: .general)
-                } else {
-                    self?.authorizationStatus = .denied
-                    AppLogger.warning("Notification permission denied: \(error?.localizedDescription ?? "Unknown error")", category: .general)
-                }
-            }
-        }
+        permissionManager.requestNotificationPermission()
     }
     
     func checkAuthorizationStatus() {
@@ -100,7 +85,7 @@ class NotificationManager: NSObject, ObservableObject {
     
     /// Schedule all smart notifications based on user preferences and current state
     func scheduleSmartNotifications() {
-        guard authorizationStatus == .authorized && notificationsEnabled else {
+        guard authorizationStatus == .authorized && permissionManager.notificationsEnabled else {
             AppLogger.info("Notifications not authorized or disabled", category: .general)
             return
         }
@@ -121,7 +106,7 @@ class NotificationManager: NSObject, ObservableObject {
     // MARK: - Energy Dip Notifications
     
     private func scheduleEnergyDipNotifications() {
-        guard energyDipNotifications else { return }
+        guard permissionManager.energyDipNotifications else { return }
         
         let calendar = Calendar.current
         let now = Date()
@@ -160,7 +145,7 @@ class NotificationManager: NSObject, ObservableObject {
     // MARK: - Meal Time Notifications
     
     private func scheduleMealTimeNotifications() {
-        guard mealTimeNotifications else { return }
+        guard permissionManager.mealTimeNotifications else { return }
         
         let calendar = Calendar.current
         let now = Date()
@@ -231,7 +216,7 @@ class NotificationManager: NSObject, ObservableObject {
     // MARK: - Focus Block Reminders
     
     private func scheduleFocusBlockReminders() {
-        guard focusBlockReminders else { return }
+        guard permissionManager.focusBlockReminders else { return }
         
         let calendar = Calendar.current
         let now = Date()
@@ -275,7 +260,7 @@ class NotificationManager: NSObject, ObservableObject {
     // MARK: - Streak Reminders
     
     private func scheduleStreakReminders() {
-        guard streakReminders else { return }
+        guard permissionManager.streakReminders else { return }
         
         let calendar = Calendar.current
         let now = Date()
@@ -313,7 +298,7 @@ class NotificationManager: NSObject, ObservableObject {
     // MARK: - Sleep Debt Alerts
     
     private func scheduleSleepDebtAlerts() {
-        guard sleepDebtAlerts else { return }
+        guard permissionManager.sleepDebtAlerts else { return }
         
         // Only schedule if we have HealthKit data and sleep debt
         guard let healthKit = healthKitManager,
@@ -368,23 +353,8 @@ class NotificationManager: NSObject, ObservableObject {
     
     // MARK: - User Preferences
     
-    private func loadUserPreferences() {
-        notificationsEnabled = UserDefaults.standard.object(forKey: "notificationsEnabled") as? Bool ?? true
-        energyDipNotifications = UserDefaults.standard.object(forKey: "energyDipNotifications") as? Bool ?? true
-        mealTimeNotifications = UserDefaults.standard.object(forKey: "mealTimeNotifications") as? Bool ?? true
-        focusBlockReminders = UserDefaults.standard.object(forKey: "focusBlockReminders") as? Bool ?? true
-        streakReminders = UserDefaults.standard.object(forKey: "streakReminders") as? Bool ?? true
-        sleepDebtAlerts = UserDefaults.standard.object(forKey: "sleepDebtAlerts") as? Bool ?? true
-    }
-    
     func saveUserPreferences() {
-        UserDefaults.standard.set(notificationsEnabled, forKey: "notificationsEnabled")
-        UserDefaults.standard.set(energyDipNotifications, forKey: "energyDipNotifications")
-        UserDefaults.standard.set(mealTimeNotifications, forKey: "mealTimeNotifications")
-        UserDefaults.standard.set(focusBlockReminders, forKey: "focusBlockReminders")
-        UserDefaults.standard.set(streakReminders, forKey: "streakReminders")
-        UserDefaults.standard.set(sleepDebtAlerts, forKey: "sleepDebtAlerts")
-        
+        // Preferences are now managed by PermissionManager
         // Reschedule notifications when preferences change
         scheduleSmartNotifications()
     }

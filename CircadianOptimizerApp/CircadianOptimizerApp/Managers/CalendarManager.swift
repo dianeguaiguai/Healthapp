@@ -59,7 +59,7 @@ class CalendarManager: ObservableObject {
 
     func addFocusBlockToCalendar(_ focusBlock: FocusBlockManager.FocusBlock) -> String? {
         // Check if user has enabled calendar sync
-        guard UserDefaults.standard.bool(forKey: "calendarSyncEnabled") else {
+        guard PermissionManager.shared.calendarEnabled else {
             AppLogger.debug("Calendar sync disabled by user", category: .calendar)
             return nil
         }
@@ -133,7 +133,7 @@ class CalendarManager: ObservableObject {
 
     func removeFocusBlockFromCalendar(_ focusBlock: FocusBlockManager.FocusBlock) -> Bool {
         // Check if user has enabled calendar sync
-        guard UserDefaults.standard.bool(forKey: "calendarSyncEnabled") else {
+        guard PermissionManager.shared.calendarEnabled else {
             AppLogger.debug("Calendar sync disabled by user", category: .calendar)
             return true // Return true since deletion "succeeded" (no action needed)
         }
