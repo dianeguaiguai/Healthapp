@@ -32,6 +32,11 @@ class FocusBlockManager: ObservableObject {
     private var activityEnergyScoreCache: [String: (score: Double, timestamp: Date)] = [:]
     private let cacheValidityDuration: TimeInterval = 60 // Cache valid for 1 minute
 
+    // Adaptive learning system
+    @Published var currentLearningStage: LearningStage = .unified
+    private var cachedSystemMetrics: SystemMetrics?
+    private var lastMetricsCalculation: Date?
+
     init(calendarManager: CalendarManager? = nil, healthKitManager: HealthKitManager? = nil) {
         self.calendarManager = calendarManager
         self.healthKitManager = healthKitManager
@@ -336,19 +341,64 @@ class FocusBlockManager: ObservableObject {
         var avgReportedScore: Double
         var samples: Int
         var lastUpdated: Date
+        var feedbackHistory: [FeedbackDataPoint]  // NEW: Full feedback history with metadata
+
+        private let maxHistorySize = 200  // Cap history to prevent unbounded growth
 
         init(hour: Int) {
             self.hour = hour
             self.avgReportedScore = 3.0 // Default to middle energy
             self.samples = 0
             self.lastUpdated = Date()
+            self.feedbackHistory = []
         }
 
-        mutating func addFeedback(score: Int) {
-            let weight = 1.0
-            let timeDecayFactor = max(0.1, 1.0 - (Date().timeIntervalSince(lastUpdated) / AppConstants.Duration.hours(30 * 24))) // 30 day decay
+        // MARK: - Custom Decoding (for backward compatibility)
+        enum CodingKeys: String, CodingKey {
+            case hour, avgReportedScore, samples, lastUpdated, feedbackHistory
+        }
 
-            avgReportedScore = (avgReportedScore * Double(samples) * timeDecayFactor + Double(score) * weight) / (Double(samples) * timeDecayFactor + weight)
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            hour = try container.decode(Int.self, forKey: .hour)
+            avgReportedScore = try container.decode(Double.self, forKey: .avgReportedScore)
+            samples = try container.decode(Int.self, forKey: .samples)
+            lastUpdated = try container.decode(Date.self, forKey: .lastUpdated)
+
+            // Backward compatibility: feedbackHistory is optional, default to empty array
+            feedbackHistory = (try? container.decode([FeedbackDataPoint].self, forKey: .feedbackHistory)) ?? []
+        }
+
+        // MARK: - Legacy addFeedback (kept for backward compatibility)
+        mutating func addFeedback(score: Int) {
+            // Create a simple FeedbackDataPoint with minimal metadata
+            let dataPoint = FeedbackDataPoint(
+                timestamp: Date(),
+                energyScore: score,
+                duration: nil,  // Unknown duration for legacy calls
+                contextTags: [],
+                performanceScore: nil,
+                source: .focusBlock  // Assume focus block for legacy
+            )
+
+            addFeedback(dataPoint)
+        }
+
+        // MARK: - New addFeedback with full metadata
+        mutating func addFeedback(_ dataPoint: FeedbackDataPoint) {
+            // Add to history
+            feedbackHistory.append(dataPoint)
+
+            // Cap history size to prevent unbounded growth
+            if feedbackHistory.count > maxHistorySize {
+                feedbackHistory.removeFirst()
+            }
+
+            // Update legacy fields for backward compatibility
+            let weight = 1.0
+            let timeDecayFactor = max(0.1, 1.0 - (Date().timeIntervalSince(lastUpdated) / AppConstants.Duration.hours(30 * 24)))
+
+            avgReportedScore = (avgReportedScore * Double(samples) * timeDecayFactor + Double(dataPoint.energyScore) * weight) / (Double(samples) * timeDecayFactor + weight)
             samples += 1
             lastUpdated = Date()
         }
@@ -809,10 +859,25 @@ class FocusBlockManager: ObservableObject {
     }
 
     private func updateEnergyProfile(for hour: Int, with energyLevel: Int) {
+        // Legacy method - create basic FeedbackDataPoint
+        let dataPoint = FeedbackDataPoint(
+            timestamp: Date(),
+            energyScore: energyLevel,
+            duration: nil,
+            contextTags: [],
+            performanceScore: nil,
+            source: .focusBlock
+        )
+
+        updateEnergyProfile(for: hour, with: dataPoint)
+    }
+
+    // NEW: Update with full feedback metadata
+    private func updateEnergyProfile(for hour: Int, with dataPoint: FeedbackDataPoint) {
         if energyProfiles[hour] == nil {
             energyProfiles[hour] = EnergyProfile(hour: hour)
         }
-        energyProfiles[hour]?.addFeedback(score: energyLevel)
+        energyProfiles[hour]?.addFeedback(dataPoint)
         saveEnergyProfiles()
 
         // Invalidate cache for this hour
@@ -842,15 +907,21 @@ class FocusBlockManager: ObservableObject {
             onboardingAdjustedScore = max(AppConstants.SleepDebt.minimumEnergyScore, onboardingAdjustedScore - sleepPenalty)
         }
 
-        // 4. Try user feedback (grows with more samples)
+        // 4. Apply adaptive learning (stage-aware user feedback)
         let finalScore: Double
         if let userProfile = energyProfiles[hour], userProfile.samples > 0 {
+            // Get current learning stage
+            let stage = getCurrentLearningStage()
+
+            // Calculate user feedback score using stage-specific algorithm
+            let userFeedbackScore = getUserFeedbackScore(profile: userProfile, stage: stage, hour: hour)
+
             // Dynamic blending ratio: start with 10% user data, grow to 35% with more samples
             let maxUserWeight = 0.35
             let blendRatio = min(maxUserWeight, Double(userProfile.samples) / 20.0 * maxUserWeight)
 
-            // Blend: Sleep-adjusted onboarding base + User feedback
-            finalScore = (1.0 - blendRatio) * onboardingAdjustedScore + blendRatio * userProfile.avgReportedScore
+            // Blend: Sleep-adjusted onboarding base + Stage-aware user feedback
+            finalScore = (1.0 - blendRatio) * onboardingAdjustedScore + blendRatio * userFeedbackScore
         } else {
             // No user feedback yet, return sleep-adjusted onboarding score
             finalScore = onboardingAdjustedScore
@@ -860,6 +931,64 @@ class FocusBlockManager: ObservableObject {
         energyScoreCache[hour] = (finalScore, Date())
 
         return finalScore
+    }
+
+    // MARK: - Adaptive Learning System
+
+    /// Get current learning stage based on system metrics
+    func getCurrentLearningStage() -> LearningStage {
+        // Recalculate metrics every 5 minutes or on first call
+        let shouldRecalculate = lastMetricsCalculation == nil ||
+            Date().timeIntervalSince(lastMetricsCalculation!) > 300
+
+        if shouldRecalculate {
+            cachedSystemMetrics = LearningStageEngine.calculateMetrics(from: energyProfiles)
+            lastMetricsCalculation = Date()
+
+            let newStage = cachedSystemMetrics?.determineLearningStage() ?? .unified
+            if newStage != currentLearningStage {
+                currentLearningStage = newStage
+                AppLogger.info("Learning stage upgraded to: \(newStage.displayName)", category: .energy)
+            }
+        }
+
+        return currentLearningStage
+    }
+
+    /// Get system metrics (for UI display)
+    func getSystemMetrics() -> SystemMetrics {
+        if cachedSystemMetrics == nil {
+            _ = getCurrentLearningStage()  // Trigger calculation
+        }
+        return cachedSystemMetrics ?? SystemMetrics(
+            totalSamples: 0,
+            hoursCovered: 0,
+            contextTagUsage: 0,
+            avgSamplesPerHour: 0,
+            focusBlockRatio: 0,
+            recentActivityDays: 0
+        )
+    }
+
+    /// Calculate user feedback score using stage-specific algorithm
+    private func getUserFeedbackScore(profile: EnergyProfile, stage: LearningStage, hour: Int) -> Double {
+        let feedbackHistory = profile.feedbackHistory
+
+        switch stage {
+        case .unified:
+            return AdaptiveLearningAlgorithms.calculateUnifiedScore(feedbackHistory: feedbackHistory)
+
+        case .qualityWeighted:
+            return AdaptiveLearningAlgorithms.calculateQualityWeightedScore(feedbackHistory: feedbackHistory)
+
+        case .contextAware:
+            let currentDayOfWeek = Calendar.current.component(.weekday, from: Date())
+            return AdaptiveLearningAlgorithms.calculateContextAwareScore(
+                feedbackHistory: feedbackHistory,
+                currentDayOfWeek: currentDayOfWeek,
+                hour: hour
+            )
+        }
     }
 
     func getTCMEnergyScore(for hour: Int) -> Double {
@@ -966,11 +1095,21 @@ class FocusBlockManager: ObservableObject {
             focusBlocks[index].feedbackSubmittedAt = Date()
             saveFocusBlocks()
 
-            // Update general energy profile
-            updateEnergyProfile(for: hour, with: energyLevel)
+            // Create comprehensive FeedbackDataPoint with all metadata
+            let dataPoint = FeedbackDataPoint(
+                timestamp: Date(),
+                energyScore: energyLevel,
+                duration: block.actualDuration ?? block.duration,
+                contextTags: contextTags,
+                performanceScore: nil,  // TODO: Add performance when collected
+                source: .focusBlock
+            )
+
+            // Update general energy profile with full metadata
+            updateEnergyProfile(for: hour, with: dataPoint)
 
             // Update activity-specific energy profile
-            updateActivityEnergyProfile(for: block.type, hour: hour, energyLevel: energyLevel)
+            updateActivityEnergyProfile(for: block.type, hour: hour, dataPoint: dataPoint)
 
             // Capture AFTER state for general energy profile
             let afterGeneralProfile = energyProfiles[hour]!
@@ -1053,7 +1192,49 @@ class FocusBlockManager: ObservableObject {
         }
     }
 
+    /// Submit quick energy check-in (from QuickEnergyCheckSection)
+    ///
+    /// This method allows users to log their current energy without a focus block.
+    /// Check-ins feed into the adaptive learning system with lower confidence weight.
+    func submitQuickCheckIn(energyLevel: Int) {
+        let hour = Calendar.current.component(.hour, from: Date())
+
+        // Create FeedbackDataPoint for check-in
+        let dataPoint = FeedbackDataPoint(
+            timestamp: Date(),
+            energyScore: energyLevel,
+            duration: nil,  // No duration for check-ins
+            contextTags: [],
+            performanceScore: nil,
+            source: .quickCheckIn  // Mark as check-in
+        )
+
+        // Update energy profile (only general, not activity-specific)
+        updateEnergyProfile(for: hour, with: dataPoint)
+
+        // Log check-in
+        AppLogger.info("Quick check-in submitted: \(energyLevel)/5 at \(hour):00", category: .feedback)
+
+        // Invalidate learning stage cache (new data may trigger stage upgrade)
+        lastMetricsCalculation = nil
+    }
+
     private func updateActivityEnergyProfile(for activityType: FocusBlockType, hour: Int, energyLevel: Int) {
+        // Legacy method - create basic FeedbackDataPoint
+        let dataPoint = FeedbackDataPoint(
+            timestamp: Date(),
+            energyScore: energyLevel,
+            duration: nil,
+            contextTags: [],
+            performanceScore: nil,
+            source: .focusBlock
+        )
+
+        updateActivityEnergyProfile(for: activityType, hour: hour, dataPoint: dataPoint)
+    }
+
+    // NEW: Update with full feedback metadata
+    private func updateActivityEnergyProfile(for activityType: FocusBlockType, hour: Int, dataPoint: FeedbackDataPoint) {
         if activityEnergyProfiles[activityType] == nil {
             activityEnergyProfiles[activityType] = [:]
         }
@@ -1062,7 +1243,7 @@ class FocusBlockManager: ObservableObject {
             activityEnergyProfiles[activityType]![hour] = EnergyProfile(hour: hour)
         }
 
-        activityEnergyProfiles[activityType]![hour]?.addFeedback(score: energyLevel)
+        activityEnergyProfiles[activityType]![hour]?.addFeedback(dataPoint)
         saveActivityEnergyProfiles()
 
         // Invalidate cache for this activity and hour

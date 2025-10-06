@@ -2,9 +2,13 @@ import Foundation
 import SwiftUI
 
 struct QuickEnergyCheckSection: View {
+    @ObservedObject var focusBlockManager: FocusBlockManager
     @State private var selectedEnergyRating: Int? = nil
     @State private var lastCheckTime: Date = Date()
     @State private var showingCheckAnimation = false
+
+    // Auto-reset timer
+    private let timer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
 
     var body: some View {
         CardView {
@@ -79,16 +83,23 @@ struct QuickEnergyCheckSection: View {
                             }
                         }
 
-                        Button("Check Again") {
-                            resetEnergyCheck()
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .tint(.primaryRed)
+                        // Auto-reset message (no manual button needed)
+                        Text("Available again in \(getNextCheckTime())")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
                     }
                 }
             }
             .padding(20)
+        }
+        .onReceive(timer) { _ in
+            // Auto-reset after 2 hours
+            if selectedEnergyRating != nil {
+                let timeSinceLastCheck = Date().timeIntervalSince(lastCheckTime)
+                if timeSinceLastCheck > (2 * 60 * 60) {
+                    resetEnergyCheck()
+                }
+            }
         }
     }
 
@@ -107,16 +118,16 @@ struct QuickEnergyCheckSection: View {
     private func saveEnergyRating(_ rating: Int) {
         lastCheckTime = Date()
 
-        // Save to UserDefaults for persistence
+        // Submit to FocusBlockManager (feeds into adaptive learning system)
+        focusBlockManager.submitQuickCheckIn(energyLevel: rating)
+
+        // Save to UserDefaults for UI persistence
         let key = "energyRating_\(DateFormatterCache.dateKey.string(from: Date()))"
         UserDefaults.standard.set(rating, forKey: key)
         UserDefaults.standard.set(Date(), forKey: "lastEnergyCheckTime")
 
         // Record activity for streak tracking
         StreakManager.shared.recordActivity()
-
-        // Could also send to analytics or learning system here
-        AppLogger.info("Energy rating saved: \(rating) at \(lastCheckTime)", category: .energy)
     }
 
     private func getLastCheckTime() -> Date? {

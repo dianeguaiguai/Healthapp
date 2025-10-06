@@ -168,6 +168,14 @@ struct ProfileView: View {
                 }
                 .padding(.horizontal, 24)
 
+                // Feedback Contribution Statistics
+                FeedbackContributionCard(focusBlockManager: focusBlockManager)
+                    .padding(.horizontal, 24)
+
+                // Learning Stage Progress
+                LearningStageCard(focusBlockManager: focusBlockManager)
+                    .padding(.horizontal, 24)
+
                 // Settings Sections
                 VStack(alignment: .leading, spacing: 16) {
                     Text("Preferences")

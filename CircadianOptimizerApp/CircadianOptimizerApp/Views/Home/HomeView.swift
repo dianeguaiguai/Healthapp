@@ -92,13 +92,16 @@ struct HomeView: View {
                     selectedTab: $selectedTab
                 )
 
+                // Section 3.5: Quick Feedback Widget (Shows blocks needing feedback)
+                QuickFeedbackWidget(focusBlockManager: focusBlockManager)
+
                 // Section 4: Daily Progress Ring
                 DailyProgressSection(
                     focusBlockManager: focusBlockManager
                 )
 
                 // Section 5: Quick Energy Check
-                QuickEnergyCheckSection()
+                QuickEnergyCheckSection(focusBlockManager: focusBlockManager)
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 100)
