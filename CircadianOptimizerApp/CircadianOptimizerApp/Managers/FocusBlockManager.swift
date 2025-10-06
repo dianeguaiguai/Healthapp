@@ -26,6 +26,11 @@ class FocusBlockManager: ObservableObject {
     // Feedback trigger - increments when a block is stopped to trigger feedback check
     @Published var feedbackTrigger: Int = 0
 
+    // Energy score caching to prevent redundant calculations
+    private var energyScoreCache: [Int: (score: Double, timestamp: Date)] = [:]
+    private var activityEnergyScoreCache: [String: (score: Double, timestamp: Date)] = [:]
+    private let cacheValidityDuration: TimeInterval = 60 // Cache valid for 1 minute
+
     init(calendarManager: CalendarManager? = nil) {
         self.calendarManager = calendarManager
         loadFocusBlocks()
@@ -803,9 +808,19 @@ class FocusBlockManager: ObservableObject {
         }
         energyProfiles[hour]?.addFeedback(score: energyLevel)
         saveEnergyProfiles()
+
+        // Invalidate cache for this hour
+        energyScoreCache.removeValue(forKey: hour)
     }
 
     func getUserEnergyScore(for hour: Int) -> Double {
+        // Check cache first
+        if let cached = energyScoreCache[hour],
+           Date().timeIntervalSince(cached.timestamp) < cacheValidityDuration {
+            return cached.score
+        }
+
+        // Calculate score
         // 1. Base TCM energy score
         let systemScore = getTCMEnergyScore(for: hour)
 
@@ -814,30 +829,23 @@ class FocusBlockManager: ObservableObject {
         let onboardingAdjustedScore = systemScore + (onboardingAdjustment * 0.50)
 
         // 3. Try user feedback (grows with more samples)
-        guard let userProfile = energyProfiles[hour], userProfile.samples > 0 else {
+        let finalScore: Double
+        if let userProfile = energyProfiles[hour], userProfile.samples > 0 {
+            // Dynamic blending ratio: start with 10% user data, grow to 35% with more samples
+            let maxUserWeight = 0.35
+            let blendRatio = min(maxUserWeight, Double(userProfile.samples) / 20.0 * maxUserWeight)
+
+            // Blend: Onboarding-adjusted base + User feedback
+            finalScore = (1.0 - blendRatio) * onboardingAdjustedScore + blendRatio * userProfile.avgReportedScore
+        } else {
             // No user feedback yet, return onboarding-adjusted score
-            AppLogger.debug("General energy score for \(hour):00 (no feedback yet)", category: .energy)
-            AppLogger.debug("TCM base: \(String(format: "%.2f", systemScore))", category: .energy)
-            AppLogger.debug("+ Onboarding adjustment: \(String(format: "%.2f", onboardingAdjustment * 0.50))", category: .energy)
-            AppLogger.debug("= Final: \(String(format: "%.2f", onboardingAdjustedScore))", category: .energy)
-            return onboardingAdjustedScore
+            finalScore = onboardingAdjustedScore
         }
 
-        // Dynamic blending ratio: start with 10% user data, grow to 35% with more samples
-        let maxUserWeight = 0.35
-        let blendRatio = min(maxUserWeight, Double(userProfile.samples) / 20.0 * maxUserWeight)
+        // Cache the result
+        energyScoreCache[hour] = (finalScore, Date())
 
-        // Blend: Onboarding-adjusted base + User feedback
-        let blendedScore = (1.0 - blendRatio) * onboardingAdjustedScore + blendRatio * userProfile.avgReportedScore
-
-        AppLogger.debug("General energy score for \(hour):00", category: .energy)
-        AppLogger.debug("TCM base: \(String(format: "%.2f", systemScore))", category: .energy)
-        AppLogger.debug("+ Onboarding adjustment: \(String(format: "%.2f", onboardingAdjustment * 0.50))", category: .energy)
-        AppLogger.debug("→ Onboarding-adjusted: \(String(format: "%.2f", onboardingAdjustedScore))", category: .energy)
-        AppLogger.debug("+ Feedback (\(userProfile.samples) samples, \(String(format: "%.1f%%", blendRatio*100))): \(String(format: "%.2f", userProfile.avgReportedScore))", category: .energy)
-        AppLogger.debug("= Final: \(String(format: "%.2f", blendedScore))", category: .energy)
-
-        return blendedScore
+        return finalScore
     }
 
     func getTCMEnergyScore(for hour: Int) -> Double {
@@ -1042,9 +1050,23 @@ class FocusBlockManager: ObservableObject {
 
         activityEnergyProfiles[activityType]![hour]?.addFeedback(score: energyLevel)
         saveActivityEnergyProfiles()
+
+        // Invalidate cache for this activity and hour
+        let cacheKey = "\(activityType.rawValue)_\(hour)"
+        activityEnergyScoreCache.removeValue(forKey: cacheKey)
+        // Also invalidate general cache since activity scores may affect it
+        energyScoreCache.removeValue(forKey: hour)
     }
 
     func getUserActivityEnergyScore(for activityType: FocusBlockType, hour: Int) -> Double {
+        // Check cache first
+        let cacheKey = "\(activityType.rawValue)_\(hour)"
+        if let cached = activityEnergyScoreCache[cacheKey],
+           Date().timeIntervalSince(cached.timestamp) < cacheValidityDuration {
+            return cached.score
+        }
+
+        // Calculate score
         // 1. Base TCM energy score
         let systemScore = getTCMEnergyScore(for: hour)
 
@@ -1053,24 +1075,22 @@ class FocusBlockManager: ObservableObject {
         let onboardingScore = systemScore + onboardingAdjustment
 
         // 3. Try activity-specific user feedback (grows with more samples)
+        let finalScore: Double
         if let activityProfile = activityEnergyProfiles[activityType]?[hour], activityProfile.samples > 0 {
             let maxFeedbackWeight = 0.35
             let feedbackWeight = min(maxFeedbackWeight, Double(activityProfile.samples) / 15.0 * maxFeedbackWeight)
 
             // Blend: Onboarding-adjusted base + User feedback
-            let blendedScore = (1.0 - feedbackWeight) * onboardingScore + feedbackWeight * activityProfile.avgReportedScore
-
-            AppLogger.debug("Energy score for \(activityType.rawValue) at \(hour):00", category: .energy)
-            AppLogger.debug("TCM base: \(String(format: "%.2f", systemScore))", category: .energy)
-            AppLogger.debug("+ Onboarding: \(String(format: "%.2f", onboardingAdjustment)) → \(String(format: "%.2f", onboardingScore))", category: .energy)
-            AppLogger.debug("+ Feedback (\(activityProfile.samples) samples, \(String(format: "%.1f%%", feedbackWeight*100))): \(String(format: "%.2f", activityProfile.avgReportedScore))", category: .energy)
-            AppLogger.debug("= Final: \(String(format: "%.2f", blendedScore))", category: .energy)
-
-            return blendedScore
+            finalScore = (1.0 - feedbackWeight) * onboardingScore + feedbackWeight * activityProfile.avgReportedScore
+        } else {
+            // 4. Fall back to general personalized score if no activity-specific data
+            finalScore = getUserEnergyScore(for: hour) + (onboardingAdjustment * 0.50)  // Apply 50% of onboarding adjustment
         }
 
-        // 4. Fall back to general personalized score if no activity-specific data
-        return getUserEnergyScore(for: hour) + (onboardingAdjustment * 0.50)  // Apply 50% of onboarding adjustment
+        // Cache the result
+        activityEnergyScoreCache[cacheKey] = (finalScore, Date())
+
+        return finalScore
     }
 
     // MARK: - Onboarding Data Integration

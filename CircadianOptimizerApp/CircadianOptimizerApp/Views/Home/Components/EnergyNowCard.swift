@@ -69,8 +69,8 @@ struct EnergyNowCard: View {
                             .lineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)
 
-                        // Activity Suggestion
-                        Text(getCurrentTCMPhase().description)
+                        // Activity Suggestion - adaptive based on mode
+                        Text(getCurrentEnergyDescription())
                             .font(.caption)
                             .foregroundColor(.secondary)
                             .lineLimit(2)
@@ -432,6 +432,35 @@ struct EnergyNowCard: View {
         case 0..<2: return "planning tasks"
         case 10..<12: return "creative work"
         default: return "recovery"
+        }
+    }
+
+    private func getCurrentEnergyDescription() -> String {
+        if energyDisplayMode {
+            // Smart mode - description based on actual energy score
+            let hour = Calendar.current.component(.hour, from: currentTime)
+            let energyScore = focusBlockManager.getUserEnergyScore(for: hour)
+            let energyLevel = convertEnergyScoreToLevel(energyScore)
+
+            switch energyLevel {
+            case "High":
+                return "Excellent time for challenging and demanding tasks"
+            case "Medium-High":
+                return "Good for focus work, meetings, and complex tasks"
+            case "Medium":
+                return "Suitable for moderate activities and planning"
+            case "Medium-Low":
+                return "Best for lighter tasks and routine work"
+            case "Low":
+                return "Consider breaks, easy tasks, or delegation"
+            case "Very Low":
+                return "Time to rest and recharge your energy"
+            default:
+                return "Monitor your energy and plan accordingly"
+            }
+        } else {
+            // TCM mode - use traditional TCM phase description
+            return getCurrentTCMPhase().description
         }
     }
 }
