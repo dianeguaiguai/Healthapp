@@ -161,8 +161,8 @@ struct QuickEnergyCheckSection: View {
             return "now"
         }
 
-        let hours = Int(timeUntilNext) / 3600
-        let minutes = Int(timeUntilNext) % 3600 / 60
+        let hours = Int(timeUntilNext) / Int(AppConstants.Duration.oneHour)
+        let minutes = Int(timeUntilNext) % Int(AppConstants.Duration.oneHour) / 60
 
         if hours > 0 {
             return "\(hours)h \(minutes)m"

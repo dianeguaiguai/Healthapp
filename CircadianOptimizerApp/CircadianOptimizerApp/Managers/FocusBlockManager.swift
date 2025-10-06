@@ -335,7 +335,7 @@ class FocusBlockManager: ObservableObject {
 
         mutating func addFeedback(score: Int) {
             let weight = 1.0
-            let timeDecayFactor = max(0.1, 1.0 - (Date().timeIntervalSince(lastUpdated) / (30 * 24 * 3600))) // 30 day decay
+            let timeDecayFactor = max(0.1, 1.0 - (Date().timeIntervalSince(lastUpdated) / AppConstants.Duration.hours(30 * 24))) // 30 day decay
 
             avgReportedScore = (avgReportedScore * Double(samples) * timeDecayFactor + Double(score) * weight) / (Double(samples) * timeDecayFactor + weight)
             samples += 1
@@ -750,7 +750,7 @@ class FocusBlockManager: ObservableObject {
         }
 
         // Fallback to now + 1 hour
-        return now.addingTimeInterval(3600)
+        return now.addingTimeInterval(AppConstants.Duration.oneHour)
     }
 
     func getTCMRecommendation(for time: Date) -> String {
@@ -870,7 +870,7 @@ class FocusBlockManager: ObservableObject {
         return focusBlocks.filter { block in
             let blockEndTime = block.actualEndTime
             return blockEndTime <= now && // Block has ended (includes blocks stopped at current second)
-                   now.timeIntervalSince(blockEndTime) < 3600 && // Within 1 hour of completion
+                   now.timeIntervalSince(blockEndTime) < AppConstants.Duration.oneHour && // Within 1 hour of completion
                    block.reportedEnergyLevel == nil // No feedback yet
         }
     }
@@ -1205,7 +1205,7 @@ class FocusBlockManager: ObservableObject {
     private func generateContextualPatternInsights() {
         let recentBlocks = focusBlocks.filter {
             $0.feedbackSubmittedAt != nil &&
-            Date().timeIntervalSince($0.feedbackSubmittedAt!) < 14 * 24 * 3600 // Last 2 weeks
+            Date().timeIntervalSince($0.feedbackSubmittedAt!) < AppConstants.Duration.hours(14 * 24) // Last 2 weeks
         }
 
         // Analyze coffee correlation
@@ -1274,7 +1274,7 @@ class FocusBlockManager: ObservableObject {
         let calendar = Calendar.current
         let recentBlocks = focusBlocks.filter {
             $0.feedbackSubmittedAt != nil &&
-            Date().timeIntervalSince($0.feedbackSubmittedAt!) < 28 * 24 * 3600 // Last 4 weeks
+            Date().timeIntervalSince($0.feedbackSubmittedAt!) < AppConstants.Duration.hours(28 * 24) // Last 4 weeks
         }
 
         var weekdayEnergyMap: [Int: [Int]] = [:] // weekday -> [energy levels]
@@ -1371,7 +1371,7 @@ class FocusBlockManager: ObservableObject {
         // Analyze recent patterns for context-based suggestions
         let recentBlocks = focusBlocks.filter {
             $0.feedbackSubmittedAt != nil &&
-            Date().timeIntervalSince($0.feedbackSubmittedAt!) < 7 * 24 * 3600 // Last week
+            Date().timeIntervalSince($0.feedbackSubmittedAt!) < AppConstants.Duration.hours(7 * 24) // Last week
         }
 
         let lowEnergyBlocks = recentBlocks.filter { ($0.reportedEnergyLevel ?? 3) < 3 }

@@ -178,10 +178,10 @@ class ScheduleManager {
                 id: UUID(),
                 title: "Deep Work Block 1",
                 startTime: deepWorkStart,
-                duration: 1.5 * 3600, // 1.5 hours
+                duration: AppConstants.Duration.hours(1.5),
                 tcmPhase: SmartRecommendationEngine.getTCMPhaseForHour((wakeHour + 2) % 24, focusBlockManager: focusBlockManager),
                 reason: "Most challenging cognitive tasks & strategic thinking - \(dayName)",
-                status: statusFor(start: deepWorkStart, duration: 1.5 * 3600),
+                status: statusFor(start: deepWorkStart, duration: AppConstants.Duration.hours(1.5)),
                 activityType: .deepWork
             )
 
@@ -190,10 +190,10 @@ class ScheduleManager {
                 id: UUID(),
                 title: "Administrative & Planning",
                 startTime: secondaryWorkStart,
-                duration: 1.5 * 3600, // 1.5 hours
+                duration: AppConstants.Duration.hours(1.5),
                 tcmPhase: SmartRecommendationEngine.getTCMPhaseForHour((wakeHour + 3) % 24, focusBlockManager: focusBlockManager),
                 reason: "Administrative tasks, meetings & project management - \(dayName)",
-                status: statusFor(start: secondaryWorkStart, duration: 1.5 * 3600),
+                status: statusFor(start: secondaryWorkStart, duration: AppConstants.Duration.hours(1.5)),
                 activityType: .administrative
             )
 
@@ -202,10 +202,10 @@ class ScheduleManager {
                 id: UUID(),
                 title: "NSDR & Recovery",
                 startTime: nsdrStart,
-                duration: 1 * 3600, // 1 hour
+                duration: AppConstants.Duration.oneHour,
                 tcmPhase: SmartRecommendationEngine.getTCMPhaseForHour((wakeHour + 6) % 24, focusBlockManager: focusBlockManager),
                 reason: "10-20 min Non-Sleep Deep Rest during natural dip - \(dayName)",
-                status: statusFor(start: nsdrStart, duration: 1 * 3600),
+                status: statusFor(start: nsdrStart, duration: AppConstants.Duration.oneHour),
                 activityType: .recovery
             )
 
@@ -214,10 +214,10 @@ class ScheduleManager {
                 id: UUID(),
                 title: "Light Tasks & Email",
                 startTime: lightTasksStart,
-                duration: 1 * 3600, // 1 hour
+                duration: AppConstants.Duration.oneHour,
                 tcmPhase: SmartRecommendationEngine.getTCMPhaseForHour((wakeHour + 7) % 24, focusBlockManager: focusBlockManager),
                 reason: "Email, communication & pre-exercise preparation - \(dayName)",
-                status: statusFor(start: lightTasksStart, duration: 1 * 3600),
+                status: statusFor(start: lightTasksStart, duration: AppConstants.Duration.oneHour),
                 activityType: .administrative
             )
 
@@ -226,10 +226,10 @@ class ScheduleManager {
                 id: UUID(),
                 title: "Exercise Peak",
                 startTime: exerciseStart,
-                duration: 2 * 3600, // 2 hours
+                duration: AppConstants.Duration.twoHours,
                 tcmPhase: SmartRecommendationEngine.getTCMPhaseForHour((wakeHour + 8) % 24, focusBlockManager: focusBlockManager),
                 reason: "Most intense physical activity - peak coordination & power - \(dayName)",
-                status: statusFor(start: exerciseStart, duration: 2 * 3600),
+                status: statusFor(start: exerciseStart, duration: AppConstants.Duration.twoHours),
                 activityType: .physical
             )
 
@@ -238,10 +238,10 @@ class ScheduleManager {
                 id: UUID(),
                 title: "Learning & Skills",
                 startTime: learningStart,
-                duration: 1.5 * 3600, // 1.5 hours
+                duration: AppConstants.Duration.hours(1.5),
                 tcmPhase: SmartRecommendationEngine.getTCMPhaseForHour((wakeHour + 10) % 24, focusBlockManager: focusBlockManager),
                 reason: "Skill practice, study & knowledge consolidation - \(dayName)",
-                status: statusFor(start: learningStart, duration: 1.5 * 3600),
+                status: statusFor(start: learningStart, duration: AppConstants.Duration.hours(1.5)),
                 activityType: .learning
             )
 

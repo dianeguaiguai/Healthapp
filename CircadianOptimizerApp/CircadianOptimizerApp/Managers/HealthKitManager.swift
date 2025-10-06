@@ -103,13 +103,12 @@ class HealthKitManager: ObservableObject {
                     self?.wakeTime = sleepSamples.last?.endDate
 
                     // Calculate sleep debt (assuming 8 hours target)
-                    let targetSleep: TimeInterval = 8 * 3600
-                    self?.sleepDebt = max(0, targetSleep - totalSleep)
+                    self?.sleepDebt = max(0, AppConstants.Sleep.targetHours - totalSleep)
 
                     // Determine sleep quality
-                    if totalSleep >= 7.5 * 3600 {
+                    if totalSleep >= AppConstants.Sleep.optimalHours {
                         self?.sleepQuality = "Good"
-                    } else if totalSleep >= 6 * 3600 {
+                    } else if totalSleep >= AppConstants.Sleep.minimumHours {
                         self?.sleepQuality = "Fair"
                     } else {
                         self?.sleepQuality = "Poor"

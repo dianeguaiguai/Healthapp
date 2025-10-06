@@ -366,8 +366,8 @@ struct EnergyNowCard: View {
     }
 
     private func formatTimeRemaining(_ timeInterval: TimeInterval) -> String {
-        let hours = Int(timeInterval) / 3600
-        let minutes = Int(timeInterval) % 3600 / 60
+        let hours = Int(timeInterval) / Int(AppConstants.Duration.oneHour)
+        let minutes = Int(timeInterval) % Int(AppConstants.Duration.oneHour) / 60
         let seconds = Int(timeInterval) % 60
 
         if hours > 0 {

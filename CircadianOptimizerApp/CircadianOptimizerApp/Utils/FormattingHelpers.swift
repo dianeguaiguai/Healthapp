@@ -26,8 +26,8 @@ enum FormattingHelpers {
     /// - Parameter duration: Duration in seconds (TimeInterval)
     /// - Returns: Formatted string like "2h 30m" or "45m"
     static func formatDuration(_ duration: TimeInterval) -> String {
-        let hours = Int(duration) / 3600
-        let minutes = (Int(duration) % 3600) / 60
+        let hours = Int(duration) / Int(AppConstants.Duration.oneHour)
+        let minutes = (Int(duration) % Int(AppConstants.Duration.oneHour)) / 60
 
         if hours > 0 {
             return "\(hours)h \(minutes)m"
@@ -46,8 +46,8 @@ enum FormattingHelpers {
     /// - Parameter duration: Duration in seconds (TimeInterval)
     /// - Returns: Formatted string with singular/plural units
     static func formatDurationLong(_ duration: TimeInterval) -> String {
-        let hours = Int(duration) / 3600
-        let minutes = (Int(duration) % 3600) / 60
+        let hours = Int(duration) / Int(AppConstants.Duration.oneHour)
+        let minutes = (Int(duration) % Int(AppConstants.Duration.oneHour)) / 60
 
         if hours > 0 && minutes > 0 {
             let hourText = hours == 1 ? "hour" : "hours"

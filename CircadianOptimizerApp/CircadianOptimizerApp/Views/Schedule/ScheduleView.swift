@@ -1188,7 +1188,7 @@ struct ScheduleView: View {
                 id: UUID(),
                 title: "Substantial Breakfast",
                 startTime: breakfastStart,
-                duration: 1 * 3600, // 1 hour
+                duration: AppConstants.Duration.oneHour,
                 tcmPhase: "Stomach Time",
                 reason: "Peak digestive fire - largest meal (30-40% calories) - \(dayName)",
                 status: .available, // Meals are generally always available
@@ -1201,7 +1201,7 @@ struct ScheduleView: View {
                 id: UUID(),
                 title: "Moderate Lunch",
                 startTime: lunchStart,
-                duration: 1 * 3600, // 1 hour
+                duration: AppConstants.Duration.oneHour,
                 tcmPhase: "Heart Time",
                 reason: "Social connection optimal - moderate meal (20-30% calories) - \(dayName)",
                 status: .available,
@@ -1214,7 +1214,7 @@ struct ScheduleView: View {
                 id: UUID(),
                 title: "Light Dinner",
                 startTime: dinnerStart,
-                duration: 1 * 3600, // 1 hour
+                duration: AppConstants.Duration.oneHour,
                 tcmPhase: "Kidney Time",
                 reason: "Early evening transition - lightest meal (20-25% calories) - \(dayName)",
                 status: .available,

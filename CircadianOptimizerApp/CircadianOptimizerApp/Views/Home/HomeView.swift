@@ -234,8 +234,8 @@ struct HomeView: View {
     }
 
     private func formatHours(_ seconds: TimeInterval) -> String {
-        let hours = Int(seconds) / 3600
-        let minutes = (Int(seconds) % 3600) / 60
+        let hours = Int(seconds) / Int(AppConstants.Duration.oneHour)
+        let minutes = (Int(seconds) % Int(AppConstants.Duration.oneHour)) / 60
         return "\(hours)h \(minutes)m"
     }
 

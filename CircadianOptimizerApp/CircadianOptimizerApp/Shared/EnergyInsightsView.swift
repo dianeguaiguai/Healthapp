@@ -1615,7 +1615,7 @@ struct EnergyAlignmentScoreCard: View {
             // Calculate debt when required energy exceeds available energy
             if requiredEnergy > availableEnergy {
                 let deficit = requiredEnergy - availableEnergy
-                let debtPoints = deficit * (block.duration / 3600.0) // Scale by duration in hours
+                let debtPoints = deficit * (block.duration / AppConstants.Duration.oneHour) // Scale by duration in hours
                 totalDebt += debtPoints
             }
         }
@@ -1851,7 +1851,7 @@ struct WeeklyAlignmentChart: View {
 
             if requiredEnergy > availableEnergy {
                 let deficit = requiredEnergy - availableEnergy
-                totalDebt += deficit * (block.duration / 3600.0)
+                totalDebt += deficit * (block.duration / AppConstants.Duration.oneHour)
             }
         }
 
@@ -2127,9 +2127,9 @@ struct ActivityPerformanceData {
     }
     
     var formattedDuration: String {
-        let hours = Int(totalDuration) / 3600
-        let minutes = Int(totalDuration.truncatingRemainder(dividingBy: 3600)) / 60
-        
+        let hours = Int(totalDuration) / Int(AppConstants.Duration.oneHour)
+        let minutes = Int(totalDuration.truncatingRemainder(dividingBy: AppConstants.Duration.oneHour)) / 60
+
         if hours > 0 {
             return "\(hours)h \(minutes)m"
         } else {
