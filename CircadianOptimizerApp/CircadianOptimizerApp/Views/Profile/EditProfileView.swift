@@ -8,6 +8,7 @@ struct EditProfileView: View {
     @State private var wakeTime: Date
     @State private var sleepTime: Date
     @State private var selectedGoals: Set<ProductivityGoal>
+    @StateObject private var healthKitManager = HealthKitManager()
 
     init() {
         let preferences = UserPreferencesManager.shared
@@ -36,17 +37,43 @@ struct EditProfileView: View {
                         Text("Sleep Schedule")
                             .font(.headline)
 
+                        // HealthKit Override Indicator
+                        if healthKitManager.hasTodaysWakeTime {
+                            HStack(spacing: 8) {
+                                Image(systemName: "info.circle.fill")
+                                    .font(.caption)
+                                    .foregroundColor(.blue)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("HealthKit Active")
+                                        .font(.caption).bold()
+                                        .foregroundColor(.blue)
+                                    Text("Detected wake: \(DateFormatterCache.shortTime.string(from: healthKitManager.todayWakeTime!)). Manual setting used as fallback.")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                }
+                            }
+                            .padding(8)
+                            .background(Color.blue.opacity(0.1))
+                            .cornerRadius(8)
+                        }
+
                         HStack {
-                            Label("Wake Time", systemImage: "sun.max.fill")
-                                .foregroundColor(.orange)
+                            Label(
+                                healthKitManager.hasTodaysWakeTime ? "Wake Time (Fallback)" : "Wake Time",
+                                systemImage: "sun.max.fill"
+                            )
+                            .foregroundColor(.orange)
                             Spacer()
                             DatePicker("", selection: $wakeTime, displayedComponents: .hourAndMinute)
                                 .labelsHidden()
                         }
 
                         HStack {
-                            Label("Sleep Time", systemImage: "moon.fill")
-                                .foregroundColor(.blue)
+                            Label(
+                                healthKitManager.hasTodaysWakeTime ? "Sleep Time (Fallback)" : "Sleep Time",
+                                systemImage: "moon.fill"
+                            )
+                            .foregroundColor(.blue)
                             Spacer()
                             DatePicker("", selection: $sleepTime, displayedComponents: .hourAndMinute)
                                 .labelsHidden()

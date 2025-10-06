@@ -48,45 +48,54 @@ struct NameStepView: View {
 
             Spacer()
 
-            // Back and Continue Buttons
-            HStack(spacing: 16) {
-                Button(action: {
-                    HapticManager.shared.impact(style: .light)
-                    onBack()
-                }) {
-                    HStack {
-                        Image(systemName: "chevron.left")
-                        Text("Back")
-                    }
-                    .font(.headline)
-                    .foregroundColor(.primary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 16)
-                    .background(
-                        RoundedRectangle(cornerRadius: 14)
-                            .stroke(Color.gray.opacity(0.3), lineWidth: 1)
-                    )
-                }
-
-                Button(action: {
-                    onboardingManager.saveEssentialData()
-                    HapticManager.shared.notification(type: .success)
-                    onNext()
-                }) {
-                    Text("Continue")
+            // Back and Continue Buttons - Fixed layout with proper safe area handling
+            VStack(spacing: 0) {
+                // Divider
+                Rectangle()
+                    .fill(Color.gray.opacity(0.2))
+                    .frame(height: 1)
+                
+                HStack(spacing: 16) {
+                    Button(action: {
+                        HapticManager.shared.impact(style: .light)
+                        onBack()
+                    }) {
+                        HStack {
+                            Image(systemName: "chevron.left")
+                            Text("Back")
+                        }
                         .font(.headline)
-                        .foregroundColor(.white)
+                        .foregroundColor(.primary)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 16)
                         .background(
                             RoundedRectangle(cornerRadius: 14)
-                                .fill(canContinue ? Color.primaryRed : Color.gray)
+                                .stroke(Color.gray.opacity(0.3), lineWidth: 1)
                         )
+                    }
+
+                    Button(action: {
+                        onboardingManager.saveEssentialData()
+                        HapticManager.shared.notification(type: .success)
+                        onNext()
+                    }) {
+                        Text("Continue")
+                            .font(.headline)
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 16)
+                            .background(
+                                RoundedRectangle(cornerRadius: 14)
+                                    .fill(canContinue ? Color.primaryRed : Color.gray)
+                            )
+                    }
+                    .disabled(!canContinue)
                 }
-                .disabled(!canContinue)
+                .padding(.horizontal, 32)
+                .padding(.top, 20)
+                .padding(.bottom, 8)
+                .background(Color(UIColor.systemBackground))
             }
-            .padding(.horizontal, 32)
-            .padding(.bottom, 48)
         }
         .background(
             LinearGradient(

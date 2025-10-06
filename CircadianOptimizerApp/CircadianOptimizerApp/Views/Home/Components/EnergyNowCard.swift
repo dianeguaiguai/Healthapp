@@ -5,12 +5,14 @@ struct EnergyNowCard: View {
     let currentTime: Date
     @ObservedObject var focusBlockManager: FocusBlockManager
     @ObservedObject var locationManager: LocationManager
+    @ObservedObject var healthKitManager: HealthKitManager
     let energyDisplayMode: Bool
     let shouldShowMorningBriefing: Bool
-    let onCreateBlock: () -> Void
     @State private var showingFullClock = false
     @State private var timeRemaining: TimeInterval = 0
     @State private var modalSelectedHour: Int? = nil
+    @State private var showSleepDetails = false
+    @State private var showingSleepDetailsSheet = false
 
     let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
@@ -81,6 +83,132 @@ struct EnergyNowCard: View {
                 }
 
                 Divider()
+
+                // Learn More About Energy Clock button
+                Button(action: {
+                    HapticManager.shared.impact(style: .light)
+                    showingFullClock = true
+                }) {
+                    HStack {
+                        Image(systemName: "info.circle.fill")
+                            .font(.subheadline)
+                        Text("Learn More About Energy Clock")
+                            .font(.subheadline)
+                            .fontWeight(.semibold)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption)
+                    }
+                    .foregroundColor(getCurrentEnergyColor())
+                    .padding(.vertical, 12)
+                    .padding(.horizontal, 16)
+                    .background(getCurrentEnergyColor().opacity(0.1))
+                    .cornerRadius(12)
+                }
+
+                // Sleep Quality Section (only show if HealthKit has data)
+                if healthKitManager.sleepQuality != "No data" {
+                    Button(action: {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                            showSleepDetails.toggle()
+                            HapticManager.shared.impact(style: .light)
+                        }
+                    }) {
+                        HStack {
+                            Image(systemName: "moon.zzz.fill")
+                                .foregroundColor(.blue)
+                            Text("Learn More About Your Sleep Quality")
+                                .font(.subheadline)
+                                .fontWeight(.semibold)
+                                .foregroundColor(.primary)
+                            Spacer()
+                            Image(systemName: showSleepDetails ? "chevron.up" : "chevron.down")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .background(Color.blue.opacity(0.1))
+                        .cornerRadius(12)
+                    }
+                    .buttonStyle(PlainButtonStyle())
+                    
+                    // Expanded sleep details
+                    if showSleepDetails {
+                        VStack(spacing: 16) {
+                            // Sleep metrics row
+                            HStack(spacing: 20) {
+                                // Last night's sleep
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Last Night")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                    Text(formatSleepDuration(healthKitManager.lastNightSleep))
+                                        .font(.title3)
+                                        .bold()
+                                        .foregroundColor(.primary)
+                                }
+                                
+                                Spacer()
+                                
+                                // Sleep debt indicator (only if exists)
+                                if healthKitManager.sleepDebt > 0 {
+                                    VStack(alignment: .trailing, spacing: 4) {
+                                        Text("Deficit")
+                                            .font(.caption)
+                                            .foregroundColor(.orange)
+                                        
+                                        Text("-\(formatSleepDuration(healthKitManager.sleepDebt))")
+                                            .font(.title3)
+                                            .bold()
+                                            .foregroundColor(.orange)
+                                    }
+                                } else {
+                                    // On track indicator
+                                    VStack(alignment: .trailing, spacing: 4) {
+                                        Text("Status")
+                                            .font(.caption)
+                                            .foregroundColor(.green)
+                                        HStack(spacing: 4) {
+                                            Image(systemName: "checkmark.circle.fill")
+                                                .font(.caption)
+                                            Text("On Track")
+                                                .font(.subheadline)
+                                                .bold()
+                                        }
+                                        .foregroundColor(.green)
+                                    }
+                                }
+                            }
+                            
+                            // Full details button
+                            Button(action: {
+                                showingSleepDetailsSheet = true
+                                HapticManager.shared.impact(style: .medium)
+                            }) {
+                                HStack {
+                                    Image(systemName: "info.circle")
+                                        .font(.caption)
+                                    Text("View Full Sleep Analysis")
+                                        .font(.caption)
+                                        .fontWeight(.semibold)
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption2)
+                                }
+                                .foregroundColor(.blue)
+                                .padding(.vertical, 8)
+                                .padding(.horizontal, 12)
+                                .background(Color.blue.opacity(0.1))
+                                .cornerRadius(8)
+                            }
+                        }
+                        .padding()
+                        .background(Color(.systemGray6))
+                        .cornerRadius(12)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                    }
+                }
 
                 // Bottom: Active Focus Block or Schedule CTA
                 if let activeBlock = activeBlock {
@@ -170,62 +298,8 @@ struct EnergyNowCard: View {
                             }
                         }
                     }
-                } else if !shouldShowMorningBriefing {
-                    // Create Focus Block CTA (only when no active block AND morning briefing hidden)
-                    Button(action: {
-                        HapticManager.shared.impact(style: .medium)
-                        onCreateBlock()
-                    }) {
-                        HStack(spacing: 12) {
-                            Image(systemName: "calendar.badge.plus")
-                                .font(.title3)
-
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Create Focus Block")
-                                    .font(.headline)
-                                    .fixedSize(horizontal: false, vertical: true)
-
-                                Text("Perfect for \(getOptimalActivityType())")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-
-                            Spacer()
-
-                            Image(systemName: "chevron.right")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-                        .foregroundColor(.primary)
-                        .padding(.vertical, 12)
-                        .padding(.horizontal, 16)
-                        .background(getCurrentEnergyColor().opacity(0.1))
-                        .cornerRadius(12)
-                    }
                 }
 
-                // Full-width Learn More button at bottom
-                Button(action: {
-                    HapticManager.shared.impact(style: .light)
-                    showingFullClock = true
-                }) {
-                    HStack {
-                        Image(systemName: "info.circle.fill")
-                            .font(.subheadline)
-                        Text("Learn More About Energy Clock")
-                            .font(.subheadline)
-                            .fontWeight(.semibold)
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.caption)
-                    }
-                    .foregroundColor(getCurrentEnergyColor())
-                    .padding(.vertical, 12)
-                    .padding(.horizontal, 16)
-                    .background(getCurrentEnergyColor().opacity(0.1))
-                    .cornerRadius(12)
-                }
             }
             .padding(20)
         }
@@ -344,9 +418,16 @@ struct EnergyNowCard: View {
                 }
             }
         }
+        .sheet(isPresented: $showingSleepDetailsSheet) {
+            SleepDetailsSheet(healthKitManager: healthKitManager)
+        }
     }
 
     // MARK: - Helper Functions
+    
+    private func formatSleepDuration(_ seconds: TimeInterval) -> String {
+        return FormattingHelpers.formatDuration(seconds)
+    }
 
     private func updateTimeRemaining() {
         guard let activeBlock = activeBlock else {

@@ -44,10 +44,35 @@ struct SleepQualityCard: View {
                             .font(.subheadline)
                             .foregroundColor(.secondary)
 
-                        Text("Enable HealthKit to track your sleep automatically")
+                        Text("Enable HealthKit to track sleep automatically")
                             .font(.caption)
                             .foregroundColor(.secondary)
                             .multilineTextAlignment(.center)
+
+                        // Action button
+                        if healthKitManager.authorizationStatus == .notDetermined {
+                            Button(action: {
+                                healthKitManager.requestHealthKitPermissions()
+                                HapticManager.shared.impact(style: .medium)
+                            }) {
+                                Text("Enable HealthKit")
+                                    .font(.caption)
+                                    .fontWeight(.semibold)
+                                    .foregroundColor(.white)
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 8)
+                                    .background(Color.primaryRed)
+                                    .cornerRadius(8)
+                            }
+                        } else if healthKitManager.authorizationStatus == .sharingAuthorized {
+                            HStack(spacing: 4) {
+                                Image(systemName: "applewatch")
+                                    .font(.caption)
+                                Text("Wear Apple Watch while sleeping")
+                                    .font(.caption)
+                            }
+                            .foregroundColor(.secondary)
+                        }
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)

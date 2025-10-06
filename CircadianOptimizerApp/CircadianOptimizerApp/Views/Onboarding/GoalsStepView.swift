@@ -75,26 +75,34 @@ struct GoalsStepView: View {
                 .padding(.bottom, 100)
             }
 
-            // Continue Button
-            VStack {
-                Button(action: {
-                    HapticManager.shared.notification(type: .success)
-                    // Save user goals to UserPreferencesManager
-                    prefs.selectedGoals = selectedGoals
-                    onNext()
-                }) {
-                    Text("Continue")
-                        .font(.headline)
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                        .background(Color.primaryRed)
-                        .cornerRadius(14)
+            // Continue Button - Fixed layout with proper safe area handling
+            VStack(spacing: 0) {
+                // Divider
+                Rectangle()
+                    .fill(Color.gray.opacity(0.2))
+                    .frame(height: 1)
+                
+                VStack {
+                    Button(action: {
+                        HapticManager.shared.notification(type: .success)
+                        // Save user goals to UserPreferencesManager
+                        prefs.selectedGoals = selectedGoals
+                        onNext()
+                    }) {
+                        Text("Continue")
+                            .font(.headline)
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 16)
+                            .background(Color.primaryRed)
+                            .cornerRadius(14)
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.top, 20)
+                    .padding(.bottom, 8)
                 }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 20)
+                .background(Color(UIColor.systemBackground))
             }
-            .background(Color(UIColor.systemBackground))
         }
         .onAppear {
             // Load existing goals if user is editing

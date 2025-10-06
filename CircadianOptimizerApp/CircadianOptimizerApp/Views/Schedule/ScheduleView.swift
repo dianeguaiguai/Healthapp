@@ -763,30 +763,48 @@ struct ScheduleView: View {
                 ))
             }
         } else {
-            // Find available time slots by checking conflicts (today)
-            let availableTimes = optimalTimes.filter { hour in
-                guard let proposedTime = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: item.startTime) else { return false }
-                let proposedEndTime = proposedTime.addingTimeInterval(item.endTime.timeIntervalSince(item.startTime))
+            // For recovery activities, prioritize energy compatibility over schedule availability
+            if activityType == .recovery {
+                // Always suggest the optimal energy times for recovery, even if they have conflicts
+                for optimalHour in optimalTimes.prefix(2) {
+                    let hasConflict = checkTimeConflict(hour: optimalHour, item: item, allItems: allItems, calendar: calendar)
+                    let energyImpact = calculateEnergyImpact(from: item.startTime, to: optimalHour, activityType: activityType)
+                    let conflictIndicator = hasConflict ? " (has conflict)" : ""
+                    
+                    actions.append(ConflictAction(
+                        id: UUID(),
+                        title: "Move to \(String(format: "%02d:00", optimalHour))\(conflictIndicator)",
+                        type: .reschedule(item: item),
+                        impact: energyImpact
+                    ))
+                }
+            } else {
+                // For other activities, use the original conflict-aware logic
+                let availableTimes = optimalTimes.filter { hour in
+                    guard let proposedTime = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: item.startTime) else { return false }
+                    let proposedEndTime = proposedTime.addingTimeInterval(item.endTime.timeIntervalSince(item.startTime))
 
-                // Check if this time conflicts with other items (excluding the current item)
-                for otherItem in allItems {
-                    if otherItem.id != item.id {
-                        if isOverlapping(proposedTime, proposedEndTime, otherItem.startTime, otherItem.endTime) {
-                            return false
+                    // Check if this time conflicts with other items (excluding the current item)
+                    for otherItem in allItems {
+                        if otherItem.id != item.id {
+                            if isOverlapping(proposedTime, proposedEndTime, otherItem.startTime, otherItem.endTime) {
+                                return false
+                            }
                         }
                     }
+                    return true
                 }
-                return true
-            }
 
-            // Add specific time suggestions for available slots
-            for availableTime in availableTimes.prefix(2) {
-                actions.append(ConflictAction(
-                    id: UUID(),
-                    title: "Move to \(String(format: "%02d:00", availableTime))",
-                    type: .reschedule(item: item),
-                    impact: 70
-                ))
+                // Add specific time suggestions for available slots
+                for availableTime in availableTimes.prefix(2) {
+                    let energyImpact = calculateEnergyImpact(from: item.startTime, to: availableTime, activityType: activityType)
+                    actions.append(ConflictAction(
+                        id: UUID(),
+                        title: "Move to \(String(format: "%02d:00", availableTime))",
+                        type: .reschedule(item: item),
+                        impact: energyImpact
+                    ))
+                }
             }
         }
 
@@ -799,6 +817,55 @@ struct ScheduleView: View {
         ))
 
         return actions
+    }
+
+    // MARK: - Energy Impact Calculation
+    
+    /// Calculate the energy impact of moving an activity from one time to another
+    private func calculateEnergyImpact(from currentTime: Date, to targetHour: Int, activityType: ActivityType) -> Double {
+        let currentHour = Calendar.current.component(.hour, from: currentTime)
+        
+        // Get current energy compatibility
+        let currentEnergyScore = energyDisplayMode ?
+            focusBlockManager.getUserEnergyScore(for: currentHour) :
+            SmartRecommendationEngine.convertEnergyLevelToScore(SmartRecommendationEngine.getTCMEnergyLevel(for: currentHour))
+        
+        let currentCompatibility = SmartRecommendationEngine.calculateActivityMatch(energyScore: currentEnergyScore, activityType: activityType)
+        
+        // Get target energy compatibility
+        let targetEnergyScore = energyDisplayMode ?
+            focusBlockManager.getUserEnergyScore(for: targetHour) :
+            SmartRecommendationEngine.convertEnergyLevelToScore(SmartRecommendationEngine.getTCMEnergyLevel(for: targetHour))
+        
+        let targetCompatibility = SmartRecommendationEngine.calculateActivityMatch(energyScore: targetEnergyScore, activityType: activityType)
+        
+        // Calculate improvement (target - current)
+        let improvement = targetCompatibility - currentCompatibility
+        
+        // Convert to impact score (0-100 scale)
+        // Positive improvement = higher impact score
+        // Negative improvement = lower impact score
+        let baseImpact = 50.0 // Neutral impact
+        let impactAdjustment = improvement * 2.0 // Scale improvement to impact
+        let finalImpact = max(0.0, min(100.0, baseImpact + impactAdjustment))
+        
+        return finalImpact
+    }
+    
+    // Helper function to check if a specific hour has conflicts
+    private func checkTimeConflict(hour: Int, item: ScheduleItem, allItems: [ScheduleItem], calendar: Calendar) -> Bool {
+        guard let proposedTime = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: item.startTime) else { return true }
+        let proposedEndTime = proposedTime.addingTimeInterval(item.endTime.timeIntervalSince(item.startTime))
+
+        // Check if this time conflicts with other items (excluding the current item)
+        for otherItem in allItems {
+            if otherItem.id != item.id {
+                if isOverlapping(proposedTime, proposedEndTime, otherItem.startTime, otherItem.endTime) {
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     private func getActivityTypeFromTitle(_ title: String) -> ActivityType {

@@ -78,9 +78,12 @@ struct MainAppView: View {
 
             // Request HealthKit permission and load sleep data
             if healthKitManager.authorizationStatus == .notDetermined {
-                healthKitManager.requestHealthKitPermissions()
+                // Don't auto-request - let onboarding handle it
+                AppLogger.info("HealthKit not yet configured - waiting for user action", category: .health)
             } else if healthKitManager.authorizationStatus == .sharingAuthorized {
                 healthKitManager.loadDataIfAuthorized()
+            } else if healthKitManager.authorizationStatus == .sharingDenied {
+                AppLogger.warning("HealthKit permission denied - using manual settings", category: .health)
             }
 
             // Start monitoring for completed focus blocks

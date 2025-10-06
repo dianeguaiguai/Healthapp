@@ -63,6 +63,12 @@ struct PrivacyStepView: View {
                         description: "Delete your data anytime from Settings"
                     )
 
+                    PrivacyPoint(
+                        icon: "heart.fill",
+                        title: "Sleep Data Privacy",
+                        description: "Sleep data from HealthKit is processed on-device only. Never shared, sold, or stored externally."
+                    )
+
                     // Privacy Agreement
                     CardView {
                         VStack(alignment: .leading, spacing: 16) {
@@ -90,25 +96,33 @@ struct PrivacyStepView: View {
                 .padding(.bottom, 100)
             }
 
-            // Continue Button
-            VStack {
-                Button(action: {
-                    HapticManager.shared.impact(style: .medium)
-                    onNext()
-                }) {
-                    Text("Continue")
-                        .font(.headline)
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                        .background(hasReadPrivacy ? Color.primaryRed : Color.gray)
-                        .cornerRadius(14)
+            // Continue Button - Fixed layout with proper safe area handling
+            VStack(spacing: 0) {
+                // Divider
+                Rectangle()
+                    .fill(Color.gray.opacity(0.2))
+                    .frame(height: 1)
+                
+                VStack {
+                    Button(action: {
+                        HapticManager.shared.impact(style: .medium)
+                        onNext()
+                    }) {
+                        Text("Continue")
+                            .font(.headline)
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 16)
+                            .background(hasReadPrivacy ? Color.primaryRed : Color.gray)
+                            .cornerRadius(14)
+                    }
+                    .disabled(!hasReadPrivacy)
+                    .padding(.horizontal, 24)
+                    .padding(.top, 20)
+                    .padding(.bottom, 8)
                 }
-                .disabled(!hasReadPrivacy)
-                .padding(.horizontal, 24)
-                .padding(.vertical, 20)
+                .background(Color(UIColor.systemBackground))
             }
-            .background(Color(UIColor.systemBackground))
         }
     }
 }

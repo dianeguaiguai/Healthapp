@@ -37,6 +37,14 @@ struct HomeView: View {
                 StreakBanner()
                     .padding(.horizontal, 24)
 
+                // Create Focus Block Card (Always shown below streak banner)
+                CreateFocusBlockCard(
+                    currentTime: currentTime,
+                    focusBlockManager: focusBlockManager,
+                    onCreateBlock: { openFocusBlockCreator(config: .default) }
+                )
+                .padding(.horizontal, 24)
+
                 // Streak Risk Warning (Shown after 8 PM if no activity today)
                 if shouldShowStreakRiskWarning() {
                     StreakRiskBanner()
@@ -58,11 +66,6 @@ struct HomeView: View {
                 CurrentMealGuidanceCard(currentTime: currentTime)
                     .padding(.horizontal, 24)
 
-                // Sleep Quality Card (Shows when HealthKit data available)
-                if healthKitManager.sleepQuality != "No data" || healthKitManager.isHealthKitAvailable {
-                    SleepQualityCard(healthKitManager: healthKitManager)
-                        .padding(.horizontal, 24)
-                }
 
                 // Evening Reflection Card (7 PM - 1 AM) - Appears before Energy Now
                 if shouldShowEveningReflection() {
@@ -76,9 +79,9 @@ struct HomeView: View {
                         currentTime: currentTime,
                         focusBlockManager: focusBlockManager,
                         locationManager: locationManager,
+                        healthKitManager: healthKitManager,
                         energyDisplayMode: energyDisplayMode,
-                        shouldShowMorningBriefing: shouldShowMorningBriefing(),
-                        onCreateBlock: { openFocusBlockCreator(config: .default) }
+                        shouldShowMorningBriefing: shouldShowMorningBriefing()
                     )
                 }
 

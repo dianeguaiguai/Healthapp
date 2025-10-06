@@ -948,11 +948,44 @@
 - Sessions 10-11: Advanced Analytics
 - Session 12: Testing & Stability
 
+---
+
+### Session 8: Oct 2025 - UI/UX Improvements & Bug Fixes
+**Focus**: Priority 3 - User Experience & Interface Polish
+**Achievements**:
+- Fixed HealthKit modal duplication bug in onboarding flow
+- Improved HealthKit permission request timing and error handling
+- Moved "Create Focus Block" card from EnergyNowCard to HomeView below streak banner
+- Renamed "Check Your Sleep Quality" to "Learn More About Your Sleep Quality"
+- Reordered cards in EnergyNowCard: "Learn More About Energy Clock" now appears before "Learn More About Your Sleep Quality"
+- Created new standalone CreateFocusBlockCard component for better code organization
+- Enhanced onboarding flow with better HealthKit error handling and user feedback
+
+**Technical Improvements**:
+- Fixed double-triggering of HealthKit unavailable modal in SleepScheduleStepView
+- Improved HealthKit permission request logic with proper timing (1.0s delay)
+- Added conditional logic to prevent duplicate error modals
+- Better separation of concerns with dedicated CreateFocusBlockCard component
+- Cleaner UI layout with improved card ordering and positioning
+
+**Bug Fixes**:
+- HealthKit unavailable modal no longer appears twice during onboarding
+- Better error handling for HealthKit permission requests
+- Improved user experience with clearer sleep quality messaging
+
+**Commits**: 1 commit
+**Files Modified**: 3 files (SleepScheduleStepView, EnergyNowCard, HomeView, CreateFocusBlockCard)
+**Impact**: Smoother onboarding experience, better UI organization, cleaner code structure
+
+---
+
 **Technical Debt Status:**
 - ✅ Debug prints replaced with AppLogger (192 → 0)
 - ✅ Hardcoded durations replaced with constants (46 → 0)
 - ✅ Log spam eliminated (98% reduction)
 - ✅ Memory optimized (50MB → 10MB)
+- ✅ HealthKit modal duplication bug fixed
+- ✅ UI component organization improved
 - ⏳ No unit tests yet (Session 12)
 - ⏳ Force unwraps need cleanup (Session 12)
 - ⏳ No crash reporting yet (Session 12 optional)

@@ -16,6 +16,8 @@ struct ProfileView: View {
     @State private var showingEditProfile = false
     @State private var showingPrivacySettings = false
     @State private var showingEnergyDebug = false
+    @State private var showingHealthKitInfo = false
+    @StateObject private var healthKitManager = HealthKitManager()
     @Environment(\.colorScheme) var colorScheme
     @AppStorage("isDarkMode") private var isDarkMode = false
     @AppStorage("energyDisplayMode") private var energyDisplayMode = true // Unified system (always true)
@@ -198,10 +200,39 @@ struct ProfileView: View {
                         SettingsRow(
                             icon: "heart.fill",
                             title: "Apple Health",
-                            subtitle: "Sleep and heart rate tracking",
+                            subtitle: getHealthKitStatus(),
                             action: {
-                                Toggle("", isOn: $healthKitEnabled)
-                                    .toggleStyle(SwitchToggleStyle(tint: .primaryRed))
+                                HStack {
+                                    // Status badge (when active)
+                                    if healthKitManager.authorizationStatus == .sharingAuthorized {
+                                        Text("Active")
+                                            .font(.caption2)
+                                            .fontWeight(.semibold)
+                                            .foregroundColor(.green)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 4)
+                                            .background(Color.green.opacity(0.15))
+                                            .cornerRadius(6)
+                                    }
+                                    
+                                    // Chevron (always visible - consistent with other rows)
+                                    Button(action: {
+                                        if healthKitManager.authorizationStatus == .notDetermined {
+                                            healthKitManager.requestHealthKitPermissions()
+                                        } else if healthKitManager.authorizationStatus == .sharingAuthorized {
+                                            showingHealthKitInfo = true
+                                        } else {
+                                            if let url = URL(string: UIApplication.openSettingsURLString) {
+                                                UIApplication.shared.open(url)
+                                            }
+                                        }
+                                        HapticManager.shared.impact(style: .light)
+                                    }) {
+                                        Image(systemName: "chevron.right")
+                                            .foregroundColor(.secondary)
+                                            .font(.caption)
+                                    }
+                                }
                             }
                         )
 
@@ -439,6 +470,9 @@ struct ProfileView: View {
         .sheet(isPresented: $showingEditProfile) {
             EditProfileView()
         }
+        .sheet(isPresented: $showingHealthKitInfo) {
+            HealthKitInfoSheet(healthKitManager: healthKitManager)
+        }
         .onAppear {
             // Sync preferences with actual permissions
             syncPreferencesWithPermissions()
@@ -586,6 +620,16 @@ struct ProfileView: View {
             return "Great job! Keep the streak alive for maximum benefits."
         } else {
             return "Keep going! Every day brings you closer to your goals."
+        }
+    }
+
+    private func getHealthKitStatus() -> String {
+        if healthKitManager.hasTodaysWakeTime {
+            return "Active - Auto-detected wake: \(DateFormatterCache.shortTime.string(from: healthKitManager.todayWakeTime!))"
+        } else if healthKitManager.authorizationStatus == .sharingAuthorized {
+            return "Enabled - No recent data"
+        } else {
+            return "Tap to enable automatic sleep tracking"
         }
     }
 }
