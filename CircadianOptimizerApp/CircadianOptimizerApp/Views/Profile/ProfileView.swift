@@ -176,16 +176,6 @@ struct ProfileView: View {
 
                     VStack(spacing: 8) {
                         SettingsRow(
-                            icon: "bell.fill",
-                            title: "Notifications",
-                            subtitle: "Activity reminders and tips",
-                            action: {
-                                Toggle("", isOn: $permissionManager.notificationsEnabled)
-                                    .toggleStyle(SwitchToggleStyle(tint: .primaryRed))
-                            }
-                        )
-
-                        SettingsRow(
                             icon: "location.fill",
                             title: "Location Services",
                             subtitle: "For sunrise/sunset calculations",
@@ -202,7 +192,7 @@ struct ProfileView: View {
                             action: {
                                 HStack {
                                     // Status badge (when active)
-                                    if healthKitManager.authorizationStatus == .sharingAuthorized {
+                                    if permissionManager.isHealthKitAuthorized {
                                         Text("Active")
                                             .font(.caption2)
                                             .fontWeight(.semibold)
@@ -211,13 +201,22 @@ struct ProfileView: View {
                                             .padding(.vertical, 4)
                                             .background(Color.green.opacity(0.15))
                                             .cornerRadius(6)
+                                    } else if permissionManager.healthKitStatus == .sharingDenied {
+                                        Text("Disabled")
+                                            .font(.caption2)
+                                            .fontWeight(.semibold)
+                                            .foregroundColor(.red)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 4)
+                                            .background(Color.red.opacity(0.15))
+                                            .cornerRadius(6)
                                     }
                                     
                                     // Chevron (always visible - consistent with other rows)
                                     Button(action: {
-                                        if healthKitManager.authorizationStatus == .notDetermined {
-                                            healthKitManager.requestHealthKitPermissions()
-                                        } else if healthKitManager.authorizationStatus == .sharingAuthorized {
+                                        if permissionManager.healthKitStatus == .notDetermined {
+                                            permissionManager.requestHealthKitPermission()
+                                        } else if permissionManager.isHealthKitAuthorized {
                                             showingHealthKitInfo = true
                                         } else {
                                             if let url = URL(string: UIApplication.openSettingsURLString) {
@@ -306,16 +305,24 @@ struct ProfileView: View {
                                             .cornerRadius(6)
                                     }
                                     
-                                    // Toggle
-                                    Toggle("", isOn: $permissionManager.calendarEnabled)
-                                        .toggleStyle(SwitchToggleStyle(tint: .primaryRed))
-                                        .onChange(of: permissionManager.calendarEnabled) { _, newValue in
+                                    // Chevron
+                                    Button(action: {
+                                        if permissionManager.calendarStatus == .notDetermined {
+                                            permissionManager.requestCalendarPermission()
+                                        } else {
+                                            // Toggle calendar sync preference
+                                            permissionManager.calendarEnabled.toggle()
                                             // If disabling calendar sync, remove all existing calendar events
-                                            if !newValue {
+                                            if !permissionManager.calendarEnabled {
                                                 removeAllFocusBlocksFromCalendar()
                                             }
-                                            HapticManager.shared.impact(style: .light)
                                         }
+                                        HapticManager.shared.impact(style: .light)
+                                    }) {
+                                        Image(systemName: "chevron.right")
+                                            .foregroundColor(.secondary)
+                                            .font(.caption)
+                                    }
                                 }
                             }
                         )
@@ -658,8 +665,10 @@ struct ProfileView: View {
     private func getHealthKitStatus() -> String {
         if healthKitManager.hasTodaysWakeTime {
             return "Active - Auto-detected wake: \(DateFormatterCache.shortTime.string(from: healthKitManager.todayWakeTime!))"
-        } else if healthKitManager.authorizationStatus == .sharingAuthorized {
+        } else if permissionManager.isHealthKitAuthorized {
             return "Enabled - No recent data"
+        } else if permissionManager.healthKitStatus == .sharingDenied {
+            return "Permission denied - Enable in Settings"
         } else {
             return "Tap to enable automatic sleep tracking"
         }

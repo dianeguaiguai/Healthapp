@@ -30,6 +30,7 @@ class PermissionManager: NSObject, ObservableObject {
     @Published var locationEnabled: Bool {
         didSet { 
             UserDefaults.standard.set(locationEnabled, forKey: UserPreferencesManager.Keys.locationEnabled)
+            // Only request permission if user explicitly enables it
             if locationEnabled && locationStatus == .notDetermined {
                 requestLocationPermission()
             }
@@ -86,11 +87,11 @@ class PermissionManager: NSObject, ObservableObject {
     // MARK: - Initialization
     
     override init() {
-        // Load user preferences
-        self.notificationsEnabled = UserDefaults.standard.object(forKey: UserPreferencesManager.Keys.notificationsEnabled) as? Bool ?? true
-        self.locationEnabled = UserDefaults.standard.object(forKey: UserPreferencesManager.Keys.locationEnabled) as? Bool ?? true
-        self.calendarEnabled = UserDefaults.standard.object(forKey: UserPreferencesManager.Keys.calendarEnabled) as? Bool ?? true
-        self.healthKitEnabled = UserDefaults.standard.object(forKey: UserPreferencesManager.Keys.healthKitEnabled) as? Bool ?? true
+        // Load user preferences - default to false to require explicit user consent
+        self.notificationsEnabled = UserDefaults.standard.object(forKey: UserPreferencesManager.Keys.notificationsEnabled) as? Bool ?? false
+        self.locationEnabled = UserDefaults.standard.object(forKey: UserPreferencesManager.Keys.locationEnabled) as? Bool ?? false
+        self.calendarEnabled = UserDefaults.standard.object(forKey: UserPreferencesManager.Keys.calendarEnabled) as? Bool ?? false
+        self.healthKitEnabled = UserDefaults.standard.object(forKey: UserPreferencesManager.Keys.healthKitEnabled) as? Bool ?? false
         
         // Load notification sub-categories
         self.energyDipNotifications = UserDefaults.standard.object(forKey: UserPreferencesManager.Keys.energyDipNotifications) as? Bool ?? true
