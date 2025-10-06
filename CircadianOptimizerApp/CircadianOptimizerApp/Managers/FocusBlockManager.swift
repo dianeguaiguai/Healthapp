@@ -110,10 +110,10 @@ class FocusBlockManager: ObservableObject {
         // Mark as initialized
         UserDefaults.standard.set(true, forKey: "smartModeInitialized")
 
-        print("✅ Smart Mode baseline initialized with user's energy patterns")
-        print("   - Peak hours: \(prefs.personalEnergyPeaks)")
-        print("   - Sluggish hours: \(prefs.personalEnergySlugs)")
-        print("   - High-energy activities: \(prefs.highEnergyActivities)")
+        AppLogger.success("Smart Mode baseline initialized with user's energy patterns", category: .energy)
+        AppLogger.debug("Peak hours: \(prefs.personalEnergyPeaks)", category: .energy)
+        AppLogger.debug("Sluggish hours: \(prefs.personalEnergySlugs)", category: .energy)
+        AppLogger.debug("High-energy activities: \(prefs.highEnergyActivities)", category: .energy)
     }
 
     // MARK: - Data Models
@@ -421,7 +421,7 @@ class FocusBlockManager: ObservableObject {
 
     private func loadFocusBlocks() {
         guard let data = UserDefaults.standard.data(forKey: saveKey) else {
-            print("📋 No saved focus blocks found")
+            AppLogger.debug("No saved focus blocks found", category: .focusBlock)
             return
         }
 
@@ -429,12 +429,12 @@ class FocusBlockManager: ObservableObject {
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
             focusBlocks = try decoder.decode([FocusBlock].self, from: data)
-            print("📋 Loaded \(focusBlocks.count) focus blocks")
+            AppLogger.info("Loaded \(focusBlocks.count) focus blocks", category: .focusBlock)
 
             // Clean up old blocks (older than 7 days)
             self.cleanupOldBlocks()
         } catch {
-            print("📋 Error loading focus blocks: \(error)")
+            AppLogger.error("Error loading focus blocks: \(error)", category: .focusBlock)
             focusBlocks = []
         }
     }
@@ -453,9 +453,9 @@ class FocusBlockManager: ObservableObject {
             encoder.dateEncodingStrategy = .iso8601
             let data = try encoder.encode(focusBlocks)
             UserDefaults.standard.set(data, forKey: saveKey)
-            print("📋 Saved \(focusBlocks.count) focus blocks")
+            AppLogger.debug("Saved \(focusBlocks.count) focus blocks", category: .focusBlock)
         } catch {
-            print("📋 Error saving focus blocks: \(error)")
+            AppLogger.error("Error saving focus blocks: \(error)", category: .focusBlock)
         }
     }
 
@@ -467,7 +467,7 @@ class FocusBlockManager: ObservableObject {
         }
 
         if focusBlocks.count != initialCount {
-            print("📋 Cleaned up \(initialCount - focusBlocks.count) old focus blocks")
+            AppLogger.info("Cleaned up \(initialCount - focusBlocks.count) old focus blocks", category: .focusBlock)
             saveFocusBlocks()
         }
     }
@@ -500,7 +500,7 @@ class FocusBlockManager: ObservableObject {
         // Record activity for streak tracking
         StreakManager.shared.recordActivity()
 
-        print("📋 Added focus block: \(newBlock.title) at \(newBlock.startTime)")
+        AppLogger.info("Added focus block: \(newBlock.title) at \(newBlock.startTime)", category: .focusBlock)
     }
 
     func updateFocusBlock(_ block: FocusBlock) {
@@ -513,7 +513,7 @@ class FocusBlockManager: ObservableObject {
             focusBlocks[index] = block
             focusBlocks.sort { $0.startTime < $1.startTime }
             saveFocusBlocks()
-            print("📋 Updated focus block: \(block.title)")
+            AppLogger.info("Updated focus block: \(block.title)", category: .focusBlock)
         }
     }
 
@@ -556,10 +556,10 @@ class FocusBlockManager: ObservableObject {
                 self.objectWillChange.send()
             }
             
-            print("📋 Extended focus block '\(updatedBlock.title)' by \(byMinutes) minutes")
-            print("📋 New duration: \(Int(updatedBlock.duration/60)) minutes")
+            AppLogger.info("Extended focus block '\(updatedBlock.title)' by \(byMinutes) minutes", category: .focusBlock)
+            AppLogger.debug("New duration: \(Int(updatedBlock.duration/60)) minutes", category: .focusBlock)
         } else {
-            print("📋 Focus block with ID \(blockId) not found for extension")
+            AppLogger.warning("Focus block with ID \(blockId) not found for extension", category: .focusBlock)
         }
     }
 
@@ -571,7 +571,7 @@ class FocusBlockManager: ObservableObject {
 
         focusBlocks.removeAll { $0.id == block.id }
         saveFocusBlocks()
-        print("📋 Deleted focus block: \(block.title)")
+        AppLogger.info("Deleted focus block: \(block.title)", category: .focusBlock)
     }
 
     func deleteFocusBlock(withId id: UUID) {
@@ -584,12 +584,12 @@ class FocusBlockManager: ObservableObject {
 
         focusBlocks.removeAll { $0.id == id }
         saveFocusBlocks()
-        print("📋 Deleted focus block with ID: \(id)")
+        AppLogger.info("Deleted focus block with ID: \(id)", category: .focusBlock)
     }
     
     func stopFocusBlock(withId id: UUID) {
         guard let index = focusBlocks.firstIndex(where: { $0.id == id }) else {
-            print("📋 Focus block with ID \(id) not found")
+            AppLogger.warning("Focus block with ID \(id) not found", category: .focusBlock)
             return
         }
         
@@ -597,7 +597,7 @@ class FocusBlockManager: ObservableObject {
         let now = Date()
         let actualDuration = now.timeIntervalSince(block.startTime)
         
-        print("📋 Stopping focus block '\(block.title)' - Duration: \(Int(actualDuration/60)) minutes")
+        AppLogger.info("Stopping focus block '\(block.title)' - Duration: \(Int(actualDuration/60)) minutes", category: .focusBlock)
         
         // Create updated block with actual duration
         let updatedBlock = FocusBlock(
@@ -626,7 +626,7 @@ class FocusBlockManager: ObservableObject {
         // Update calendar event if needed
         if let calendarManager = calendarManager {
             let success = calendarManager.updateFocusBlockInCalendar(updatedBlock)
-            print("📅 Calendar update result: \(success)")
+            AppLogger.debug("Calendar update result: \(success)", category: .calendar)
         }
         
         // Force UI update by triggering objectWillChange after all updates are complete
@@ -636,17 +636,17 @@ class FocusBlockManager: ObservableObject {
             self.feedbackTrigger += 1
         }
 
-        print("📋 Stopped focus block: \(block.title) - Actual duration: \(Int(actualDuration/60)) minutes")
-        print("📋 Original duration: \(Int(block.duration/60)) minutes")
-        print("📋 Actual end time: \(updatedBlock.actualEndTime)")
-        print("📋 Original end time: \(block.endTime)")
+        AppLogger.info("Stopped focus block: \(block.title) - Actual duration: \(Int(actualDuration/60)) minutes", category: .focusBlock)
+        AppLogger.debug("Original duration: \(Int(block.duration/60)) minutes", category: .focusBlock)
+        AppLogger.debug("Actual end time: \(updatedBlock.actualEndTime)", category: .focusBlock)
+        AppLogger.debug("Original end time: \(block.endTime)", category: .focusBlock)
         
         // Debug: Check if the updated block is actually in the array
         if let updatedBlockInArray = focusBlocks.first(where: { $0.id == updatedBlock.id }) {
-            print("📋 Updated block in array - Was stopped early: \(updatedBlockInArray.wasStoppedEarly)")
-            print("📋 Updated block in array - Actual duration: \(updatedBlockInArray.actualDuration ?? 0)")
+            AppLogger.debug("Updated block in array - Was stopped early: \(updatedBlockInArray.wasStoppedEarly)", category: .focusBlock)
+            AppLogger.debug("Updated block in array - Actual duration: \(updatedBlockInArray.actualDuration ?? 0)", category: .focusBlock)
         } else {
-            print("📋 ERROR: Updated block not found in array!")
+            AppLogger.error("Updated block not found in array!", category: .focusBlock)
         }
     }
 
@@ -697,7 +697,7 @@ class FocusBlockManager: ObservableObject {
 
         // Reduced debug logging - only log when there's an actual conflict and it's a new check
         if hasConflict {
-            print("⚠️ Conflict: \(DateFormatterCache.shortTime.string(from: startTime))-\(DateFormatterCache.shortTime.string(from: endTime)) (FB:\(focusBlockConflict) CAL:\(calendarConflict))")
+            AppLogger.warning("Conflict: \(DateFormatterCache.shortTime.string(from: startTime))-\(DateFormatterCache.shortTime.string(from: endTime)) (FB:\(focusBlockConflict) CAL:\(calendarConflict))", category: .schedule)
         }
 
         return hasConflict
@@ -725,7 +725,7 @@ class FocusBlockManager: ObservableObject {
         deleteFocusBlock(block)
         
         // Could add analytics or completion tracking here
-        print("📋 Focus block '\(block.title)' marked as completed")
+        AppLogger.info("Focus block '\(block.title)' marked as completed", category: .focusBlock)
     }
 
     // MARK: - Smart Suggestions
@@ -770,7 +770,7 @@ class FocusBlockManager: ObservableObject {
 
     private func loadEnergyProfiles() {
         guard let data = UserDefaults.standard.data(forKey: energyProfilesKey) else {
-            print("📊 No stored energy profiles found")
+            AppLogger.debug("No stored energy profiles found", category: .energy)
             return
         }
 
@@ -778,9 +778,9 @@ class FocusBlockManager: ObservableObject {
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
             energyProfiles = try decoder.decode([Int: EnergyProfile].self, from: data)
-            print("📊 Loaded \(energyProfiles.count) energy profiles")
+            AppLogger.info("Loaded \(energyProfiles.count) energy profiles", category: .energy)
         } catch {
-            print("📊 Error loading energy profiles: \(error)")
+            AppLogger.error("Error loading energy profiles: \(error)", category: .energy)
             energyProfiles = [:]
         }
     }
@@ -791,9 +791,9 @@ class FocusBlockManager: ObservableObject {
             encoder.dateEncodingStrategy = .iso8601
             let data = try encoder.encode(energyProfiles)
             UserDefaults.standard.set(data, forKey: energyProfilesKey)
-            print("📊 Saved \(energyProfiles.count) energy profiles")
+            AppLogger.debug("Saved \(energyProfiles.count) energy profiles", category: .energy)
         } catch {
-            print("📊 Error saving energy profiles: \(error)")
+            AppLogger.error("Error saving energy profiles: \(error)", category: .energy)
         }
     }
 
@@ -816,10 +816,10 @@ class FocusBlockManager: ObservableObject {
         // 3. Try user feedback (grows with more samples)
         guard let userProfile = energyProfiles[hour], userProfile.samples > 0 else {
             // No user feedback yet, return onboarding-adjusted score
-            print("📊 General energy score for \(hour):00 (no feedback yet)")
-            print("   TCM base: \(String(format: "%.2f", systemScore))")
-            print("   + Onboarding adjustment: \(String(format: "%.2f", onboardingAdjustment * 0.50))")
-            print("   = Final: \(String(format: "%.2f", onboardingAdjustedScore))")
+            AppLogger.debug("General energy score for \(hour):00 (no feedback yet)", category: .energy)
+            AppLogger.debug("TCM base: \(String(format: "%.2f", systemScore))", category: .energy)
+            AppLogger.debug("+ Onboarding adjustment: \(String(format: "%.2f", onboardingAdjustment * 0.50))", category: .energy)
+            AppLogger.debug("= Final: \(String(format: "%.2f", onboardingAdjustedScore))", category: .energy)
             return onboardingAdjustedScore
         }
 
@@ -830,12 +830,12 @@ class FocusBlockManager: ObservableObject {
         // Blend: Onboarding-adjusted base + User feedback
         let blendedScore = (1.0 - blendRatio) * onboardingAdjustedScore + blendRatio * userProfile.avgReportedScore
 
-        print("📊 General energy score for \(hour):00")
-        print("   TCM base: \(String(format: "%.2f", systemScore))")
-        print("   + Onboarding adjustment: \(String(format: "%.2f", onboardingAdjustment * 0.50))")
-        print("   → Onboarding-adjusted: \(String(format: "%.2f", onboardingAdjustedScore))")
-        print("   + Feedback (\(userProfile.samples) samples, \(String(format: "%.1f%%", blendRatio*100))): \(String(format: "%.2f", userProfile.avgReportedScore))")
-        print("   = Final: \(String(format: "%.2f", blendedScore))")
+        AppLogger.debug("General energy score for \(hour):00", category: .energy)
+        AppLogger.debug("TCM base: \(String(format: "%.2f", systemScore))", category: .energy)
+        AppLogger.debug("+ Onboarding adjustment: \(String(format: "%.2f", onboardingAdjustment * 0.50))", category: .energy)
+        AppLogger.debug("→ Onboarding-adjusted: \(String(format: "%.2f", onboardingAdjustedScore))", category: .energy)
+        AppLogger.debug("+ Feedback (\(userProfile.samples) samples, \(String(format: "%.1f%%", blendRatio*100))): \(String(format: "%.2f", userProfile.avgReportedScore))", category: .energy)
+        AppLogger.debug("= Final: \(String(format: "%.2f", blendedScore))", category: .energy)
 
         return blendedScore
     }
@@ -879,7 +879,7 @@ class FocusBlockManager: ObservableObject {
 
     private func loadActivityEnergyProfiles() {
         guard let data = UserDefaults.standard.data(forKey: activityEnergyProfilesKey) else {
-            print("📊 No stored activity energy profiles found")
+            AppLogger.debug("No stored activity energy profiles found", category: .energy)
             return
         }
 
@@ -887,9 +887,9 @@ class FocusBlockManager: ObservableObject {
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
             activityEnergyProfiles = try decoder.decode([FocusBlockType: [Int: EnergyProfile]].self, from: data)
-            print("📊 Loaded activity profiles for \(activityEnergyProfiles.count) activity types")
+            AppLogger.info("Loaded activity profiles for \(activityEnergyProfiles.count) activity types", category: .energy)
         } catch {
-            print("📊 Error loading activity energy profiles: \(error)")
+            AppLogger.error("Error loading activity energy profiles: \(error)", category: .energy)
             activityEnergyProfiles = [:]
         }
     }
@@ -900,9 +900,9 @@ class FocusBlockManager: ObservableObject {
             encoder.dateEncodingStrategy = .iso8601
             let data = try encoder.encode(activityEnergyProfiles)
             UserDefaults.standard.set(data, forKey: activityEnergyProfilesKey)
-            print("📊 Saved activity profiles for \(activityEnergyProfiles.count) activity types")
+            AppLogger.debug("Saved activity profiles for \(activityEnergyProfiles.count) activity types", category: .energy)
         } catch {
-            print("📊 Error saving activity energy profiles: \(error)")
+            AppLogger.error("Error saving activity energy profiles: \(error)", category: .energy)
         }
     }
 
@@ -913,31 +913,20 @@ class FocusBlockManager: ObservableObject {
             let hour = Calendar.current.component(.hour, from: block.startTime)
             let tcmBaselineScore = getTCMEnergyScore(for: hour)
 
-            // ═══════════════════════════════════════════════════════════════
-            // 📊 DEBUG LOG: FEEDBACK SUBMISSION
-            // ═══════════════════════════════════════════════════════════════
-            print("\n" + String(repeating: "═", count: 70))
-            print("📊 FEEDBACK SUBMITTED")
-            print(String(repeating: "─", count: 70))
-
-            // Block details
+            // Log feedback submission
             let startTimeStr = DateFormatterCache.shortTime.string(from: block.startTime)
             let durationMin = Int((block.actualDuration ?? block.duration) / 60)
-            print("   Block: \(block.title) @ \(startTimeStr) (\(durationMin) min)")
-            print("   Type: \(block.type.rawValue)")
-
-            // User feedback
             let energyEmoji = EnergyHelpers.getEnergyEmoji(for: energyLevel)
-            print("   User Energy: \(energyLevel)/5 \(energyEmoji)")
+
+            AppLogger.info("FEEDBACK SUBMITTED", category: .feedback)
+            AppLogger.debug("Block: \(block.title) @ \(startTimeStr) (\(durationMin) min)", category: .feedback)
+            AppLogger.debug("Type: \(block.type.rawValue)", category: .feedback)
+            AppLogger.debug("User Energy: \(energyLevel)/5 \(energyEmoji)", category: .feedback)
 
             if !contextTags.isEmpty {
                 let tagNames = contextTags.map { $0.rawValue }.joined(separator: ", ")
-                print("   Context: [\(tagNames)]")
-            } else {
-                print("   Context: None")
+                AppLogger.debug("Context: [\(tagNames)]", category: .feedback)
             }
-
-            print(String(repeating: "─", count: 70))
 
             // Capture BEFORE state for general energy profile
             let beforeGeneralProfile = energyProfiles[hour]
@@ -976,37 +965,34 @@ class FocusBlockManager: ObservableObject {
             // ═══════════════════════════════════════════════════════════════
             // 📈 DEBUG LOG: ENERGY PROFILE UPDATES
             // ═══════════════════════════════════════════════════════════════
-            print("📈 GENERAL ENERGY PROFILE UPDATED (Hour: \(hour):00)")
-            print("   Before: \(String(format: "%.2f", beforeGeneralScore)) (\(beforeGeneralSamples) samples)")
-            print("   After:  \(String(format: "%.2f", afterGeneralScore)) (\(afterGeneralSamples) samples)")
+            AppLogger.debug("GENERAL ENERGY PROFILE UPDATED (Hour: \(hour):00)", category: .energy)
+            AppLogger.debug("Before: \(String(format: "%.2f", beforeGeneralScore)) (\(beforeGeneralSamples) samples)", category: .energy)
+            AppLogger.debug("After:  \(String(format: "%.2f", afterGeneralScore)) (\(afterGeneralSamples) samples)", category: .energy)
 
             if generalScoreChange > 0 {
-                print("   Change: +\(String(format: "%.2f", generalScoreChange)) ↗️ (improving)")
+                AppLogger.debug("Change: +\(String(format: "%.2f", generalScoreChange)) ↗️ (improving)", category: .energy)
             } else if generalScoreChange < 0 {
-                print("   Change: \(String(format: "%.2f", generalScoreChange)) ↘️ (declining)")
+                AppLogger.debug("Change: \(String(format: "%.2f", generalScoreChange)) ↘️ (declining)", category: .energy)
             } else {
-                print("   Change: 0.00 → (stable)")
+                AppLogger.debug("Change: 0.00 → (stable)", category: .energy)
             }
 
-            print(String(repeating: "─", count: 70))
-            print("🎯 ACTIVITY PROFILE UPDATED (\(block.type.rawValue) @ \(hour):00)")
-            print("   Before: \(String(format: "%.2f", beforeActivityScore)) (\(beforeActivitySamples) samples)")
-            print("   After:  \(String(format: "%.2f", afterActivityScore)) (\(afterActivitySamples) samples)")
+            AppLogger.debug("ACTIVITY PROFILE UPDATED (\(block.type.rawValue) @ \(hour):00)", category: .energy)
+            AppLogger.debug("Before: \(String(format: "%.2f", beforeActivityScore)) (\(beforeActivitySamples) samples)", category: .energy)
+            AppLogger.debug("After:  \(String(format: "%.2f", afterActivityScore)) (\(afterActivitySamples) samples)", category: .energy)
 
             if activityScoreChange > 0 {
-                print("   Change: +\(String(format: "%.2f", activityScoreChange)) ↗️ (improving)")
+                AppLogger.debug("Change: +\(String(format: "%.2f", activityScoreChange)) ↗️ (improving)", category: .energy)
             } else if activityScoreChange < 0 {
-                print("   Change: \(String(format: "%.2f", activityScoreChange)) ↘️ (declining)")
+                AppLogger.debug("Change: \(String(format: "%.2f", activityScoreChange)) ↘️ (declining)", category: .energy)
             } else {
-                print("   Change: 0.00 → (stable)")
+                AppLogger.debug("Change: 0.00 → (stable)", category: .energy)
             }
-
-            print(String(repeating: "─", count: 70))
 
             // ═══════════════════════════════════════════════════════════════
             // 🧠 DEBUG LOG: LEARNING INSIGHTS
             // ═══════════════════════════════════════════════════════════════
-            print("🧠 LEARNING INSIGHTS")
+            AppLogger.debug("LEARNING INSIGHTS", category: .energy)
 
             // TCM comparison
             let tcmLevelStr = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
@@ -1014,30 +1000,28 @@ class FocusBlockManager: ObservableObject {
             let deviationFromTCM = userFeedbackScore - tcmBaselineScore
             let deviationPercent = (deviationFromTCM / tcmBaselineScore) * 100.0
 
-            print("   TCM Baseline: \(String(format: "%.2f", tcmBaselineScore)) (\(tcmLevelStr))")
-            print("   User Feedback: \(String(format: "%.2f", userFeedbackScore))")
-            print("   User Average: \(String(format: "%.2f", afterActivityScore)) (\(afterActivitySamples) samples)")
+            AppLogger.debug("TCM Baseline: \(String(format: "%.2f", tcmBaselineScore)) (\(tcmLevelStr))", category: .energy)
+            AppLogger.debug("User Feedback: \(String(format: "%.2f", userFeedbackScore))", category: .energy)
+            AppLogger.debug("User Average: \(String(format: "%.2f", afterActivityScore)) (\(afterActivitySamples) samples)", category: .energy)
 
             if abs(deviationPercent) >= 10 {
                 if deviationPercent > 0 {
-                    print("   Pattern: User performs \(String(format: "%.0f", abs(deviationPercent)))% BETTER than TCM at this hour ⬆️")
+                    AppLogger.debug("Pattern: User performs \(String(format: "%.0f", abs(deviationPercent)))% BETTER than TCM at this hour ⬆️", category: .energy)
                 } else {
-                    print("   Pattern: User performs \(String(format: "%.0f", abs(deviationPercent)))% WORSE than TCM at this hour ⬇️")
+                    AppLogger.debug("Pattern: User performs \(String(format: "%.0f", abs(deviationPercent)))% WORSE than TCM at this hour ⬇️", category: .energy)
                 }
             } else {
-                print("   Pattern: User matches TCM baseline ≈")
+                AppLogger.debug("Pattern: User matches TCM baseline ≈", category: .energy)
             }
 
             // Sample size assessment
             if afterActivitySamples < 3 {
-                print("   Data Quality: 🟡 Need more samples (min 3 for reliable patterns)")
+                AppLogger.debug("Data Quality: 🟡 Need more samples (min 3 for reliable patterns)", category: .energy)
             } else if afterActivitySamples < 10 {
-                print("   Data Quality: 🟢 Moderate confidence (\(afterActivitySamples) samples)")
+                AppLogger.debug("Data Quality: 🟢 Moderate confidence (\(afterActivitySamples) samples)", category: .energy)
             } else {
-                print("   Data Quality: 🟢 High confidence (\(afterActivitySamples) samples)")
+                AppLogger.debug("Data Quality: 🟢 High confidence (\(afterActivitySamples) samples)", category: .energy)
             }
-
-            print(String(repeating: "═", count: 70) + "\n")
 
             // Analyze context patterns
             analyzeContextPatterns(energyLevel: energyLevel, tags: contextTags, activityType: block.type, hour: hour)
@@ -1076,11 +1060,11 @@ class FocusBlockManager: ObservableObject {
             // Blend: Onboarding-adjusted base + User feedback
             let blendedScore = (1.0 - feedbackWeight) * onboardingScore + feedbackWeight * activityProfile.avgReportedScore
 
-            print("📊 Energy score for \(activityType.rawValue) at \(hour):00")
-            print("   TCM base: \(String(format: "%.2f", systemScore))")
-            print("   + Onboarding: \(String(format: "%.2f", onboardingAdjustment)) → \(String(format: "%.2f", onboardingScore))")
-            print("   + Feedback (\(activityProfile.samples) samples, \(String(format: "%.1f%%", feedbackWeight*100))): \(String(format: "%.2f", activityProfile.avgReportedScore))")
-            print("   = Final: \(String(format: "%.2f", blendedScore))")
+            AppLogger.debug("Energy score for \(activityType.rawValue) at \(hour):00", category: .energy)
+            AppLogger.debug("TCM base: \(String(format: "%.2f", systemScore))", category: .energy)
+            AppLogger.debug("+ Onboarding: \(String(format: "%.2f", onboardingAdjustment)) → \(String(format: "%.2f", onboardingScore))", category: .energy)
+            AppLogger.debug("+ Feedback (\(activityProfile.samples) samples, \(String(format: "%.1f%%", feedbackWeight*100))): \(String(format: "%.2f", activityProfile.avgReportedScore))", category: .energy)
+            AppLogger.debug("= Final: \(String(format: "%.2f", blendedScore))", category: .energy)
 
             return blendedScore
         }
@@ -1187,7 +1171,7 @@ class FocusBlockManager: ObservableObject {
             energyInsights = Array(energyInsights.prefix(10))
         }
 
-        print("📊 Generated \(energyInsights.count) energy insights")
+        AppLogger.info("Generated \(energyInsights.count) energy insights", category: .insights)
     }
 
     private func generateEnergyPeakInsights() {

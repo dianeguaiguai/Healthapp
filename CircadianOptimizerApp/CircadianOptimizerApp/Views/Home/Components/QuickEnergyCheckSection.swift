@@ -116,7 +116,7 @@ struct QuickEnergyCheckSection: View {
         StreakManager.shared.recordActivity()
 
         // Could also send to analytics or learning system here
-        print("Energy rating saved: \(rating) at \(lastCheckTime)")
+        AppLogger.info("Energy rating saved: \(rating) at \(lastCheckTime)", category: .energy)
     }
 
     private func getLastCheckTime() -> Date? {

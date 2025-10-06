@@ -24,7 +24,7 @@ class HealthKitManager: ObservableObject {
 
     func requestHealthKitPermissions() {
         guard isHealthKitAvailable else {
-            print("HealthKit is not available on this device")
+            AppLogger.warning("HealthKit is not available on this device", category: .health)
             return
         }
 
@@ -47,7 +47,7 @@ class HealthKitManager: ObservableObject {
                     self?.loadHealthData()
                 } else {
                     self?.authorizationStatus = .sharingDenied
-                    print("HealthKit authorization failed: \(error?.localizedDescription ?? "Unknown error")")
+                    AppLogger.error("HealthKit authorization failed: \(error?.localizedDescription ?? "Unknown error")", category: .health)
                 }
             }
         }
@@ -74,7 +74,7 @@ class HealthKitManager: ObservableObject {
 
         let query = HKSampleQuery(sampleType: sleepType, predicate: predicate, limit: HKObjectQueryNoLimit, sortDescriptors: nil) { [weak self] _, samples, error in
             guard let samples = samples as? [HKCategorySample], error == nil else {
-                print("❤️ Error loading sleep data: \(error?.localizedDescription ?? "Unknown error")")
+                AppLogger.error("Error loading sleep data: \(error?.localizedDescription ?? "Unknown error")", category: .health)
                 DispatchQueue.main.async {
                     self?.sleepQuality = "No data"
                     self?.sleepDebt = 0
@@ -94,7 +94,7 @@ class HealthKitManager: ObservableObject {
                 }
 
                 if !sleepSamples.isEmpty {
-                    print("❤️ Found \(sleepSamples.count) sleep samples")
+                    AppLogger.info("Found \(sleepSamples.count) sleep samples", category: .health)
                     let totalSleep = sleepSamples.reduce(0) { total, sample in
                         total + sample.endDate.timeIntervalSince(sample.startDate)
                     }
@@ -115,9 +115,9 @@ class HealthKitManager: ObservableObject {
                         self?.sleepQuality = "Poor"
                     }
 
-                    print("❤️ Sleep data loaded: \(self?.formatDuration(totalSleep) ?? "0h 0m"), Quality: \(self?.sleepQuality ?? "Unknown")")
+                    AppLogger.success("Sleep data loaded: \(self?.formatDuration(totalSleep) ?? "0h 0m"), Quality: \(self?.sleepQuality ?? "Unknown")", category: .health)
                 } else {
-                    print("❤️ No sleep samples found in last 7 days")
+                    AppLogger.info("No sleep samples found in last 7 days", category: .health)
                     self?.sleepQuality = "No data"
                     self?.sleepDebt = 0
                 }
@@ -140,7 +140,7 @@ class HealthKitManager: ObservableObject {
 
         let query = HKSampleQuery(sampleType: hrvType, predicate: predicate, limit: 1, sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierEndDate, ascending: false)]) { [weak self] _, samples, error in
             guard let sample = samples?.first as? HKQuantitySample, error == nil else {
-                print("Error loading HRV data: \(error?.localizedDescription ?? "No data available")")
+                AppLogger.warning("Error loading HRV data: \(error?.localizedDescription ?? "No data available")", category: .health)
                 return
             }
 
@@ -161,7 +161,7 @@ class HealthKitManager: ObservableObject {
 
         let query = HKSampleQuery(sampleType: rhrType, predicate: predicate, limit: 1, sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierEndDate, ascending: false)]) { [weak self] _, samples, error in
             guard let sample = samples?.first as? HKQuantitySample, error == nil else {
-                print("Error loading resting heart rate: \(error?.localizedDescription ?? "No data available")")
+                AppLogger.warning("Error loading resting heart rate: \(error?.localizedDescription ?? "No data available")", category: .health)
                 return
             }
 

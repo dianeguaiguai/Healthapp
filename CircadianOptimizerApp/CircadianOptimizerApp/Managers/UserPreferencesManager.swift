@@ -254,7 +254,7 @@ class UserPreferencesManager: ObservableObject {
             // Save migrated goals
             if !migratedGoals.isEmpty {
                 selectedGoals = migratedGoals
-                print("✅ Migrated \(legacyGoals.count) legacy goals to \(migratedGoals.count) ProductivityGoals")
+                AppLogger.success("Migrated \(legacyGoals.count) legacy goals to \(migratedGoals.count) ProductivityGoals", category: .preferences)
             }
         }
 

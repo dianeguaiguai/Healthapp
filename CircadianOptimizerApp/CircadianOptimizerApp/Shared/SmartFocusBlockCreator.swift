@@ -518,7 +518,7 @@ private struct TimeSelectionView: View {
     private var manualOverride: some View {
         VStack(alignment: .leading, spacing: 12) {
             Button {
-                print("Custom time button tapped")
+                AppLogger.debug("Custom time button tapped", category: .schedule)
                 showManualPicker.toggle()
                 if showManualPicker {
                     selectedRecommendation = nil

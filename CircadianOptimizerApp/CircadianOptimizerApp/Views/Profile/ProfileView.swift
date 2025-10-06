@@ -498,7 +498,7 @@ struct ProfileView: View {
         // Check if we have calendar access
         guard EKEventStore.authorizationStatus(for: .event) == .fullAccess ||
               EKEventStore.authorizationStatus(for: .event) == .writeOnly else {
-            print("📅 No calendar access to remove events")
+            AppLogger.warning("No calendar access to remove events", category: .calendar)
             return
         }
 
@@ -519,13 +519,13 @@ struct ProfileView: View {
         for event in focusBlockEvents {
             do {
                 try eventStore.remove(event, span: .thisEvent)
-                print("📅 Removed focus block event: \(event.title ?? "Unknown")")
+                AppLogger.success("Removed focus block event: \(event.title ?? "Unknown")", category: .calendar)
             } catch {
-                print("📅 Error removing focus block event: \(error)")
+                AppLogger.error("Error removing focus block event: \(error)", category: .calendar)
             }
         }
 
-        print("📅 Removed \(focusBlockEvents.count) focus block events from calendar")
+        AppLogger.info("Removed \(focusBlockEvents.count) focus block events from calendar", category: .calendar)
     }
 
     private func updateAppearance(_ isDark: Bool) {
@@ -545,7 +545,7 @@ struct ProfileView: View {
         ]
 
         // In a real app, this would create a JSON file and share it
-        print("📤 Exporting user data: \(exportData)")
+        AppLogger.info("Exporting user data: \(exportData)", category: .preferences)
 
         // Show success message (in a real app, use proper sharing)
         HapticManager.shared.notification(type: .success)
@@ -553,7 +553,7 @@ struct ProfileView: View {
 
     private func showDeleteDataAlert() {
         // In a real app, this would show an alert controller
-        print("🗑️ Delete data alert would appear here")
+        AppLogger.debug("Delete data alert would appear here", category: .preferences)
 
         // For now, just provide haptic feedback
         HapticManager.shared.notification(type: .warning)

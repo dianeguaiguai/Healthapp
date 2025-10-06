@@ -111,15 +111,15 @@ struct MainAppView: View {
     private func checkForCompletedBlocks() {
         let completedBlocks = focusBlockManager.getCompletedBlocksAwaitingFeedback()
 
-        print("📋 Checking for completed blocks: Found \(completedBlocks.count) blocks awaiting feedback")
+        AppLogger.debug("Checking for completed blocks: Found \(completedBlocks.count) blocks awaiting feedback", category: .feedback)
 
         // Show feedback for the first completed block (one at a time)
         if let firstBlock = completedBlocks.first, blockAwaitingFeedback == nil {
-            print("✅ Setting block for feedback: \(firstBlock.title)")
+            AppLogger.debug("Setting block for feedback: \(firstBlock.title)", category: .feedback)
             // When using .sheet(item:), just set the item to trigger the sheet
             blockAwaitingFeedback = firstBlock
         } else if blockAwaitingFeedback != nil {
-            print("⏸️ Skipping - already showing feedback for: \(blockAwaitingFeedback?.title ?? "unknown")")
+            AppLogger.debug("Skipping - already showing feedback for: \(blockAwaitingFeedback?.title ?? "unknown")", category: .feedback)
         }
     }
 

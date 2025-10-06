@@ -355,10 +355,10 @@ struct ScheduleView: View {
         // Debug logging
         let allDayEvents = allEvents.filter { $0.isAllDay }
         if !allDayEvents.isEmpty {
-            print("📅 Found \(allDayEvents.count) all-day events (excluded from conflicts): \(allDayEvents.map { $0.title ?? "Unknown" })")
+            AppLogger.debug("Found \(allDayEvents.count) all-day events (excluded from conflicts): \(allDayEvents.map { $0.title ?? "Unknown" })", category: .calendar)
         }
         if !timeSpecificEvents.isEmpty {
-            print("📅 Found \(timeSpecificEvents.count) time-specific events (included in conflicts): \(timeSpecificEvents.map { $0.title ?? "Unknown" })")
+            AppLogger.debug("Found \(timeSpecificEvents.count) time-specific events (included in conflicts): \(timeSpecificEvents.map { $0.title ?? "Unknown" })", category: .calendar)
         }
         
         return timeSpecificEvents
@@ -558,13 +558,13 @@ struct ScheduleView: View {
             
             // Debug logging for energy mismatch detection
             let mode = energyDisplayMode ? "Smart" : "TCM"
-            print("🔍 Energy Check (\(mode)): \(item.title) at \(hour):00 - Current Score: \(String(format: "%.1f", currentEnergyScore))")
-            print("📊 Match Score: \(String(format: "%.1f", matchScore))% for \(activityType)")
+            AppLogger.debug("Energy Check (\(mode)): \(item.title) at \(hour):00 - Current Score: \(String(format: "%.1f", currentEnergyScore))", category: .schedule)
+            AppLogger.debug("Match Score: \(String(format: "%.1f", matchScore))% for \(activityType)", category: .schedule)
 
             // Use 50% threshold for optimization triggers (same as UI logic)
             if matchScore <= 50 {
                 let severity: ConflictSeverity = matchScore <= 30 ? .high : .medium
-                print("⚠️ Energy Mismatch Detected: \(item.title) at \(hour):00 - Severity: \(severity)")
+                AppLogger.warning("Energy Mismatch Detected: \(item.title) at \(hour):00 - Severity: \(severity)", category: .schedule)
 
                 // Only show medium/high severity mismatches to reduce noise
                 if severity != .low {
@@ -580,7 +580,7 @@ struct ScheduleView: View {
                         actions: getAvailableTimeActions(for: item, activityType: activityType, allItems: todaysItems)
                     )
                     conflicts.append(conflict)
-                    print("✅ Energy Conflict Added: \(item.title) at \(hour):00 with stable ID: \(stableId)")
+                    AppLogger.debug("Energy Conflict Added: \(item.title) at \(hour):00 with stable ID: \(stableId)", category: .schedule)
                 }
             }
         }
@@ -622,10 +622,10 @@ struct ScheduleView: View {
         // Filter out dismissed conflicts
         let filteredConflicts = conflicts.filter { !dismissedConflicts.contains($0.id) }
         if conflicts.count != filteredConflicts.count {
-            print("📋 Filtered out \(conflicts.count - filteredConflicts.count) dismissed conflicts")
+            AppLogger.debug("Filtered out \(conflicts.count - filteredConflicts.count) dismissed conflicts", category: .schedule)
             for conflict in conflicts {
                 if dismissedConflicts.contains(conflict.id) {
-                    print("📋 Dismissed conflict: \(conflict.id) - \(conflict.suggestion)")
+                    AppLogger.debug("Dismissed conflict: \(conflict.id) - \(conflict.suggestion)", category: .schedule)
                 }
             }
         }
@@ -857,7 +857,7 @@ struct ScheduleView: View {
             HapticManager.shared.notification(type: .success)
         case .ignore:
             HapticManager.shared.impact(style: .light)
-            print("🔘 Ignore action triggered: \(action.title)")
+            AppLogger.debug("Ignore action triggered: \(action.title)", category: .schedule)
 
             // Mark caffeine warning as shown if user dismissed it
             if action.title == "Got it" {
@@ -879,8 +879,8 @@ struct ScheduleView: View {
         let todayKey = "dismissedConflicts_\(today.timeIntervalSince1970)"
         let dismissedIds = dismissedConflicts.map { $0.uuidString }
         UserDefaults.standard.set(dismissedIds, forKey: todayKey)
-        
-        print("✅ Dismissed conflict: \(conflictId) for action: \(action.title)")
+
+        AppLogger.debug("Dismissed conflict: \(conflictId) for action: \(action.title)", category: .schedule)
     }
     
     private func loadDismissedConflicts() {
@@ -896,9 +896,9 @@ struct ScheduleView: View {
             let todayKey = "dismissedConflicts_\(today.timeIntervalSince1970)"
             if let dismissedIds = UserDefaults.standard.array(forKey: todayKey) as? [String] {
                 dismissedConflicts = Set(dismissedIds.compactMap { UUID(uuidString: $0) })
-                print("📋 Loaded \(dismissedConflicts.count) dismissed conflicts for today")
+                AppLogger.debug("Loaded \(dismissedConflicts.count) dismissed conflicts for today", category: .schedule)
             } else {
-                print("📋 No dismissed conflicts found for today")
+                AppLogger.debug("No dismissed conflicts found for today", category: .schedule)
             }
         }
     }

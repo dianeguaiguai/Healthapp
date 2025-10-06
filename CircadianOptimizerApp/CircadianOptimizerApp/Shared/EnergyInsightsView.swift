@@ -222,7 +222,7 @@ struct EnergyActivityOptimizationCard: View {
         guard !recentBlocks.isEmpty else { return 75 }
 
         var alignedCount = 0
-        print("DEBUG: Calculating alignment for \(recentBlocks.count) blocks")
+        AppLogger.debug("Calculating alignment for \(recentBlocks.count) blocks", category: .insights)
 
         for block in recentBlocks {
             let hour = Calendar.current.component(.hour, from: block.startTime)
@@ -237,11 +237,11 @@ struct EnergyActivityOptimizationCard: View {
                 alignedCount += 1
             }
 
-            print("DEBUG: Hour \(hour), Activity: \(block.type.rawValue), Energy: \(energyScore), Demand: \(activityDemand), Aligned: \(isAligned)")
+            AppLogger.debug("Hour \(hour), Activity: \(block.type.rawValue), Energy: \(energyScore), Demand: \(activityDemand), Aligned: \(isAligned)", category: .insights)
         }
 
         let alignmentPercentage = Int((Double(alignedCount) / Double(recentBlocks.count)) * 100)
-        print("DEBUG: Final alignment: \(alignedCount)/\(recentBlocks.count) = \(alignmentPercentage)%")
+        AppLogger.debug("Final alignment: \(alignedCount)/\(recentBlocks.count) = \(alignmentPercentage)%", category: .insights)
         return alignmentPercentage
     }
 
@@ -603,7 +603,7 @@ struct HourRow: View {
             SmartRecommendationEngine.convertEnergyLevelToScore(SmartRecommendationEngine.getTCMEnergyLevel(for: hour))
 
         // DEBUG: Check if we're getting varying energy scores
-        print("Hour \(hour): Energy Score = \(energyScore)")
+        AppLogger.debug("Hour \(hour): Energy Score = \(energyScore)", category: .energy)
 
         // Check if user data is available and has variation (not all the same value)
         let hasVariedUserData = hasVariedEnergyData()
@@ -615,7 +615,7 @@ struct HourRow: View {
             finalScore = energyScore
         } else {
             finalScore = fallbackScore
-            print("Using fallback energy pattern for hour \(hour): \(fallbackScore)")
+            AppLogger.debug("Using fallback energy pattern for hour \(hour): \(fallbackScore)", category: .energy)
         }
 
         // Convert energy score (0-6) to opacity (0.2-1.0) for better contrast
@@ -751,7 +751,7 @@ struct HourRow: View {
 
         // Use the same alignment logic as the overall score calculation for consistency
         let isAligned = abs(availableEnergy - requiredEnergy) <= 1.5
-        print("DEBUG HourRow: Hour \(hour), Activity: \(block.type.rawValue), Available: \(availableEnergy), Required: \(requiredEnergy), Aligned: \(isAligned)")
+        AppLogger.debug("HourRow: Hour \(hour), Activity: \(block.type.rawValue), Available: \(availableEnergy), Required: \(requiredEnergy), Aligned: \(isAligned)", category: .insights)
         return isAligned
     }
 

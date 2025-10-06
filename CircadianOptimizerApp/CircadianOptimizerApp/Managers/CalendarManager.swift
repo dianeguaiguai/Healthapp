@@ -13,8 +13,8 @@ class CalendarManager: ObservableObject {
 
     init() {
         authorizationStatus = EKEventStore.authorizationStatus(for: .event)
-        print("📅 Initial calendar authorization status: \(authorizationStatus.rawValue)")
-        print("📅 Status meanings: 0=notDetermined, 1=restricted, 2=denied, 3=authorized, 4=fullAccess")
+        AppLogger.info("Initial calendar authorization status: \(authorizationStatus.rawValue)", category: .calendar)
+        AppLogger.debug("Status meanings: 0=notDetermined, 1=restricted, 2=denied, 3=authorized, 4=fullAccess", category: .calendar)
     }
 
     func requestCalendarAccess() {
@@ -57,12 +57,12 @@ class CalendarManager: ObservableObject {
     func addFocusBlockToCalendar(_ focusBlock: FocusBlockManager.FocusBlock) -> String? {
         // Check if user has enabled calendar sync
         guard UserDefaults.standard.bool(forKey: "calendarSyncEnabled") else {
-            print("📅 Calendar sync disabled by user")
+            AppLogger.debug("Calendar sync disabled by user", category: .calendar)
             return nil
         }
 
         guard authorizationStatus == .fullAccess || authorizationStatus == .writeOnly else {
-            print("📅 Calendar access not authorized")
+            AppLogger.warning("Calendar access not authorized", category: .calendar)
             return nil
         }
 
@@ -79,10 +79,10 @@ class CalendarManager: ObservableObject {
 
         do {
             try eventStore.save(event, span: .thisEvent)
-            print("📅 Added focus block '\(focusBlock.title)' to calendar")
+            AppLogger.success("Added focus block '\(focusBlock.title)' to calendar", category: .calendar)
             return event.eventIdentifier
         } catch {
-            print("📅 Error adding focus block to calendar: \(error)")
+            AppLogger.error("Error adding focus block to calendar: \(error)", category: .calendar)
             return nil
         }
     }
@@ -90,14 +90,14 @@ class CalendarManager: ObservableObject {
     func updateFocusBlockInCalendar(_ focusBlock: FocusBlockManager.FocusBlock) -> Bool {
         guard let eventIdentifier = focusBlock.eventIdentifier,
               authorizationStatus == .fullAccess || authorizationStatus == .writeOnly else {
-            print("📅 Calendar update failed - No event identifier or insufficient permissions")
-            print("📅 - Event identifier: \(focusBlock.eventIdentifier ?? "nil")")
-            print("📅 - Authorization status: \(authorizationStatus.rawValue)")
+            AppLogger.warning("Calendar update failed - No event identifier or insufficient permissions", category: .calendar)
+            AppLogger.debug("Event identifier: \(focusBlock.eventIdentifier ?? "nil")", category: .calendar)
+            AppLogger.debug("Authorization status: \(authorizationStatus.rawValue)", category: .calendar)
             return false
         }
 
         guard let event = eventStore.event(withIdentifier: eventIdentifier) else {
-            print("📅 Could not find calendar event with identifier: \(eventIdentifier)")
+            AppLogger.warning("Could not find calendar event with identifier: \(eventIdentifier)", category: .calendar)
             return false
         }
 
@@ -107,23 +107,23 @@ class CalendarManager: ObservableObject {
         event.endDate = focusBlock.actualEndTime
         event.notes = "Focus Block - \(focusBlock.tcmPhase)\n\nCreated by Circadian Optimizer"
 
-        print("📅 Updating calendar event:")
-        print("📅 - Event identifier: \(eventIdentifier)")
-        print("📅 - Original end time: \(focusBlock.endTime)")
-        print("📅 - Actual end time: \(focusBlock.actualEndTime)")
-        print("📅 - Was stopped early: \(focusBlock.wasStoppedEarly)")
-        print("📅 - Actual duration: \(focusBlock.actualDuration ?? 0)")
-        print("📅 - Calendar event original end: \(originalEndDate)")
-        print("📅 - Calendar event new end: \(event.endDate)")
+        AppLogger.debug("Updating calendar event:", category: .calendar)
+        AppLogger.debug("Event identifier: \(eventIdentifier)", category: .calendar)
+        AppLogger.debug("Original end time: \(focusBlock.endTime)", category: .calendar)
+        AppLogger.debug("Actual end time: \(focusBlock.actualEndTime)", category: .calendar)
+        AppLogger.debug("Was stopped early: \(focusBlock.wasStoppedEarly)", category: .calendar)
+        AppLogger.debug("Actual duration: \(focusBlock.actualDuration ?? 0)", category: .calendar)
+        AppLogger.debug("Calendar event original end: \(originalEndDate)", category: .calendar)
+        AppLogger.debug("Calendar event new end: \(event.endDate)", category: .calendar)
 
         do {
             try eventStore.save(event, span: .thisEvent)
-            print("📅 Successfully updated focus block '\(focusBlock.title)' in calendar")
-            print("📅 - Event saved with new end time: \(event.endDate)")
+            AppLogger.success("Successfully updated focus block '\(focusBlock.title)' in calendar", category: .calendar)
+            AppLogger.debug("Event saved with new end time: \(event.endDate)", category: .calendar)
             return true
         } catch {
-            print("📅 Error updating focus block in calendar: \(error)")
-            print("📅 - Error details: \(error.localizedDescription)")
+            AppLogger.error("Error updating focus block in calendar: \(error)", category: .calendar)
+            AppLogger.error("Error details: \(error.localizedDescription)", category: .calendar)
             return false
         }
     }
@@ -131,7 +131,7 @@ class CalendarManager: ObservableObject {
     func removeFocusBlockFromCalendar(_ focusBlock: FocusBlockManager.FocusBlock) -> Bool {
         // Check if user has enabled calendar sync
         guard UserDefaults.standard.bool(forKey: "calendarSyncEnabled") else {
-            print("📅 Calendar sync disabled by user")
+            AppLogger.debug("Calendar sync disabled by user", category: .calendar)
             return true // Return true since deletion "succeeded" (no action needed)
         }
 
@@ -141,16 +141,16 @@ class CalendarManager: ObservableObject {
         }
 
         guard let event = eventStore.event(withIdentifier: eventIdentifier) else {
-            print("📅 Could not find calendar event with identifier: \(eventIdentifier)")
+            AppLogger.warning("Could not find calendar event with identifier: \(eventIdentifier)", category: .calendar)
             return false
         }
 
         do {
             try eventStore.remove(event, span: .thisEvent)
-            print("📅 Removed focus block '\(focusBlock.title)' from calendar")
+            AppLogger.success("Removed focus block '\(focusBlock.title)' from calendar", category: .calendar)
             return true
         } catch {
-            print("📅 Error removing focus block from calendar: \(error)")
+            AppLogger.error("Error removing focus block from calendar: \(error)", category: .calendar)
             return false
         }
     }

@@ -23,8 +23,8 @@ class LocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     func requestLocationPermission() {
-        print("📍 Requesting location permission...")
-        print("📍 Current authorization status: \(authorizationStatus.rawValue)")
+        AppLogger.info("Requesting location permission...", category: .location)
+        AppLogger.debug("Current authorization status: \(authorizationStatus.rawValue)", category: .location)
         locationManager.requestWhenInUseAuthorization()
     }
 
@@ -36,25 +36,25 @@ class LocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
         guard let location = locations.last else { return }
         DispatchQueue.main.async {
             self.location = location
-            print("📍 Location updated: \(location.coordinate.latitude), \(location.coordinate.longitude)")
+            AppLogger.info("Location updated: \(location.coordinate.latitude), \(location.coordinate.longitude)", category: .location)
             self.calculateSunriseSunset(for: location)
             self.getLocationString(for: location)
         }
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        print("Location error: \(error.localizedDescription)")
+        AppLogger.error("Location error: \(error.localizedDescription)", category: .location)
     }
 
     func locationManager(_ manager: CLLocationManager, didChangeAuthorization status: CLAuthorizationStatus) {
         DispatchQueue.main.async {
             self.authorizationStatus = status
-            print("📍 Location authorization changed to: \(status)")
+            AppLogger.info("Location authorization changed to: \(status)", category: .location)
 
             if status == .authorizedWhenInUse || status == .authorizedAlways {
                 self.requestLocation()
             } else if status == .denied {
-                print("📍 Location access denied")
+                AppLogger.warning("Location access denied", category: .location)
                 self.locationString = "Location access denied"
             }
         }
@@ -102,24 +102,24 @@ class LocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
                     let city = placemark.locality ?? "Unknown"
                     let country = placemark.country ?? "Unknown"
                     self?.locationString = "\(city), \(country)"
-                    print("📍 Location geocoded: \(city), \(country)")
+                    AppLogger.success("Location geocoded: \(city), \(country)", category: .location)
                 } else {
                     self?.locationString = "Location found"
-                    print("📍 Geocoding failed: \(error?.localizedDescription ?? "Unknown error")")
+                    AppLogger.warning("Geocoding failed: \(error?.localizedDescription ?? "Unknown error")", category: .location)
                 }
             }
         }
     }
 
     func forceLocationUpdate() {
-        print("📍 Force requesting new location...")
-        print("📍 Current authorization status: \(authorizationStatus)")
+        AppLogger.info("Force requesting new location...", category: .location)
+        AppLogger.debug("Current authorization status: \(authorizationStatus)", category: .location)
 
         if authorizationStatus == .authorizedWhenInUse || authorizationStatus == .authorizedAlways {
-            print("📍 Authorization granted, requesting location...")
+            AppLogger.debug("Authorization granted, requesting location...", category: .location)
             locationManager.requestLocation()
         } else {
-            print("📍 No authorization, requesting permission first...")
+            AppLogger.debug("No authorization, requesting permission first...", category: .location)
             requestLocationPermission()
         }
     }

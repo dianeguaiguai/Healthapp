@@ -242,7 +242,7 @@ struct PerformanceView: View {
     
     private func getOverallPerformanceScore() -> Double {
         let allBlocks = getFilteredFocusBlocks()
-        print("📊 getOverallPerformanceScore called with \(allBlocks.count) blocks")
+        AppLogger.debug("getOverallPerformanceScore called with \(allBlocks.count) blocks", category: .performance)
         guard !allBlocks.isEmpty else { return 0 }
         
         let totalScore = allBlocks.reduce(0.0) { total, block in
@@ -253,18 +253,18 @@ struct PerformanceView: View {
                 let performanceScore = (Double(reportedEnergy) / 5.0) * 100
                 
                 // Apply duration completion factor if block was stopped early
-                let durationFactor = block.wasStoppedEarly ? 
+                let durationFactor = block.wasStoppedEarly ?
                     (block.actualDuration ?? block.duration) / block.duration : 1.0
-                
-                print("📊 Performance calculation for \(block.title) (ID: \(block.id.uuidString.prefix(8))):")
-                print("📊 - Reported energy: \(reportedEnergy)")
-                print("📊 - Performance score: \(performanceScore)")
-                print("📊 - Was stopped early: \(block.wasStoppedEarly)")
-                print("📊 - Original duration: \(block.duration)")
-                print("📊 - Actual duration: \(block.actualDuration ?? 0)")
-                print("📊 - Duration factor: \(durationFactor)")
-                print("📊 - Final score: \(performanceScore * durationFactor)")
-                
+
+                AppLogger.debug("Performance calculation for \(block.title) (ID: \(block.id.uuidString.prefix(8))):", category: .performance)
+                AppLogger.debug("Reported energy: \(reportedEnergy)", category: .performance)
+                AppLogger.debug("Performance score: \(performanceScore)", category: .performance)
+                AppLogger.debug("Was stopped early: \(block.wasStoppedEarly)", category: .performance)
+                AppLogger.debug("Original duration: \(block.duration)", category: .performance)
+                AppLogger.debug("Actual duration: \(block.actualDuration ?? 0)", category: .performance)
+                AppLogger.debug("Duration factor: \(durationFactor)", category: .performance)
+                AppLogger.debug("Final score: \(performanceScore * durationFactor)", category: .performance)
+
                 return total + (performanceScore * durationFactor)
             } else {
                 // Fall back to theoretical calculation
@@ -376,10 +376,10 @@ struct PerformanceView: View {
     private func getFilteredFocusBlocks() -> [FocusBlockManager.FocusBlock] {
         let calendar = Calendar.current
         let now = Date()
-        
-        print("📊 PerformanceView.getFilteredFocusBlocks() called with timeRange: \(selectedTimeRange)")
-        print("📊 Total focus blocks in manager: \(focusBlockManager.focusBlocks.count)")
-        
+
+        AppLogger.debug("PerformanceView.getFilteredFocusBlocks() called with timeRange: \(selectedTimeRange)", category: .performance)
+        AppLogger.debug("Total focus blocks in manager: \(focusBlockManager.focusBlocks.count)", category: .performance)
+
         switch selectedTimeRange {
         case .day:
             let startOfDay = calendar.startOfDay(for: now)
@@ -387,9 +387,9 @@ struct PerformanceView: View {
             let filtered = focusBlockManager.focusBlocks.filter { block in
                 block.startTime >= startOfDay && block.startTime < endOfDay
             }
-            print("📊 Day filter: \(filtered.count) blocks")
+            AppLogger.debug("Day filter: \(filtered.count) blocks", category: .performance)
             for block in filtered {
-                print("📊 - \(block.title) (ID: \(block.id.uuidString.prefix(8))) - Was stopped early: \(block.wasStoppedEarly)")
+                AppLogger.debug("\(block.title) (ID: \(block.id.uuidString.prefix(8))) - Was stopped early: \(block.wasStoppedEarly)", category: .performance)
             }
             return filtered
         case .week:
@@ -398,9 +398,9 @@ struct PerformanceView: View {
             let filtered = focusBlockManager.focusBlocks.filter { block in
                 block.startTime >= startOfWeek && block.startTime < endOfWeek
             }
-            print("📊 Week filter: \(filtered.count) blocks")
+            AppLogger.debug("Week filter: \(filtered.count) blocks", category: .performance)
             for block in filtered {
-                print("📊 - \(block.title) (ID: \(block.id.uuidString.prefix(8))) - Was stopped early: \(block.wasStoppedEarly)")
+                AppLogger.debug("\(block.title) (ID: \(block.id.uuidString.prefix(8))) - Was stopped early: \(block.wasStoppedEarly)", category: .performance)
             }
             return filtered
         case .month:
@@ -409,9 +409,9 @@ struct PerformanceView: View {
             let filtered = focusBlockManager.focusBlocks.filter { block in
                 block.startTime >= startOfMonth && block.startTime < endOfMonth
             }
-            print("📊 Month filter: \(filtered.count) blocks")
+            AppLogger.debug("Month filter: \(filtered.count) blocks", category: .performance)
             for block in filtered {
-                print("📊 - \(block.title) (ID: \(block.id.uuidString.prefix(8))) - Was stopped early: \(block.wasStoppedEarly)")
+                AppLogger.debug("\(block.title) (ID: \(block.id.uuidString.prefix(8))) - Was stopped early: \(block.wasStoppedEarly)", category: .performance)
             }
             return filtered
         }

@@ -7,14 +7,14 @@ class TCMEnergyCalculator {
         let currentHour = calendar.component(.hour, from: currentTime)
         let currentMinute = calendar.component(.minute, from: currentTime)
 
-        print("🔍 TCM Debug - Current time: \(currentHour):\(currentMinute)")
-        print("🔍 TCM Debug - Wake time hour: \(calendar.component(.hour, from: wakeTime))")
-        print("🔍 TCM Debug - Goal: \(goal.rawValue)")
+        AppLogger.debug("TCM Debug - Current time: \(currentHour):\(currentMinute)", category: .tcm)
+        AppLogger.debug("TCM Debug - Wake time hour: \(calendar.component(.hour, from: wakeTime))", category: .tcm)
+        AppLogger.debug("TCM Debug - Goal: \(goal.rawValue)", category: .tcm)
 
         // Find next optimal time based on current time and TCM phases
         let optimalTimes = getOptimalTimes(for: wakeTime, goal: goal)
 
-        print("🔍 TCM Debug - Optimal hours: \(optimalTimes.map { calendar.component(.hour, from: $0) })")
+        AppLogger.debug("TCM Debug - Optimal hours: \(optimalTimes.map { calendar.component(.hour, from: $0) })", category: .tcm)
 
         // Find next time that is AFTER current time (including minutes)
         let nextOptimalTime = optimalTimes.first { time in
@@ -22,7 +22,7 @@ class TCMEnergyCalculator {
         } ?? optimalTimes.first ?? currentTime
 
         let optimalHour = calendar.component(.hour, from: nextOptimalTime)
-        print("🔍 TCM Debug - Selected optimal hour: \(optimalHour)")
+        AppLogger.debug("TCM Debug - Selected optimal hour: \(optimalHour)", category: .tcm)
 
         let tcmPhase = getTCMPhase(for: optimalHour)
         let activityType = getOptimalActivity(for: goal, hour: optimalHour)
@@ -65,7 +65,7 @@ class TCMEnergyCalculator {
             validHours = [optimalHours.first ?? 9]
         }
 
-        print("🔍 TCM Debug - Wake hour: \(wakeHour), Base optimal hours: \(optimalHours), Valid hours: \(validHours)")
+        AppLogger.debug("TCM Debug - Wake hour: \(wakeHour), Base optimal hours: \(optimalHours), Valid hours: \(validHours)", category: .tcm)
 
         return validHours.compactMap { hour in
             calendar.date(bySettingHour: hour, minute: 0, second: 0, of: baseDate)
