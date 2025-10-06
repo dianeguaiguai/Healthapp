@@ -60,8 +60,8 @@ struct SleepView: View {
                                 }
                             }
 
-                            if let bedtime = healthKitManager.bedtime,
-                               let wakeTime = healthKitManager.wakeTime {
+                            if let bedtime = healthKitManager.lastNightBedtime,
+                               let wakeTime = healthKitManager.todayWakeTime {
                                 Divider()
 
                                 HStack {

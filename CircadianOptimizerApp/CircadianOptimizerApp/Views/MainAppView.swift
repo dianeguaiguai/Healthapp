@@ -68,9 +68,19 @@ struct MainAppView: View {
             // Connect calendar manager to focus block manager for sync
             focusBlockManager.setCalendarManager(calendarManager)
 
+            // Connect health kit manager to focus block manager for sleep-adjusted energy
+            focusBlockManager.setHealthKitManager(healthKitManager)
+
             // Request calendar permission if needed
             if calendarManager.authorizationStatus == .notDetermined {
                 calendarManager.requestCalendarAccess()
+            }
+
+            // Request HealthKit permission and load sleep data
+            if healthKitManager.authorizationStatus == .notDetermined {
+                healthKitManager.requestHealthKitPermissions()
+            } else if healthKitManager.authorizationStatus == .sharingAuthorized {
+                healthKitManager.loadDataIfAuthorized()
             }
 
             // Start monitoring for completed focus blocks

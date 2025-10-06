@@ -58,6 +58,12 @@ struct HomeView: View {
                 CurrentMealGuidanceCard(currentTime: currentTime)
                     .padding(.horizontal, 24)
 
+                // Sleep Quality Card (Shows when HealthKit data available)
+                if healthKitManager.sleepQuality != "No data" || healthKitManager.isHealthKitAvailable {
+                    SleepQualityCard(healthKitManager: healthKitManager)
+                        .padding(.horizontal, 24)
+                }
+
                 // Evening Reflection Card (7 PM - 1 AM) - Appears before Energy Now
                 if shouldShowEveningReflection() {
                     EveningReflectionCard(focusBlockManager: focusBlockManager)

@@ -10,6 +10,7 @@ class FocusBlockManager: ObservableObject {
     private let saveKey = "focusBlocks.v1"
     private var saveTimer: Timer?
     var calendarManager: CalendarManager?
+    var healthKitManager: HealthKitManager? // For sleep-adjusted energy predictions
 
     // Energy profile management
     @Published var energyProfiles: [Int: EnergyProfile] = [:]
@@ -31,8 +32,9 @@ class FocusBlockManager: ObservableObject {
     private var activityEnergyScoreCache: [String: (score: Double, timestamp: Date)] = [:]
     private let cacheValidityDuration: TimeInterval = 60 // Cache valid for 1 minute
 
-    init(calendarManager: CalendarManager? = nil) {
+    init(calendarManager: CalendarManager? = nil, healthKitManager: HealthKitManager? = nil) {
         self.calendarManager = calendarManager
+        self.healthKitManager = healthKitManager
         loadFocusBlocks()
         loadEnergyProfiles()
         loadActivityEnergyProfiles()
@@ -42,6 +44,10 @@ class FocusBlockManager: ObservableObject {
 
     func setCalendarManager(_ calendarManager: CalendarManager) {
         self.calendarManager = calendarManager
+    }
+
+    func setHealthKitManager(_ healthKitManager: HealthKitManager) {
+        self.healthKitManager = healthKitManager
     }
 
     // MARK: - Smart Mode Baseline Initialization
@@ -826,19 +832,27 @@ class FocusBlockManager: ObservableObject {
 
         // 2. Onboarding preferences adjustment (50% weight - user explicitly told us their patterns)
         let onboardingAdjustment = getOnboardingEnergyAdjustmentGeneral(for: hour)
-        let onboardingAdjustedScore = systemScore + (onboardingAdjustment * 0.50)
+        var onboardingAdjustedScore = systemScore + (onboardingAdjustment * 0.50)
 
-        // 3. Try user feedback (grows with more samples)
+        // 3. Sleep debt adjustment (NEW - from HealthKit)
+        if let healthKit = healthKitManager, healthKit.sleepDebt > 0 {
+            let sleepDebtHours = healthKit.sleepDebtHours
+            // 12.5% energy penalty per hour of sleep debt (compounding)
+            let sleepPenalty = sleepDebtHours * 0.625 // 0.625 = 12.5% of 5-point scale
+            onboardingAdjustedScore = max(0.5, onboardingAdjustedScore - sleepPenalty)
+        }
+
+        // 4. Try user feedback (grows with more samples)
         let finalScore: Double
         if let userProfile = energyProfiles[hour], userProfile.samples > 0 {
             // Dynamic blending ratio: start with 10% user data, grow to 35% with more samples
             let maxUserWeight = 0.35
             let blendRatio = min(maxUserWeight, Double(userProfile.samples) / 20.0 * maxUserWeight)
 
-            // Blend: Onboarding-adjusted base + User feedback
+            // Blend: Sleep-adjusted onboarding base + User feedback
             finalScore = (1.0 - blendRatio) * onboardingAdjustedScore + blendRatio * userProfile.avgReportedScore
         } else {
-            // No user feedback yet, return onboarding-adjusted score
+            // No user feedback yet, return sleep-adjusted onboarding score
             finalScore = onboardingAdjustedScore
         }
 
@@ -1072,18 +1086,25 @@ class FocusBlockManager: ObservableObject {
 
         // 2. Onboarding preferences adjustment (100% weight for activity-specific)
         let onboardingAdjustment = getOnboardingEnergyAdjustment(for: hour, activityType: activityType)
-        let onboardingScore = systemScore + onboardingAdjustment
+        var onboardingScore = systemScore + onboardingAdjustment
 
-        // 3. Try activity-specific user feedback (grows with more samples)
+        // 3. Sleep debt adjustment (from HealthKit)
+        if let healthKit = healthKitManager, healthKit.sleepDebt > 0 {
+            let sleepDebtHours = healthKit.sleepDebtHours
+            let sleepPenalty = sleepDebtHours * 0.625
+            onboardingScore = max(0.5, onboardingScore - sleepPenalty)
+        }
+
+        // 4. Try activity-specific user feedback (grows with more samples)
         let finalScore: Double
         if let activityProfile = activityEnergyProfiles[activityType]?[hour], activityProfile.samples > 0 {
             let maxFeedbackWeight = 0.35
             let feedbackWeight = min(maxFeedbackWeight, Double(activityProfile.samples) / 15.0 * maxFeedbackWeight)
 
-            // Blend: Onboarding-adjusted base + User feedback
+            // Blend: Sleep-adjusted onboarding base + User feedback
             finalScore = (1.0 - feedbackWeight) * onboardingScore + feedbackWeight * activityProfile.avgReportedScore
         } else {
-            // 4. Fall back to general personalized score if no activity-specific data
+            // 5. Fall back to general personalized score if no activity-specific data
             finalScore = getUserEnergyScore(for: hour) + (onboardingAdjustment * 0.50)  // Apply 50% of onboarding adjustment
         }
 
