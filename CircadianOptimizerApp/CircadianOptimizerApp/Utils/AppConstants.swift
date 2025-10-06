@@ -74,6 +74,19 @@ struct AppConstants {
         static let timeDecay = 0.9
     }
 
+    // MARK: - Sleep Debt Constants
+
+    /// Sleep debt impact on energy calculations
+    struct SleepDebt {
+        
+        /// Energy penalty per hour of sleep debt (12.5% of 5-point energy scale)
+        /// This means: 1 hour sleep debt = 0.625 point reduction in energy score
+        static let energyPenaltyPerHour: Double = 0.625
+        
+        /// Minimum energy score after sleep debt penalty (prevents negative scores)
+        static let minimumEnergyScore: Double = 0.5
+    }
+
     // MARK: - Duration Constants
 
     /// Standard duration values in seconds

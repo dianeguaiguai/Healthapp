@@ -838,8 +838,8 @@ class FocusBlockManager: ObservableObject {
         if let healthKit = healthKitManager, healthKit.sleepDebt > 0 {
             let sleepDebtHours = healthKit.sleepDebtHours
             // 12.5% energy penalty per hour of sleep debt (compounding)
-            let sleepPenalty = sleepDebtHours * 0.625 // 0.625 = 12.5% of 5-point scale
-            onboardingAdjustedScore = max(0.5, onboardingAdjustedScore - sleepPenalty)
+            let sleepPenalty = sleepDebtHours * AppConstants.SleepDebt.energyPenaltyPerHour
+            onboardingAdjustedScore = max(AppConstants.SleepDebt.minimumEnergyScore, onboardingAdjustedScore - sleepPenalty)
         }
 
         // 4. Try user feedback (grows with more samples)
@@ -1091,8 +1091,8 @@ class FocusBlockManager: ObservableObject {
         // 3. Sleep debt adjustment (from HealthKit)
         if let healthKit = healthKitManager, healthKit.sleepDebt > 0 {
             let sleepDebtHours = healthKit.sleepDebtHours
-            let sleepPenalty = sleepDebtHours * 0.625
-            onboardingScore = max(0.5, onboardingScore - sleepPenalty)
+            let sleepPenalty = sleepDebtHours * AppConstants.SleepDebt.energyPenaltyPerHour
+            onboardingScore = max(AppConstants.SleepDebt.minimumEnergyScore, onboardingScore - sleepPenalty)
         }
 
         // 4. Try activity-specific user feedback (grows with more samples)

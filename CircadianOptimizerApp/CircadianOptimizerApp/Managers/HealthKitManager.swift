@@ -81,45 +81,6 @@ class HealthKitManager: ObservableObject {
         return sleepDebt / AppConstants.Duration.oneHour
     }
     
-    // MARK: - Testing/Development Methods
-    
-    /// Simulate sleep debt for testing purposes (only works in debug builds)
-    func simulateSleepDebt(hours: Double) {
-        #if DEBUG
-        let targetSleep = AppConstants.Sleep.targetHours
-        let simulatedActualSleep = targetSleep - (hours * AppConstants.Duration.oneHour)
-        
-        lastNightSleep = simulatedActualSleep
-        lastNightActualSleep = simulatedActualSleep
-        sleepDebt = max(0, targetSleep - simulatedActualSleep)
-        
-        // Update sleep quality based on simulated sleep
-        if simulatedActualSleep >= 8.0 {
-            sleepQuality = "Excellent"
-        } else if simulatedActualSleep >= 7.0 {
-            sleepQuality = "Good"
-        } else if simulatedActualSleep >= 6.0 {
-            sleepQuality = "Fair"
-        } else if simulatedActualSleep >= 4.0 {
-            sleepQuality = "Poor"
-        } else {
-            sleepQuality = "Very Poor"
-        }
-        
-        AppLogger.info("Simulated sleep debt: \(hours) hours (actual sleep: \(simulatedActualSleep/AppConstants.Duration.oneHour) hours)", category: .health)
-        #endif
-    }
-    
-    /// Reset sleep debt simulation (only works in debug builds)
-    func resetSleepSimulation() {
-        #if DEBUG
-        sleepDebt = 0
-        lastNightSleep = AppConstants.Sleep.targetHours
-        lastNightActualSleep = AppConstants.Sleep.targetHours
-        sleepQuality = "Excellent"
-        AppLogger.info("Reset sleep simulation to optimal sleep", category: .health)
-        #endif
-    }
 
     func requestHealthKitPermissions() {
         guard isHealthKitAvailable else {
