@@ -52,7 +52,7 @@ struct MainAppView: View {
                     CoachView(focusBlockManager: focusBlockManager, energyDisplayMode: energyDisplayMode)
                         .tag(Tab.coach)
 
-                    ProfileView(focusBlockManager: focusBlockManager)
+                    ProfileView(focusBlockManager: focusBlockManager, healthKitManager: healthKitManager)
                         .tag(Tab.profile)
                 }
                 .tabViewStyle(PageTabViewStyle(indexDisplayMode: .never))

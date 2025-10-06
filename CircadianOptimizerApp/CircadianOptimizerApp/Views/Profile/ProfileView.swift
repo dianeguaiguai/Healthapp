@@ -7,6 +7,7 @@ import UserNotifications
 
 struct ProfileView: View {
     let focusBlockManager: FocusBlockManager
+    @ObservedObject var healthKitManager: HealthKitManager
     @ObservedObject var streakManager = StreakManager.shared
     @State private var notificationsEnabled = true
     @State private var locationEnabled = true
@@ -17,7 +18,6 @@ struct ProfileView: View {
     @State private var showingPrivacySettings = false
     @State private var showingEnergyDebug = false
     @State private var showingHealthKitInfo = false
-    @StateObject private var healthKitManager = HealthKitManager()
     @Environment(\.colorScheme) var colorScheme
     @AppStorage("isDarkMode") private var isDarkMode = false
     @AppStorage("energyDisplayMode") private var energyDisplayMode = true // Unified system (always true)
