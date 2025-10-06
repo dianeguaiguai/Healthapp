@@ -108,6 +108,22 @@ class PermissionManager: NSObject, ObservableObject {
         
         // Check current permission statuses
         checkAllPermissionStatuses()
+        
+        // Add notification observer to refresh permissions when app becomes active
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(appDidBecomeActive),
+            name: UIApplication.didBecomeActiveNotification,
+            object: nil
+        )
+    }
+    
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+    
+    @objc private func appDidBecomeActive() {
+        refreshPermissionStatuses()
     }
     
     // MARK: - Permission Status Checking
@@ -117,6 +133,14 @@ class PermissionManager: NSObject, ObservableObject {
         checkLocationStatus()
         checkCalendarStatus()
         checkHealthKitStatus()
+    }
+    
+    // MARK: - Permission Status Refresh
+    
+    func refreshPermissionStatuses() {
+        DispatchQueue.main.async { [weak self] in
+            self?.checkAllPermissionStatuses()
+        }
     }
     
     private func checkNotificationStatus() {
@@ -152,6 +176,8 @@ class PermissionManager: NSObject, ObservableObject {
             DispatchQueue.main.async {
                 if granted {
                     self?.notificationStatus = .authorized
+                    // Auto-enable notifications when permission is granted
+                    self?.notificationsEnabled = true
                     AppLogger.success("Notification permission granted", category: .general)
                 } else {
                     self?.notificationStatus = .denied
@@ -165,11 +191,25 @@ class PermissionManager: NSObject, ObservableObject {
         locationManager.requestWhenInUseAuthorization()
     }
     
+    // MARK: - Location Permission Delegate
+    
+    func locationManager(_ manager: CLLocationManager, didChangeAuthorization status: CLAuthorizationStatus) {
+        DispatchQueue.main.async { [weak self] in
+            self?.locationStatus = status
+            // Auto-enable location services when permission is granted
+            if status == .authorizedWhenInUse || status == .authorizedAlways {
+                self?.locationEnabled = true
+            }
+        }
+    }
+    
     func requestCalendarPermission() {
         eventStore.requestFullAccessToEvents { [weak self] granted, error in
             DispatchQueue.main.async {
                 if granted {
                     self?.calendarStatus = .fullAccess
+                    // Auto-enable calendar sync when permission is granted
+                    self?.calendarEnabled = true
                     AppLogger.success("Calendar permission granted", category: .general)
                 } else {
                     self?.calendarStatus = .denied
@@ -190,6 +230,8 @@ class PermissionManager: NSObject, ObservableObject {
             DispatchQueue.main.async {
                 if success {
                     self?.healthKitStatus = .sharingAuthorized
+                    // Auto-enable HealthKit when permission is granted
+                    self?.healthKitEnabled = true
                     AppLogger.success("HealthKit permission granted", category: .health)
                 } else {
                     self?.healthKitStatus = .sharingDenied
@@ -287,11 +329,7 @@ class PermissionManager: NSObject, ObservableObject {
 // MARK: - CLLocationManagerDelegate
 
 extension PermissionManager: CLLocationManagerDelegate {
-    func locationManager(_ manager: CLLocationManager, didChangeAuthorization status: CLAuthorizationStatus) {
-        DispatchQueue.main.async { [weak self] in
-            self?.locationStatus = status
-        }
-    }
+    // locationManager(_:didChangeAuthorization:) is implemented in the main class
 }
 
 // MARK: - UNUserNotificationCenterDelegate

@@ -9,7 +9,8 @@ enum OnboardingStep: Int, CaseIterable {
     case goals = 4
     case energyPatterns = 5
     case activityRequirements = 6
-    case privacy = 7
+    case permissions = 7
+    case privacy = 8
 
     var title: String {
         switch self {
@@ -20,6 +21,7 @@ enum OnboardingStep: Int, CaseIterable {
         case .goals: return "Your Goals"
         case .energyPatterns: return "Energy Patterns"
         case .activityRequirements: return "Activity Needs"
+        case .permissions: return "Permissions"
         case .privacy: return "Privacy"
         }
     }

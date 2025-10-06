@@ -79,6 +79,15 @@ struct OnboardingFlowView: View {
                     insertion: .move(edge: .trailing).combined(with: .opacity),
                     removal: .move(edge: .leading).combined(with: .opacity)
                 ))
+            case .permissions:
+                PermissionsStepView(
+                    onNext: userPreferences.nextStep,
+                    onBack: userPreferences.previousStep
+                )
+                .transition(.asymmetric(
+                    insertion: .move(edge: .trailing).combined(with: .opacity),
+                    removal: .move(edge: .leading).combined(with: .opacity)
+                ))
             case .privacy:
                 PrivacyStepView(
                     onNext: {
