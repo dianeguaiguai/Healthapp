@@ -147,6 +147,10 @@ class ScheduleManager {
             return .available
         }
 
+        // Check for sleep debt to adjust suggestions
+        let hasSleepDebt = focusBlockManager.healthKitManager?.sleepDebt ?? 0 > 0
+        let sleepDebtHours = focusBlockManager.healthKitManager?.sleepDebtHours ?? 0
+
         // Generate suggestions for today and tomorrow
         let today = currentTime
         let tomorrow = calendar.date(byAdding: .day, value: 1, to: currentTime) ?? currentTime
@@ -176,13 +180,15 @@ class ScheduleManager {
             // Deep Work Block 1 (wake+2 to wake+3.5) - Most challenging cognitive tasks
             let deepWork = SuggestedFocusBlock(
                 id: UUID(),
-                title: "Deep Work Block 1",
+                title: hasSleepDebt ? "Light Cognitive Tasks" : "Deep Work Block 1",
                 startTime: deepWorkStart,
                 duration: AppConstants.Duration.hours(1.5),
                 tcmPhase: SmartRecommendationEngine.getTCMPhaseForHour((wakeHour + 2) % 24, focusBlockManager: focusBlockManager),
-                reason: "Most challenging cognitive tasks & strategic thinking - \(dayName)",
+                reason: hasSleepDebt ? 
+                    "Lighter cognitive tasks due to sleep debt (\(String(format: "%.1f", sleepDebtHours))h deficit) - \(dayName)" :
+                    "Most challenging cognitive tasks & strategic thinking - \(dayName)",
                 status: statusFor(start: deepWorkStart, duration: AppConstants.Duration.hours(1.5)),
-                activityType: .deepWork
+                activityType: hasSleepDebt ? .administrative : .deepWork
             )
 
             // Secondary Work (wake+3.5 to wake+5) - Administrative tasks and planning
@@ -200,11 +206,13 @@ class ScheduleManager {
             // NSDR & Recovery (wake+6 to wake+7) - Non-Sleep Deep Rest
             let nsdrBlock = SuggestedFocusBlock(
                 id: UUID(),
-                title: "NSDR & Recovery",
+                title: hasSleepDebt ? "Priority Recovery Session" : "NSDR & Recovery",
                 startTime: nsdrStart,
                 duration: AppConstants.Duration.oneHour,
                 tcmPhase: SmartRecommendationEngine.getTCMPhaseForHour((wakeHour + 6) % 24, focusBlockManager: focusBlockManager),
-                reason: "10-20 min Non-Sleep Deep Rest during natural dip - \(dayName)",
+                reason: hasSleepDebt ? 
+                    "Essential recovery due to sleep debt (\(String(format: "%.1f", sleepDebtHours))h deficit) - \(dayName)" :
+                    "10-20 min Non-Sleep Deep Rest during natural dip - \(dayName)",
                 status: statusFor(start: nsdrStart, duration: AppConstants.Duration.oneHour),
                 activityType: .recovery
             )
@@ -224,12 +232,14 @@ class ScheduleManager {
             // Exercise Peak (wake+8 to wake+10) - Most intense physical activity
             let exerciseBlock = SuggestedFocusBlock(
                 id: UUID(),
-                title: "Exercise Peak",
+                title: hasSleepDebt ? "Light Movement & Recovery" : "Exercise Peak",
                 startTime: exerciseStart,
-                duration: AppConstants.Duration.twoHours,
+                duration: hasSleepDebt ? AppConstants.Duration.oneHour : AppConstants.Duration.twoHours,
                 tcmPhase: SmartRecommendationEngine.getTCMPhaseForHour((wakeHour + 8) % 24, focusBlockManager: focusBlockManager),
-                reason: "Most intense physical activity - peak coordination & power - \(dayName)",
-                status: statusFor(start: exerciseStart, duration: AppConstants.Duration.twoHours),
+                reason: hasSleepDebt ? 
+                    "Light movement due to sleep debt (\(String(format: "%.1f", sleepDebtHours))h deficit) - \(dayName)" :
+                    "Most intense physical activity - peak coordination & power - \(dayName)",
+                status: statusFor(start: exerciseStart, duration: hasSleepDebt ? AppConstants.Duration.oneHour : AppConstants.Duration.twoHours),
                 activityType: .physical
             )
 
@@ -245,7 +255,28 @@ class ScheduleManager {
                 activityType: .learning
             )
 
-            suggestions.append(contentsOf: [deepWork, secondaryWork, nsdrBlock, lightTasks, exerciseBlock, learningBlock])
+            // Add additional recovery suggestion when sleep debt is high
+            var allSuggestions = [deepWork, secondaryWork, nsdrBlock, lightTasks, exerciseBlock, learningBlock]
+            
+            if hasSleepDebt && dayIndex == 0 { // Only add extra recovery for today
+                // Additional recovery session: 4-5 hours after wake (mid-morning recovery)
+                let additionalRecoveryStart = calendar.date(bySettingHour: (wakeHour + 4) % 24, minute: wakeMinute, second: 0, of: day) ?? day
+                
+                let additionalRecovery = SuggestedFocusBlock(
+                    id: UUID(),
+                    title: "Extra Recovery Session",
+                    startTime: additionalRecoveryStart,
+                    duration: AppConstants.Duration.oneHour,
+                    tcmPhase: SmartRecommendationEngine.getTCMPhaseForHour((wakeHour + 4) % 24, focusBlockManager: focusBlockManager),
+                    reason: "Additional recovery due to sleep debt (\(String(format: "%.1f", sleepDebtHours))h deficit) - \(dayName)",
+                    status: statusFor(start: additionalRecoveryStart, duration: AppConstants.Duration.oneHour),
+                    activityType: .recovery
+                )
+                
+                allSuggestions.append(additionalRecovery)
+            }
+            
+            suggestions.append(contentsOf: allSuggestions)
             
             // Generate additional suggestions for personal energy peaks not covered by preset suggestions
             let presetHours = Set([(wakeHour + 2) % 24, (wakeHour + 3) % 24, (wakeHour + 6) % 24, (wakeHour + 7) % 24, (wakeHour + 8) % 24, (wakeHour + 10) % 24])

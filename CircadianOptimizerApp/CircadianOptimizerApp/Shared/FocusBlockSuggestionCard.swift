@@ -147,6 +147,22 @@ struct FocusBlockSuggestionCard: View {
                 .padding(.vertical, 2)
                 .background(getMatchColor(for: performanceScore).opacity(0.12))
                 .cornerRadius(8)
+                
+                // Sleep debt impact indicator
+                if let healthKit = focusBlockManager.healthKitManager, healthKit.sleepDebt > 0 {
+                    HStack(spacing: 4) {
+                        Image(systemName: "moon.zzz.fill")
+                            .font(.caption2)
+                            .foregroundColor(.orange)
+                        Text("Sleep debt: -\(Int(healthKit.sleepDebtHours * 12.5))%")
+                            .font(.caption2)
+                            .foregroundColor(.orange)
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color.orange.opacity(0.12))
+                    .cornerRadius(8)
+                }
                 Text(block.startTime, style: .time)
                     .font(.subheadline)
                     .foregroundColor(.primary)
