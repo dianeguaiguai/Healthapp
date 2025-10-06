@@ -178,10 +178,45 @@ struct ProfileView: View {
                         SettingsRow(
                             icon: "location.fill",
                             title: "Location Services",
-                            subtitle: "For sunrise/sunset calculations",
+                            subtitle: getLocationStatusDescription(),
                             action: {
-                                Toggle("", isOn: $permissionManager.locationEnabled)
-                                    .toggleStyle(SwitchToggleStyle(tint: .primaryRed))
+                                HStack {
+                                    // Status badge
+                                    if permissionManager.isLocationAuthorized {
+                                        Text("Active")
+                                            .font(.caption2)
+                                            .fontWeight(.semibold)
+                                            .foregroundColor(.green)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 4)
+                                            .background(Color.green.opacity(0.15))
+                                            .cornerRadius(6)
+                                    } else if permissionManager.locationStatus == .denied {
+                                        Text("Disabled")
+                                            .font(.caption2)
+                                            .fontWeight(.semibold)
+                                            .foregroundColor(.red)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 4)
+                                            .background(Color.red.opacity(0.15))
+                                            .cornerRadius(6)
+                                    }
+                                    
+                                    // Chevron
+                                    Button(action: {
+                                        if permissionManager.locationStatus == .notDetermined {
+                                            permissionManager.requestLocationPermission()
+                                        } else {
+                                            // Toggle location services preference
+                                            permissionManager.locationEnabled.toggle()
+                                        }
+                                        HapticManager.shared.impact(style: .light)
+                                    }) {
+                                        Image(systemName: "chevron.right")
+                                            .foregroundColor(.secondary)
+                                            .font(.caption)
+                                    }
+                                }
                             }
                         )
 
@@ -330,13 +365,41 @@ struct ProfileView: View {
                         SettingsRow(
                             icon: "moon.fill",
                             title: "Dark Mode",
-                            subtitle: isDarkMode ? "Enabled" : "Follow system setting",
+                            subtitle: getDarkModeStatusDescription(),
                             action: {
-                                Toggle("", isOn: $isDarkMode)
-                                    .toggleStyle(SwitchToggleStyle(tint: .primaryRed))
-                                    .onChange(of: isDarkMode) { _, newValue in
-                                        updateAppearance(newValue)
+                                HStack {
+                                    // Status badge
+                                    if isDarkMode {
+                                        Text("Enabled")
+                                            .font(.caption2)
+                                            .fontWeight(.semibold)
+                                            .foregroundColor(.green)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 4)
+                                            .background(Color.green.opacity(0.15))
+                                            .cornerRadius(6)
+                                    } else {
+                                        Text("System")
+                                            .font(.caption2)
+                                            .fontWeight(.semibold)
+                                            .foregroundColor(.blue)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 4)
+                                            .background(Color.blue.opacity(0.15))
+                                            .cornerRadius(6)
                                     }
+                                    
+                                    // Chevron
+                                    Button(action: {
+                                        isDarkMode.toggle()
+                                        updateAppearance(isDarkMode)
+                                        HapticManager.shared.impact(style: .light)
+                                    }) {
+                                        Image(systemName: "chevron.right")
+                                            .foregroundColor(.secondary)
+                                            .font(.caption)
+                                    }
+                                }
                             }
                         )
 
@@ -671,6 +734,24 @@ struct ProfileView: View {
             return "Permission denied - Enable in Settings"
         } else {
             return "Tap to enable automatic sleep tracking"
+        }
+    }
+    
+    private func getLocationStatusDescription() -> String {
+        if permissionManager.isLocationAuthorized {
+            return "Active - For sunrise/sunset calculations"
+        } else if permissionManager.locationStatus == .denied {
+            return "Permission denied - Enable in Settings"
+        } else {
+            return "Tap to enable location services"
+        }
+    }
+    
+    private func getDarkModeStatusDescription() -> String {
+        if isDarkMode {
+            return "Dark mode enabled"
+        } else {
+            return "Follow system setting"
         }
     }
     
