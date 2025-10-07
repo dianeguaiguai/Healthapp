@@ -77,6 +77,8 @@ struct MainAppView: View {
                 .environmentObject(energyProfileManager)
                 .environmentObject(energyScoringEngine)
                 .environmentObject(feedbackManager)
+                // Phase 4: Inject FocusBlockManager into environment
+                .environmentObject(focusBlockManager)
 
                 // Custom Tab Bar
                 CustomTabBar(selectedTab: $selectedTab)
