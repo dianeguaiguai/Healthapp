@@ -73,8 +73,9 @@ struct ConflictEvaluation: Equatable {
 
 struct SmartFocusBlockCreator: View {
     @Environment(\.dismiss) private var dismiss
+    // Phase 4: Use @EnvironmentObject instead of prop drilling
+    @EnvironmentObject var focusBlockManager: FocusBlockManager
 
-    @ObservedObject var focusBlockManager: FocusBlockManager
     let calendarManager: CalendarManager
     let config: SmartFocusBlockCreatorConfig
     let energyDisplayMode: Bool // false = TCM, true = Smart
@@ -92,13 +93,11 @@ struct SmartFocusBlockCreator: View {
     private let now: Date
 
     init(
-        focusBlockManager: FocusBlockManager,
         calendarManager: CalendarManager,
         config: SmartFocusBlockCreatorConfig = .default,
         energyDisplayMode: Bool = false,
         now: Date = Date()
     ) {
-        self.focusBlockManager = focusBlockManager
         self.calendarManager = calendarManager
         self.config = config
         self.energyDisplayMode = energyDisplayMode

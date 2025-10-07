@@ -63,10 +63,12 @@ struct MainAppView: View {
                     HomeView(locationManager: locationManager, healthKitManager: healthKitManager, focusBlockManager: focusBlockManager, selectedTab: $selectedTab, energyDisplayMode: energyDisplayMode)
                         .tag(Tab.home)
 
-                    ScheduleView(calendarManager: calendarManager, focusBlockManager: focusBlockManager, energyDisplayMode: energyDisplayMode)
+                    // Phase 4: Uses @EnvironmentObject for focusBlockManager
+                    ScheduleView(calendarManager: calendarManager, energyDisplayMode: energyDisplayMode)
                         .tag(Tab.schedule)
 
-                    CoachView(focusBlockManager: focusBlockManager, energyDisplayMode: energyDisplayMode)
+                    // Phase 4: Uses @EnvironmentObject for focusBlockManager
+                    CoachView(energyDisplayMode: energyDisplayMode)
                         .tag(Tab.coach)
 
                     ProfileView(focusBlockManager: focusBlockManager, healthKitManager: healthKitManager)

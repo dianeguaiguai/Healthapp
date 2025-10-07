@@ -169,7 +169,8 @@ struct ProfileView: View {
                 .padding(.horizontal, 24)
 
                 // Feedback Contribution Statistics
-                FeedbackContributionCard(focusBlockManager: focusBlockManager)
+                // Phase 4: Uses @EnvironmentObject, no prop drilling needed
+                FeedbackContributionCard()
                     .padding(.horizontal, 24)
 
                 // Learning Stage Progress

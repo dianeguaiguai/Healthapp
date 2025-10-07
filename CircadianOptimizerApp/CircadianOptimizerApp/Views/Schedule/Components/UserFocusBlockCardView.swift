@@ -4,7 +4,8 @@ import SwiftUI
 struct UserFocusBlockCardView: View {
     let block: FocusBlockManager.FocusBlock
     let currentTime: Date
-    @ObservedObject var focusBlockManager: FocusBlockManager
+    // Phase 4: Use @EnvironmentObject instead of prop drilling
+    @EnvironmentObject var focusBlockManager: FocusBlockManager
     @State private var showingEditSheet = false
 
     private var isActive: Bool {
@@ -110,8 +111,8 @@ struct UserFocusBlockCardView: View {
             }
         }
         .sheet(isPresented: $showingEditSheet) {
+            // Phase 4: Uses @EnvironmentObject for focusBlockManager
             EditFocusBlockView(
-                focusBlockManager: focusBlockManager,
                 block: block,
                 todayEvents: []
             )

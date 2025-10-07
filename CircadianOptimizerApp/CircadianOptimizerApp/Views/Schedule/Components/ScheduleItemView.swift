@@ -4,7 +4,8 @@ import SwiftUI
 struct ScheduleItemView: View {
     let item: ScheduleItem
     let currentTime: Date
-    @ObservedObject var focusBlockManager: FocusBlockManager
+    // Phase 4: Use @EnvironmentObject instead of prop drilling
+    @EnvironmentObject var focusBlockManager: FocusBlockManager
     let energyDisplayMode: Bool // false = TCM, true = Smart
     @State private var showingEditSheet = false
     @State private var showingDeleteAlert = false
@@ -114,8 +115,8 @@ struct ScheduleItemView: View {
         }
         .sheet(isPresented: $showingEditSheet) {
             if let focusBlock = getFocusBlockFromId(item.id) {
+                // Phase 4: Uses @EnvironmentObject for focusBlockManager
                 EditFocusBlockView(
-                    focusBlockManager: focusBlockManager,
                     block: focusBlock,
                     todayEvents: []
                 )

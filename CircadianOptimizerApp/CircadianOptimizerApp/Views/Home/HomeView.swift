@@ -74,9 +74,9 @@ struct HomeView: View {
 
                 // Section 2: Energy Now Card (Hidden during morning hours)
                 if shouldShowEnergyNowCard() {
+                    // Phase 4: Uses @EnvironmentObject for focusBlockManager
                     EnergyNowCard(
                         currentTime: currentTime,
-                        focusBlockManager: focusBlockManager,
                         locationManager: locationManager,
                         healthKitManager: healthKitManager,
                         energyDisplayMode: energyDisplayMode,
@@ -115,8 +115,8 @@ struct HomeView: View {
             updateGreeting()
         }
         .sheet(isPresented: $showingSmartCreator) {
+            // Phase 4: Uses @EnvironmentObject for focusBlockManager
             SmartFocusBlockCreator(
-                focusBlockManager: focusBlockManager,
                 calendarManager: CalendarManager(),
                 config: creatorConfig
             )

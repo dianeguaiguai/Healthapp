@@ -4,7 +4,8 @@ import EventKit
 
 struct EditFocusBlockView: View {
     @Environment(\.dismiss) private var dismiss
-    @ObservedObject var focusBlockManager: FocusBlockManager
+    // Phase 4: Use @EnvironmentObject instead of prop drilling
+    @EnvironmentObject var focusBlockManager: FocusBlockManager
     let block: FocusBlockManager.FocusBlock
     let todayEvents: [EKEvent]
 
@@ -15,8 +16,7 @@ struct EditFocusBlockView: View {
     private let typeOptions = FocusBlockManager.FocusBlockType.allCases
     private let durationOptions = Array(stride(from: 15, through: 180, by: 15))
 
-    init(focusBlockManager: FocusBlockManager, block: FocusBlockManager.FocusBlock, todayEvents: [EKEvent]) {
-        self.focusBlockManager = focusBlockManager
+    init(block: FocusBlockManager.FocusBlock, todayEvents: [EKEvent]) {
         self.block = block
         self.todayEvents = todayEvents
 

@@ -3,7 +3,8 @@ import SwiftUI
 
 struct EnergyNowCard: View {
     let currentTime: Date
-    @ObservedObject var focusBlockManager: FocusBlockManager
+    // Phase 4: Use @EnvironmentObject instead of prop drilling
+    @EnvironmentObject var focusBlockManager: FocusBlockManager
     @ObservedObject var locationManager: LocationManager
     @ObservedObject var healthKitManager: HealthKitManager
     let energyDisplayMode: Bool

@@ -4,7 +4,8 @@ import EventKit
 
 struct ScheduleView: View {
     @ObservedObject var calendarManager: CalendarManager
-    @ObservedObject var focusBlockManager: FocusBlockManager
+    // Phase 4: Use @EnvironmentObject instead of prop drilling
+    @EnvironmentObject var focusBlockManager: FocusBlockManager
     let energyDisplayMode: Bool // false = TCM, true = Smart
     @State private var currentTime = Date()
     @State private var showingSmartCreator = false
@@ -142,10 +143,10 @@ struct ScheduleView: View {
                         } else {
                             LazyVStack(spacing: 8) {
                                 ForEach(schedule, id: \.id) { item in
+                                    // Phase 4: Uses @EnvironmentObject for focusBlockManager
                                     ScheduleItemView(
                                         item: item,
                                         currentTime: currentTime,
-                                        focusBlockManager: focusBlockManager,
                                         energyDisplayMode: energyDisplayMode
                                     )
                                 }
@@ -185,10 +186,10 @@ struct ScheduleView: View {
                     } else {
                         LazyVStack(spacing: 8) {
                             ForEach(availableSuggestions, id: \.id) { block in
+                                // Phase 4: Uses @EnvironmentObject for focusBlockManager
                                 FocusBlockSuggestionCard(
                                     block: block,
                                     currentTime: currentTime,
-                                    focusBlockManager: focusBlockManager,
                                     energyDisplayMode: energyDisplayMode,
                                     onAdd: { suggestion in
                                         HapticManager.shared.impact(style: .medium)
@@ -252,8 +253,8 @@ struct ScheduleView: View {
             loadDismissedConflicts()
         }
         .sheet(isPresented: $showingSmartCreator) {
+            // Phase 4: Uses @EnvironmentObject for focusBlockManager
             SmartFocusBlockCreator(
-                focusBlockManager: focusBlockManager,
                 calendarManager: calendarManager,
                 config: creatorConfig,
                 energyDisplayMode: energyDisplayMode,

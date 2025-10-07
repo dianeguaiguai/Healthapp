@@ -2,7 +2,8 @@ import SwiftUI
 
 // MARK: - Coach View
 struct CoachView: View {
-    @ObservedObject var focusBlockManager: FocusBlockManager
+    // Phase 4: Use @EnvironmentObject instead of prop drilling
+    @EnvironmentObject var focusBlockManager: FocusBlockManager
     let energyDisplayMode: Bool
     @ObservedObject private var userPrefs = UserPreferencesManager.shared
     @State private var selectedTimeRange: InsightsTimeRange = .week

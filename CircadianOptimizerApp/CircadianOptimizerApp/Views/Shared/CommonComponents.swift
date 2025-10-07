@@ -143,7 +143,8 @@ struct SyncOptionRow: View {
 struct ActiveFocusBlockCard: View {
     let block: FocusBlockManager.FocusBlock
     let currentTime: Date
-    @ObservedObject var focusBlockManager: FocusBlockManager
+    // Phase 4: Use @EnvironmentObject instead of prop drilling
+    @EnvironmentObject var focusBlockManager: FocusBlockManager
     @State private var timeRemaining: TimeInterval = 0
 
     let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()

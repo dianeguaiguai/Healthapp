@@ -3,7 +3,8 @@ import SwiftUI
 struct FocusBlockSuggestionCard: View {
     let block: SuggestedFocusBlock
     let currentTime: Date
-    @ObservedObject var focusBlockManager: FocusBlockManager
+    // Phase 4: Use @EnvironmentObject instead of prop drilling
+    @EnvironmentObject var focusBlockManager: FocusBlockManager
     let energyDisplayMode: Bool // false = TCM, true = Smart
     let onAdd: (SuggestedFocusBlock) -> Void
 

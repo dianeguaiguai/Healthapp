@@ -5,7 +5,8 @@ import SwiftUI
 /// Shows user's contribution through energy feedback submissions,
 /// including total submissions, accuracy improvements, and most accurate hours.
 struct FeedbackContributionCard: View {
-    @ObservedObject var focusBlockManager: FocusBlockManager
+    // Phase 4: Use @EnvironmentObject instead of prop drilling
+    @EnvironmentObject var focusBlockManager: FocusBlockManager
 
     var body: some View {
         let statistics = calculateFeedbackStatistics()
