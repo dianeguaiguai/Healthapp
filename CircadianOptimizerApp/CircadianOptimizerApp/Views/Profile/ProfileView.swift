@@ -173,7 +173,8 @@ struct ProfileView: View {
                     .padding(.horizontal, 24)
 
                 // Learning Stage Progress
-                LearningStageCard(focusBlockManager: focusBlockManager)
+                // Phase 2: Uses @EnvironmentObject, no prop drilling needed
+                LearningStageCard()
                     .padding(.horizontal, 24)
 
                 // Settings Sections

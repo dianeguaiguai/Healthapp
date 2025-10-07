@@ -93,7 +93,8 @@ struct HomeView: View {
                 )
 
                 // Section 3.5: Quick Feedback Widget (Shows blocks needing feedback)
-                QuickFeedbackWidget(focusBlockManager: focusBlockManager)
+                // Phase 2: Uses @EnvironmentObject, no prop drilling needed
+                QuickFeedbackWidget()
 
                 // Section 4: Daily Progress Ring
                 DailyProgressSection(
@@ -101,7 +102,8 @@ struct HomeView: View {
                 )
 
                 // Section 5: Quick Energy Check
-                QuickEnergyCheckSection(focusBlockManager: focusBlockManager)
+                // Phase 2: Uses @EnvironmentObject, no prop drilling needed
+                QuickEnergyCheckSection()
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 100)

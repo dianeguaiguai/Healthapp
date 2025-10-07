@@ -5,14 +5,18 @@ import SwiftUI
 /// Displays up to 3 completed focus blocks that need energy ratings.
 /// Provides inline quick rating buttons for fast feedback submission.
 struct QuickFeedbackWidget: View {
-    @ObservedObject var focusBlockManager: FocusBlockManager
+    // Phase 2: Use @EnvironmentObject instead of prop drilling
+    @EnvironmentObject var feedbackManager: FeedbackManager
+    @EnvironmentObject var energyProfileManager: EnergyProfileManager
+    @EnvironmentObject var focusBlockManager: FocusBlockManager // Still needed for focusBlocks array
+
     @State private var selectedBlockId: UUID?
     @State private var showingFullFeedback = false
     @State private var feedbackImpact: FeedbackImpact?
     @State private var showingImpactMessage = false
 
     var body: some View {
-        let blocksNeedingFeedback = focusBlockManager.getCompletedBlocksAwaitingFeedback().prefix(3)
+        let blocksNeedingFeedback = feedbackManager.getCompletedBlocksAwaitingFeedback().prefix(3)
 
         if !blocksNeedingFeedback.isEmpty {
             CardView {
@@ -40,7 +44,6 @@ struct QuickFeedbackWidget: View {
                     ForEach(Array(blocksNeedingFeedback)) { block in
                         QuickFeedbackRow(
                             block: block,
-                            focusBlockManager: focusBlockManager,
                             onQuickRate: { energyLevel in
                                 submitQuickFeedback(block: block, energyLevel: energyLevel)
                             },
@@ -61,7 +64,8 @@ struct QuickFeedbackWidget: View {
             .sheet(isPresented: $showingFullFeedback) {
                 if let blockId = selectedBlockId,
                    let block = focusBlockManager.focusBlocks.first(where: { $0.id == blockId }) {
-                    EnergyFeedbackSheet(focusBlockManager: focusBlockManager, focusBlock: block)
+                    // Phase 2: Uses @EnvironmentObject, no prop drilling needed
+                    EnergyFeedbackSheet(focusBlock: block)
                 }
             }
             .alert("Feedback Impact", isPresented: $showingImpactMessage, presenting: feedbackImpact) { impact in
@@ -77,22 +81,23 @@ struct QuickFeedbackWidget: View {
     private func submitQuickFeedback(block: FocusBlockManager.FocusBlock, energyLevel: Int) {
         let hour = Calendar.current.component(.hour, from: block.startTime)
 
-        // Capture before state
-        let beforeProfile = focusBlockManager.energyProfiles[hour]
+        // Phase 2: Capture before state from EnergyProfileManager
+        let beforeProfile = energyProfileManager.energyProfiles[hour]
         let beforeScore = beforeProfile?.avgReportedScore ?? 3.0
 
-        // Submit feedback
-        focusBlockManager.submitEnergyFeedback(
+        // Phase 2: Submit via FeedbackManager
+        feedbackManager.submitEnergyFeedback(
             for: block.id,
             energyLevel: energyLevel,
+            performanceScore: nil, // Quick feedback doesn't include performance
             contextTags: []
         )
 
         // Record streak activity
         StreakManager.shared.recordActivity()
 
-        // Capture after state
-        let afterProfile = focusBlockManager.energyProfiles[hour]
+        // Phase 2: Capture after state from EnergyProfileManager
+        let afterProfile = energyProfileManager.energyProfiles[hour]
         let afterScore = afterProfile?.avgReportedScore ?? 3.0
         let scoreChange = afterScore - beforeScore
 
@@ -134,7 +139,6 @@ struct QuickFeedbackWidget: View {
 
 struct QuickFeedbackRow: View {
     let block: FocusBlockManager.FocusBlock
-    @ObservedObject var focusBlockManager: FocusBlockManager
     let onQuickRate: (Int) -> Void
     let onDetailedFeedback: () -> Void
 

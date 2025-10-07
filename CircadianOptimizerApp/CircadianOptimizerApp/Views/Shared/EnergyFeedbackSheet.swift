@@ -7,7 +7,8 @@ import SwiftUI
 /// This data is used to refine smart recommendations and track energy patterns.
 struct EnergyFeedbackSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @ObservedObject var focusBlockManager: FocusBlockManager
+    // Phase 2: Use @EnvironmentObject instead of prop drilling
+    @EnvironmentObject var feedbackManager: FeedbackManager
     let focusBlock: FocusBlockManager.FocusBlock
 
     @State private var energyRating: Int? = nil
@@ -188,10 +189,11 @@ struct EnergyFeedbackSheet: View {
         guard let energyRating = energyRating,
               let performanceRating = performanceRating else { return }
 
-        // Submit feedback to the focus block manager
-        focusBlockManager.submitEnergyFeedback(
+        // Phase 2: Submit via FeedbackManager with performanceScore included!
+        feedbackManager.submitEnergyFeedback(
             for: focusBlock.id,
             energyLevel: energyRating,
+            performanceScore: performanceRating,  // BUG FIX: Now actually passing performance!
             contextTags: Array(selectedTags)
         )
 

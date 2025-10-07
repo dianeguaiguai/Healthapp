@@ -8,11 +8,12 @@ import SwiftUI
 /// - Active features checklist
 /// - Requirements for next unlock
 struct LearningStageCard: View {
-    @ObservedObject var focusBlockManager: FocusBlockManager
+    // Phase 2: Use @EnvironmentObject instead of prop drilling
+    @EnvironmentObject var energyScoringEngine: EnergyScoringEngine
 
     var body: some View {
-        let stage = focusBlockManager.getCurrentLearningStage()
-        let metrics = focusBlockManager.getSystemMetrics()
+        let stage = energyScoringEngine.getCurrentLearningStage()
+        let metrics = energyScoringEngine.getSystemMetrics()
         let progress = metrics.progressToNextStage(currentStage: stage)
 
         CardView {

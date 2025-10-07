@@ -2,7 +2,9 @@ import Foundation
 import SwiftUI
 
 struct QuickEnergyCheckSection: View {
-    @ObservedObject var focusBlockManager: FocusBlockManager
+    // Phase 2: Use @EnvironmentObject instead of prop drilling
+    @EnvironmentObject var feedbackManager: FeedbackManager
+
     @State private var selectedEnergyRating: Int? = nil
     @State private var lastCheckTime: Date = Date()
     @State private var showingCheckAnimation = false
@@ -118,8 +120,8 @@ struct QuickEnergyCheckSection: View {
     private func saveEnergyRating(_ rating: Int) {
         lastCheckTime = Date()
 
-        // Submit to FocusBlockManager (feeds into adaptive learning system)
-        focusBlockManager.submitQuickCheckIn(energyLevel: rating)
+        // Phase 2: Submit via FeedbackManager (feeds into adaptive learning system)
+        feedbackManager.submitQuickCheckIn(energyLevel: rating)
 
         // Save to UserDefaults for UI persistence
         let key = "energyRating_\(DateFormatterCache.dateKey.string(from: Date()))"

@@ -10,6 +10,12 @@ struct MainAppView: View {
     @StateObject private var focusBlockManager = FocusBlockManager()
     @StateObject private var notificationManager = NotificationManager.shared
     @StateObject private var permissionManager = PermissionManager.shared
+
+    // Phase 2: New separated managers
+    @StateObject private var energyProfileManager = EnergyProfileManager()
+    @StateObject private var energyScoringEngine: EnergyScoringEngine
+    @StateObject private var feedbackManager = FeedbackManager()
+
     @Environment(\.colorScheme) var colorScheme
     @AppStorage("isDarkMode") private var isDarkMode = false
     @AppStorage("energyDisplayMode") private var energyDisplayMode = true // Unified system (always true)
@@ -17,6 +23,15 @@ struct MainAppView: View {
     // Energy feedback management
     @State private var blockAwaitingFeedback: FocusBlockManager.FocusBlock?
     @State private var feedbackCheckTimer: Timer?
+
+    // Phase 2: Custom initializer to set up manager dependencies
+    init() {
+        let profileManager = EnergyProfileManager()
+        let scoringEngine = EnergyScoringEngine(energyProfileManager: profileManager)
+
+        _energyProfileManager = StateObject(wrappedValue: profileManager)
+        _energyScoringEngine = StateObject(wrappedValue: scoringEngine)
+    }
 
     var body: some View {
         ZStack {
@@ -58,6 +73,10 @@ struct MainAppView: View {
                         .tag(Tab.profile)
                 }
                 .tabViewStyle(PageTabViewStyle(indexDisplayMode: .never))
+                // Phase 2: Inject new managers into environment
+                .environmentObject(energyProfileManager)
+                .environmentObject(energyScoringEngine)
+                .environmentObject(feedbackManager)
 
                 // Custom Tab Bar
                 CustomTabBar(selectedTab: $selectedTab)
@@ -66,6 +85,14 @@ struct MainAppView: View {
         .onAppear {
             // Apply dark mode setting on app startup
             applyDarkModeSetting()
+
+            // Phase 2: Set up manager dependencies
+            energyScoringEngine.setHealthKitManager(healthKitManager)
+            feedbackManager.setDependencies(
+                focusBlockManager: focusBlockManager,
+                energyProfileManager: energyProfileManager,
+                energyScoringEngine: energyScoringEngine
+            )
 
             // Connect calendar manager to focus block manager for sync
             focusBlockManager.setCalendarManager(calendarManager)
@@ -107,7 +134,7 @@ struct MainAppView: View {
         .onChange(of: isDarkMode) { _, newValue in
             applyDarkModeSetting()
         }
-        .onChange(of: focusBlockManager.feedbackTrigger) { _, _ in
+        .onChange(of: feedbackManager.feedbackTrigger) { _, _ in
             // Immediately check for feedback when a block is stopped
             checkForCompletedBlocks()
         }
@@ -122,7 +149,8 @@ struct MainAppView: View {
                 checkForCompletedBlocks()
             }
         }) { block in
-            EnergyFeedbackSheet(focusBlockManager: focusBlockManager, focusBlock: block)
+            // Phase 2: Uses @EnvironmentObject, no prop drilling needed
+            EnergyFeedbackSheet(focusBlock: block)
         }
     }
 
@@ -137,7 +165,8 @@ struct MainAppView: View {
     }
 
     private func checkForCompletedBlocks() {
-        let completedBlocks = focusBlockManager.getCompletedBlocksAwaitingFeedback()
+        // Phase 2: Use FeedbackManager
+        let completedBlocks = feedbackManager.getCompletedBlocksAwaitingFeedback()
 
         AppLogger.debug("Checking for completed blocks: Found \(completedBlocks.count) blocks awaiting feedback", category: .feedback)
 
