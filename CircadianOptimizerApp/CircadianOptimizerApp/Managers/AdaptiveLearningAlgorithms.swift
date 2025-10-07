@@ -171,11 +171,83 @@ struct AdaptiveLearningAlgorithms {
         let samplesWithContext = feedbackHistory.filter { !$0.contextTags.isEmpty }
         guard samplesWithContext.count >= 5 else { return nil }
 
-        // TODO: Implement context tag correlation analysis
-        // For now, return nil (no adjustment)
-        // Future: Analyze patterns like "Caffeine tag correlates with +0.5 energy"
+        // Calculate correlation scores for each context tag
+        let tagCorrelations = calculateTagCorrelations(feedbackHistory: feedbackHistory)
 
-        return nil
+        // Find tags that appear in recent feedback (last 3 samples)
+        let recentSamples = feedbackHistory.sorted { $0.timestamp > $1.timestamp }.prefix(3)
+        var recentTags: Set<FocusBlockManager.ContextTag> = []
+        for sample in recentSamples {
+            recentTags.formUnion(sample.contextTags)
+        }
+
+        // Apply adjustments based on detected patterns
+        var totalAdjustment: Double = 0.0
+        var adjustmentCount = 0
+
+        for tag in recentTags {
+            if let correlation = tagCorrelations[tag], abs(correlation.impact) > 0.3 {
+                // Only apply significant correlations (>0.3 on 5-point scale)
+                totalAdjustment += correlation.impact * 0.5  // Apply 50% of detected correlation
+                adjustmentCount += 1
+            }
+        }
+
+        // Average the adjustments if multiple tags found
+        guard adjustmentCount > 0 else { return nil }
+        return totalAdjustment / Double(adjustmentCount)
+    }
+
+    /// Calculate correlation between context tags and energy scores
+    private static func calculateTagCorrelations(
+        feedbackHistory: [FeedbackDataPoint]
+    ) -> [FocusBlockManager.ContextTag: TagCorrelation] {
+        var correlations: [FocusBlockManager.ContextTag: TagCorrelation] = [:]
+
+        // Overall average energy (baseline)
+        let overallAverage = feedbackHistory.map { Double($0.energyScore) }.reduce(0, +) / Double(feedbackHistory.count)
+
+        // Analyze each possible tag
+        for tag in FocusBlockManager.ContextTag.allCases {
+            let samplesWithTag = feedbackHistory.filter { $0.contextTags.contains(tag) }
+            let samplesWithoutTag = feedbackHistory.filter { !$0.contextTags.contains(tag) }
+
+            // Need at least 3 samples with the tag to establish correlation
+            guard samplesWithTag.count >= 3, samplesWithoutTag.count >= 3 else {
+                continue
+            }
+
+            // Calculate averages
+            let avgWithTag = samplesWithTag.map { Double($0.energyScore) }.reduce(0, +) / Double(samplesWithTag.count)
+            let avgWithoutTag = samplesWithoutTag.map { Double($0.energyScore) }.reduce(0, +) / Double(samplesWithoutTag.count)
+
+            // Impact is the difference from baseline
+            let impact = avgWithTag - overallAverage
+            let confidence = min(1.0, Double(samplesWithTag.count) / 10.0)  // Max confidence at 10+ samples
+
+            correlations[tag] = TagCorrelation(
+                tag: tag,
+                impact: impact,
+                sampleCount: samplesWithTag.count,
+                confidence: confidence,
+                avgWithTag: avgWithTag,
+                avgWithoutTag: avgWithoutTag
+            )
+        }
+
+        return correlations
+    }
+
+    /// Get all significant tag correlations for display
+    static func getSignificantTagCorrelations(
+        feedbackHistory: [FeedbackDataPoint],
+        minimumImpact: Double = 0.3
+    ) -> [TagCorrelation] {
+        let allCorrelations = calculateTagCorrelations(feedbackHistory: feedbackHistory)
+
+        return allCorrelations.values
+            .filter { abs($0.impact) >= minimumImpact && $0.sampleCount >= 3 }
+            .sorted { abs($0.impact) > abs($1.impact) }  // Sort by impact magnitude
     }
 }
 
@@ -189,5 +261,36 @@ struct DayPattern {
     var dayName: String {
         let formatter = DateFormatter()
         return formatter.weekdaySymbols[dayOfWeek - 1]
+    }
+}
+
+/// Context tag correlation data
+struct TagCorrelation: Identifiable {
+    let id = UUID()
+    let tag: FocusBlockManager.ContextTag
+    let impact: Double  // Energy difference when tag is present (-2.0 to +2.0)
+    let sampleCount: Int
+    let confidence: Double  // 0.0 to 1.0
+    let avgWithTag: Double
+    let avgWithoutTag: Double
+
+    var isPositive: Bool {
+        impact > 0
+    }
+
+    var impactDescription: String {
+        let absImpact = abs(impact)
+        if absImpact >= 1.0 {
+            return impact > 0 ? "Strong Boost" : "Strong Drain"
+        } else if absImpact >= 0.5 {
+            return impact > 0 ? "Moderate Boost" : "Moderate Drain"
+        } else {
+            return impact > 0 ? "Slight Boost" : "Slight Drain"
+        }
+    }
+
+    var displayText: String {
+        let sign = impact > 0 ? "+" : ""
+        return "\(tag.rawValue): \(sign)\(String(format: "%.1f", impact)) energy"
     }
 }

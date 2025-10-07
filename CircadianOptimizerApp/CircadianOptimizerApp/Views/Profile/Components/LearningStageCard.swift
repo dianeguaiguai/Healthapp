@@ -124,6 +124,39 @@ struct LearningStageCard: View {
                         }
                     }
                 }
+
+                // Phase 3: Context Insights (only show in Stage 3)
+                if stage == .contextAware {
+                    let contextInsights = energyScoringEngine.getContextInsights()
+
+                    if !contextInsights.isEmpty {
+                        Divider()
+
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Image(systemName: "brain.head.profile")
+                                    .foregroundColor(.purple)
+                                    .font(.caption)
+
+                                Text("Your Energy Patterns")
+                                    .font(.caption)
+                                    .fontWeight(.semibold)
+                                    .foregroundColor(.secondary)
+                            }
+
+                            ForEach(contextInsights.prefix(5)) { correlation in
+                                ContextInsightRow(correlation: correlation)
+                            }
+
+                            if contextInsights.count > 5 {
+                                Text("+ \(contextInsights.count - 5) more patterns detected")
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary)
+                                    .padding(.top, 4)
+                            }
+                        }
+                    }
+                }
             }
             .padding(16)
         }
@@ -193,5 +226,44 @@ struct StageBadge: View {
         case .contextAware:
             return .purple
         }
+    }
+}
+
+// MARK: - Context Insight Row (Phase 3)
+
+struct ContextInsightRow: View {
+    let correlation: TagCorrelation
+
+    var body: some View {
+        HStack(spacing: 8) {
+            // Impact indicator
+            Image(systemName: correlation.isPositive ? "arrow.up.circle.fill" : "arrow.down.circle.fill")
+                .foregroundColor(correlation.isPositive ? .emeraldGreen : .primaryRed)
+                .font(.caption)
+
+            // Tag name with icon
+            HStack(spacing: 4) {
+                Image(systemName: correlation.tag.icon)
+                    .font(.caption2)
+                Text(correlation.tag.rawValue)
+                    .font(.caption)
+                    .fontWeight(.medium)
+            }
+            .foregroundColor(.primary)
+
+            Spacer()
+
+            // Impact value
+            Text(String(format: "%+.1f", correlation.impact))
+                .font(.caption)
+                .fontWeight(.bold)
+                .foregroundColor(correlation.isPositive ? .emeraldGreen : .primaryRed)
+
+            // Sample count indicator
+            Text("(\(correlation.sampleCount))")
+                .font(.caption2)
+                .foregroundColor(.secondary)
+        }
+        .padding(.vertical, 4)
     }
 }

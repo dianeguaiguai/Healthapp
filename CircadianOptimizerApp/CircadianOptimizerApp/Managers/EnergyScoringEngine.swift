@@ -266,6 +266,24 @@ class EnergyScoringEngine: ObservableObject {
         }
     }
 
+    // MARK: - Context Insights (Phase 3)
+
+    /// Get significant context tag correlations from all feedback data
+    func getContextInsights(minimumImpact: Double = 0.3) -> [TagCorrelation] {
+        // Aggregate all feedback history from all hours
+        var allFeedback: [FeedbackDataPoint] = []
+        for (_, profile) in energyProfileManager.energyProfiles {
+            allFeedback.append(contentsOf: profile.feedbackHistory)
+        }
+
+        guard !allFeedback.isEmpty else { return [] }
+
+        return AdaptiveLearningAlgorithms.getSignificantTagCorrelations(
+            feedbackHistory: allFeedback,
+            minimumImpact: minimumImpact
+        )
+    }
+
     // MARK: - Dependency Updates
 
     func setHealthKitManager(_ manager: HealthKitManager) {
