@@ -2,6 +2,13 @@
 
 ## Status: Phase 4 In Progress (10/22 components converted) ⏳
 
+### 🎉 Recent Updates
+- **Dismissible Contextual Cards**: Added daily dismiss functionality to all 3 contextual cards
+  - MorningBriefingCard: Dismiss persists until next day
+  - CurrentMealGuidanceCard: Dismiss persists until next day
+  - EveningReflectionCard: Dismiss persists until next day
+- **UX Improvement**: Fixed dynamic button text in MorningBriefingCard ("Create Focus Block" vs "Create Your First Block")
+
 ### ✅ Phase 1 Complete - Manager Creation
 
 **New Manager Files Created:**

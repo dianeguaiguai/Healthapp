@@ -54,11 +54,9 @@ struct HomeView: View {
                 // Morning Briefing Card (Shown 6 AM - 10 AM)
                 if shouldShowMorningBriefing() {
                     // Phase 4: Uses @EnvironmentObject, no prop drilling needed
-                    MorningBriefingCard(
-                        onCreateBlock: {
-                            openFocusBlockCreator(config: .default)
-                        }
-                    )
+                    MorningBriefingCard(onCreateBlock: {
+                        openFocusBlockCreator(config: .default)
+                    })
                     .padding(.horizontal, 24)
                 }
 

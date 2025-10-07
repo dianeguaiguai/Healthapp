@@ -9,9 +9,11 @@ struct MorningBriefingCard: View {
     let onCreateBlock: () -> Void
 
     @State private var currentHour: Int = Calendar.current.component(.hour, from: Date())
+    @State private var isDismissed: Bool = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        if !isDismissed {
+            VStack(alignment: .leading, spacing: 20) {
             // Header with greeting
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
@@ -31,6 +33,19 @@ struct MorningBriefingCard: View {
                 Image(systemName: getGreetingIcon())
                     .font(.system(size: 32))
                     .foregroundColor(.orange)
+
+                // Dismiss button
+                Button(action: {
+                    HapticManager.shared.impact(style: .light)
+                    let key = "morningBriefing_dismissed_\(DateFormatterCache.dateKey.string(from: Date()))"
+                    UserDefaults.standard.set(true, forKey: key)
+                    isDismissed = true
+                }) {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.title3)
+                        .foregroundColor(.secondary)
+                }
+                .buttonStyle(PlainButtonStyle())
             }
 
             Divider()
@@ -77,7 +92,7 @@ struct MorningBriefingCard: View {
                     Image(systemName: "plus.circle.fill")
                         .font(.title3)
 
-                    Text("Create Your First Block")
+                    Text(hasExistingBlocks() ? "Create Focus Block" : "Create Your First Block")
                         .font(.headline)
 
                     Spacer()
@@ -126,6 +141,11 @@ struct MorningBriefingCard: View {
             Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in
                 currentHour = Calendar.current.component(.hour, from: Date())
             }
+
+            // Load dismiss state
+            let key = "morningBriefing_dismissed_\(DateFormatterCache.dateKey.string(from: Date()))"
+            isDismissed = UserDefaults.standard.bool(forKey: key)
+        }
         }
     }
 
@@ -242,6 +262,10 @@ struct MorningBriefingCard: View {
 
         return "90 min - 9 hours after waking"
     }
+
+    private func hasExistingBlocks() -> Bool {
+        return !focusBlockManager.focusBlocks.isEmpty
+    }
 }
 
 // MARK: - Insight Row Component
@@ -276,10 +300,8 @@ struct InsightRow: View {
 // MARK: - Preview
 struct MorningBriefingCard_Previews: PreviewProvider {
     static var previews: some View {
-        MorningBriefingCard(
-            onCreateBlock: {}
-        )
-        .environmentObject(FocusBlockManager())
+        MorningBriefingCard(onCreateBlock: {})
+            .environmentObject(FocusBlockManager())
         .padding()
         .background(Color(.systemGroupedBackground))
     }

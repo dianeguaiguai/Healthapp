@@ -10,9 +10,11 @@ struct EveningReflectionCard: View {
     @State private var accomplishedGoal: Bool? = nil
     @State private var tomorrowFocus: String = ""
     @State private var hasSubmitted: Bool = false
+    @State private var isDismissed: Bool = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        if !isDismissed {
+            VStack(alignment: .leading, spacing: 20) {
             // Header
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
@@ -30,6 +32,21 @@ struct EveningReflectionCard: View {
                 Image(systemName: "moon.stars.fill")
                     .font(.system(size: 32))
                     .foregroundColor(.purple)
+
+                // Dismiss button (only show if not submitted)
+                if !hasSubmitted {
+                    Button(action: {
+                        HapticManager.shared.impact(style: .light)
+                        let key = "eveningReflection_dismissed_\(DateFormatterCache.dateKey.string(from: Date()))"
+                        UserDefaults.standard.set(true, forKey: key)
+                        isDismissed = true
+                    }) {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.title3)
+                            .foregroundColor(.secondary)
+                    }
+                    .buttonStyle(PlainButtonStyle())
+                }
             }
 
             Divider()
@@ -245,6 +262,7 @@ struct EveningReflectionCard: View {
         .onAppear {
             loadTodayReflection()
         }
+        }
     }
 
     // MARK: - Helper Methods
@@ -279,8 +297,11 @@ struct EveningReflectionCard: View {
     private func loadTodayReflection() {
         let dateKey = DateFormatterCache.dateKey.string(from: Date())
         let submitted = UserDefaults.standard.bool(forKey: "reflection_submitted_\(dateKey)")
+        let dismissed = UserDefaults.standard.bool(forKey: "eveningReflection_dismissed_\(dateKey)")
 
-        if submitted {
+        if dismissed {
+            isDismissed = true
+        } else if submitted {
             hasSubmitted = true
             energyRating = UserDefaults.standard.integer(forKey: "reflection_energy_\(dateKey)")
             accomplishedGoal = UserDefaults.standard.bool(forKey: "reflection_goal_\(dateKey)")

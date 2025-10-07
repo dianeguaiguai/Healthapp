@@ -3,12 +3,11 @@ import SwiftUI
 
 struct CurrentMealGuidanceCard: View {
     let currentTime: Date
-    @State private var isDismissed = false
     @State private var showingMealGuide = false
     @ObservedObject private var mealTimingManager = MealTimingManager.shared
 
     var body: some View {
-        if let mealInfo = mealTimingManager.getCurrentMealInfo(at: currentTime), !isDismissed {
+        if let mealInfo = mealTimingManager.getCurrentMealInfo(at: currentTime), !isDismissedToday() {
             VStack(alignment: .leading, spacing: 20) {
                 HStack(alignment: .top) {
                     // Meal Emoji Icon
@@ -30,7 +29,8 @@ struct CurrentMealGuidanceCard: View {
 
                     Button(action: {
                         HapticManager.shared.impact(style: .light)
-                        isDismissed = true
+                        let key = "mealGuidance_dismissed_\(DateFormatterCache.dateKey.string(from: Date()))"
+                        UserDefaults.standard.set(true, forKey: key)
                     }) {
                         Image(systemName: "xmark.circle.fill")
                             .font(.title3)
@@ -104,11 +104,16 @@ struct CurrentMealGuidanceCard: View {
             )
             .shadow(color: Color.black.opacity(0.08), radius: 12, x: 0, y: 6)
             .transition(.move(edge: .top).combined(with: .opacity))
-            .animation(.spring(), value: isDismissed)
             .sheet(isPresented: $showingMealGuide) {
                 MealTimingGuideModal()
             }
         }
     }
 
+    // MARK: - Helper Methods
+
+    private func isDismissedToday() -> Bool {
+        let key = "mealGuidance_dismissed_\(DateFormatterCache.dateKey.string(from: Date()))"
+        return UserDefaults.standard.bool(forKey: key)
+    }
 }
