@@ -73,17 +73,17 @@ struct MainAppView: View {
                         .tag(Tab.profile)
                 }
                 .tabViewStyle(PageTabViewStyle(indexDisplayMode: .never))
-                // Phase 2: Inject new managers into environment
-                .environmentObject(energyProfileManager)
-                .environmentObject(energyScoringEngine)
-                .environmentObject(feedbackManager)
-                // Phase 4: Inject FocusBlockManager into environment
-                .environmentObject(focusBlockManager)
 
                 // Custom Tab Bar
                 CustomTabBar(selectedTab: $selectedTab)
             }
         }
+        // Phase 2: Inject new managers into environment (moved to ZStack level for sheet access)
+        .environmentObject(energyProfileManager)
+        .environmentObject(energyScoringEngine)
+        .environmentObject(feedbackManager)
+        // Phase 4: Inject FocusBlockManager into environment
+        .environmentObject(focusBlockManager)
         .onAppear {
             // Apply dark mode setting on app startup
             applyDarkModeSetting()
