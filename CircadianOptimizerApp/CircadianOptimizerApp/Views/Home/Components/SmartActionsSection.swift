@@ -3,7 +3,9 @@ import SwiftUI
 
 struct SmartActionsSection: View {
     let currentTime: Date
-    @ObservedObject var focusBlockManager: FocusBlockManager
+    // Phase 4: Use @EnvironmentObject instead of prop drilling
+    @EnvironmentObject var focusBlockManager: FocusBlockManager
+
     @Binding var selectedTab: Tab
 
     var body: some View {

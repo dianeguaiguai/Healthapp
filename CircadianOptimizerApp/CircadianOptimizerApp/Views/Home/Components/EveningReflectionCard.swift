@@ -2,7 +2,9 @@ import SwiftUI
 
 // MARK: - Evening Reflection Card Component
 struct EveningReflectionCard: View {
-    @ObservedObject var focusBlockManager: FocusBlockManager
+    // Phase 4: Use @EnvironmentObject instead of prop drilling
+    @EnvironmentObject var focusBlockManager: FocusBlockManager
+
     @ObservedObject var streakManager = StreakManager.shared
     @State private var energyRating: Int? = nil
     @State private var accomplishedGoal: Bool? = nil
@@ -308,7 +310,8 @@ struct EveningReflectionCard: View {
 // MARK: - Preview
 struct EveningReflectionCard_Previews: PreviewProvider {
     static var previews: some View {
-        EveningReflectionCard(focusBlockManager: FocusBlockManager())
+        EveningReflectionCard()
+            .environmentObject(FocusBlockManager())
             .padding()
             .background(Color(.systemGroupedBackground))
     }

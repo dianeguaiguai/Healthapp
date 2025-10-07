@@ -3,7 +3,9 @@ import SwiftUI
 // MARK: - Morning Briefing Card Component
 struct MorningBriefingCard: View {
     @ObservedObject var userPreferences = UserPreferencesManager.shared
-    @ObservedObject var focusBlockManager: FocusBlockManager
+    // Phase 4: Use @EnvironmentObject instead of prop drilling
+    @EnvironmentObject var focusBlockManager: FocusBlockManager
+
     let onCreateBlock: () -> Void
 
     @State private var currentHour: Int = Calendar.current.component(.hour, from: Date())
@@ -275,9 +277,9 @@ struct InsightRow: View {
 struct MorningBriefingCard_Previews: PreviewProvider {
     static var previews: some View {
         MorningBriefingCard(
-            focusBlockManager: FocusBlockManager(),
             onCreateBlock: {}
         )
+        .environmentObject(FocusBlockManager())
         .padding()
         .background(Color(.systemGroupedBackground))
     }

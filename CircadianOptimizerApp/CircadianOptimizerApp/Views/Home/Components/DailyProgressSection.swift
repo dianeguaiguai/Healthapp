@@ -2,7 +2,9 @@ import Foundation
 import SwiftUI
 
 struct DailyProgressSection: View {
-    @ObservedObject var focusBlockManager: FocusBlockManager
+    // Phase 4: Use @EnvironmentObject instead of prop drilling
+    @EnvironmentObject var focusBlockManager: FocusBlockManager
+
     @State private var currentTime = Date()
 
     let timer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()

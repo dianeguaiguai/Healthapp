@@ -3,7 +3,9 @@ import SwiftUI
 
 struct CreateFocusBlockCard: View {
     let currentTime: Date
-    @ObservedObject var focusBlockManager: FocusBlockManager
+    // Phase 4: Use @EnvironmentObject instead of prop drilling
+    @EnvironmentObject var focusBlockManager: FocusBlockManager
+
     let onCreateBlock: () -> Void
     
     var body: some View {

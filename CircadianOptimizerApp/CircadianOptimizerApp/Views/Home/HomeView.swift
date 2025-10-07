@@ -38,9 +38,9 @@ struct HomeView: View {
                     .padding(.horizontal, 24)
 
                 // Create Focus Block Card (Always shown below streak banner)
+                // Phase 4: Uses @EnvironmentObject, no prop drilling needed
                 CreateFocusBlockCard(
                     currentTime: currentTime,
-                    focusBlockManager: focusBlockManager,
                     onCreateBlock: { openFocusBlockCreator(config: .default) }
                 )
                 .padding(.horizontal, 24)
@@ -53,8 +53,8 @@ struct HomeView: View {
 
                 // Morning Briefing Card (Shown 6 AM - 10 AM)
                 if shouldShowMorningBriefing() {
+                    // Phase 4: Uses @EnvironmentObject, no prop drilling needed
                     MorningBriefingCard(
-                        focusBlockManager: focusBlockManager,
                         onCreateBlock: {
                             openFocusBlockCreator(config: .default)
                         }
@@ -69,7 +69,8 @@ struct HomeView: View {
 
                 // Evening Reflection Card (7 PM - 1 AM) - Appears before Energy Now
                 if shouldShowEveningReflection() {
-                    EveningReflectionCard(focusBlockManager: focusBlockManager)
+                    // Phase 4: Uses @EnvironmentObject, no prop drilling needed
+                    EveningReflectionCard()
                         .padding(.horizontal, 24)
                 }
 
@@ -86,9 +87,9 @@ struct HomeView: View {
                 }
 
                 // Section 3: Smart Actions (Suggestions + Schedule Navigation)
+                // Phase 4: Uses @EnvironmentObject, no prop drilling needed
                 SmartActionsSection(
                     currentTime: currentTime,
-                    focusBlockManager: focusBlockManager,
                     selectedTab: $selectedTab
                 )
 
@@ -97,9 +98,8 @@ struct HomeView: View {
                 QuickFeedbackWidget()
 
                 // Section 4: Daily Progress Ring
-                DailyProgressSection(
-                    focusBlockManager: focusBlockManager
-                )
+                // Phase 4: Uses @EnvironmentObject, no prop drilling needed
+                DailyProgressSection()
 
                 // Section 5: Quick Energy Check
                 // Phase 2: Uses @EnvironmentObject, no prop drilling needed
