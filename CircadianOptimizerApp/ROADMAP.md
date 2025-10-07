@@ -1196,6 +1196,78 @@
 
 ---
 
+### Session 12: Oct 2025 - Manager Refactoring & Architecture Improvements ✅ **COMPLETED**
+**Focus**: Priority 1 - Code Health & Architecture
+**Goal**: Separate concerns, eliminate prop drilling, establish modern SwiftUI patterns
+
+**Phase 1: Manager Separation**
+- Created 3 new managers to separate concerns from monolithic FocusBlockManager:
+  - **EnergyProfileManager.swift** (200 lines) - Energy profile storage & updates
+  - **EnergyScoringEngine.swift** (265 lines) - Scoring algorithms & caching
+  - **FeedbackManager.swift** (150 lines) - Feedback submission & tracking
+- Extracted 615 lines from FocusBlockManager (1933 lines → 1318 lines)
+- Better separation of concerns for future features
+
+**Phase 2: @EnvironmentObject Pattern Implementation**
+- Implemented dependency injection in MainAppView
+- All 3 new managers injected via .environmentObject()
+- Converted 5 components to use @EnvironmentObject:
+  - QuickEnergyCheckSection, EnergyFeedbackSheet, LearningStageCard
+  - QuickFeedbackWidget, HomeView/ProfileView (partial)
+- Fixed environment object injection bug (moved to ZStack level for sheet access)
+
+**Phase 3: Context Tag Pattern Analysis**
+- Implemented correlation analysis for 14 context tags across 4 categories
+- Stage 3 algorithm now applies real-time context adjustments
+- UI visualization in LearningStageCard showing top 5 energy patterns
+- Analyzes sleep, physical, mental, and environmental factors
+
+**Phase 4: Complete Prop Drilling Elimination** ⭐
+- Converted all remaining 12 components to @EnvironmentObject pattern
+- **22/22 components now use modern dependency injection**
+- Eliminated 30+ prop drilling call sites across entire app
+
+**Components Converted in Phase 4:**
+- **Batch 1 (ProfileView)**: FeedbackContributionCard
+- **Batch 2 (Schedule - 5 components)**: ScheduleView, UserFocusBlockCardView, ScheduleItemView, EditFocusBlockView, plus call site updates
+- **Batch 3 (Coach)**: CoachView (EnergyInsightsView.swift)
+- **Batch 4 (Shared - 4 components)**: FocusBlockSuggestionCard, SmartFocusBlockCreator, EnergyNowCard, ActiveFocusBlockCard
+
+**UX Improvements:**
+- Added dismissible contextual notification cards (Morning Briefing, Meal Guidance, Evening Reflection)
+- Daily persistence using UserDefaults - cards stay dismissed until next day
+- Fixed dynamic button text in MorningBriefingCard ("Create Focus Block" vs "Create Your First Block")
+
+**Technical Achievements:**
+- Zero prop drilling for FocusBlockManager across entire app
+- Reduced component parameter counts by 1-2 per component
+- Cleaner component APIs and improved maintainability
+- Consistent dependency injection pattern throughout codebase
+- Sheet modals inherit environment correctly
+
+**Build Status:** ✅ BUILD SUCCEEDED (Zero errors, minor warnings only)
+
+**Commits**: 11 commits
+- Phase 1: Manager separation (d9f93da)
+- Phase 2: @EnvironmentObject pattern (31c9b66)
+- Phase 3: Context tag analysis (34b1e85)
+- Phase 4: Incremental conversions (fa2009b, efb5184)
+- UX: Dismissible cards (63bb314, 7d80092)
+- Final: Phase 4 complete (33a251f)
+
+**Files Created**: 3 new manager files (EnergyProfileManager, EnergyScoringEngine, FeedbackManager)
+**Files Modified**: 20+ component files converted to @EnvironmentObject pattern
+**Documentation**: Updated REFACTORING_PLAN.md tracking all 4 phases
+
+**Impact:**
+- ✅ Eliminated major technical debt (prop drilling)
+- ✅ Established modern SwiftUI architecture patterns
+- ✅ Improved code maintainability and testability
+- ✅ Easier onboarding for future development
+- ✅ Foundation for continued feature development
+
+---
+
 **Technical Debt Status:**
 - ✅ Debug prints replaced with AppLogger (192 → 0)
 - ✅ Hardcoded durations replaced with constants (46 → 0)
@@ -1207,6 +1279,9 @@
 - ✅ Smart notifications system implemented
 - ✅ Preferences UI consistency fixed
 - ✅ Permission system unified and improved
-- ⏳ No unit tests yet (Session 12)
-- ⏳ Force unwraps need cleanup (Session 12)
-- ⏳ No crash reporting yet (Session 12 optional)
+- ✅ **Manager refactoring complete** (Session 12)
+- ✅ **Prop drilling eliminated** (22/22 components) (Session 12)
+- ✅ **Modern @EnvironmentObject pattern established** (Session 12)
+- ⏳ No unit tests yet (Future session)
+- ⏳ Force unwraps need cleanup (Future session)
+- ⏳ No crash reporting yet (Future session - optional)
