@@ -22,17 +22,22 @@ enum FormattingHelpers {
     /// - 3600 seconds → "1h 0m"
     /// - 5400 seconds → "1h 30m"
     /// - 1800 seconds → "30m"
+    /// - 30 seconds → "1m" (minimum display for completed blocks)
     ///
     /// - Parameter duration: Duration in seconds (TimeInterval)
     /// - Returns: Formatted string like "2h 30m" or "45m"
     static func formatDuration(_ duration: TimeInterval) -> String {
-        let hours = Int(duration) / Int(AppConstants.Duration.oneHour)
-        let minutes = (Int(duration) % Int(AppConstants.Duration.oneHour)) / 60
+        let totalSeconds = Int(duration)
+        let hours = totalSeconds / Int(AppConstants.Duration.oneHour)
+        let minutes = (totalSeconds % Int(AppConstants.Duration.oneHour)) / 60
+        
+        // For completed blocks, show minimum 1 minute to avoid "0m" display
+        let displayMinutes = max(1, minutes)
 
         if hours > 0 {
-            return "\(hours)h \(minutes)m"
+            return "\(hours)h \(displayMinutes)m"
         } else {
-            return "\(minutes)m"
+            return "\(displayMinutes)m"
         }
     }
 

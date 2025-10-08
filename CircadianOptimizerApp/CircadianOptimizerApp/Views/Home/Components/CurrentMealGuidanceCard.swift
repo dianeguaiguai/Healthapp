@@ -4,10 +4,11 @@ import SwiftUI
 struct CurrentMealGuidanceCard: View {
     let currentTime: Date
     @State private var showingMealGuide = false
+    @State private var isDismissed = false
     @ObservedObject private var mealTimingManager = MealTimingManager.shared
 
     var body: some View {
-        if let mealInfo = mealTimingManager.getCurrentMealInfo(at: currentTime), !isDismissedToday() {
+        if let mealInfo = mealTimingManager.getCurrentMealInfo(at: currentTime), !isDismissed && !isDismissedToday() {
             VStack(alignment: .leading, spacing: 20) {
                 HStack(alignment: .top) {
                     // Meal Emoji Icon
@@ -31,6 +32,7 @@ struct CurrentMealGuidanceCard: View {
                         HapticManager.shared.impact(style: .light)
                         let key = "mealGuidance_dismissed_\(DateFormatterCache.dateKey.string(from: Date()))"
                         UserDefaults.standard.set(true, forKey: key)
+                        isDismissed = true
                     }) {
                         Image(systemName: "xmark.circle.fill")
                             .font(.title3)

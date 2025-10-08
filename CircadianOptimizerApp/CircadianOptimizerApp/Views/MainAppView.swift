@@ -17,6 +17,7 @@ struct MainAppView: View {
     @StateObject private var feedbackManager = FeedbackManager()
 
     @Environment(\.colorScheme) var colorScheme
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage("isDarkMode") private var isDarkMode = false
     @AppStorage("energyDisplayMode") private var energyDisplayMode = true // Unified system (always true)
 
@@ -79,6 +80,9 @@ struct MainAppView: View {
                 // Custom Tab Bar
                 CustomTabBar(selectedTab: $selectedTab)
             }
+            
+            // In-App Notification Overlay
+            InAppNotificationOverlay()
         }
         // Phase 2: Inject new managers into environment (moved to ZStack level for sheet access)
         .environmentObject(energyProfileManager)
@@ -154,7 +158,20 @@ struct MainAppView: View {
             }
         }) { block in
             // Phase 2: Uses @EnvironmentObject, no prop drilling needed
+            // Explicitly inject environment objects for sheet access
             EnergyFeedbackSheet(focusBlock: block)
+                .environmentObject(feedbackManager)
+                .environmentObject(energyProfileManager)
+                .environmentObject(energyScoringEngine)
+                .environmentObject(focusBlockManager)
+        }
+        .onChange(of: scenePhase) { oldPhase, newPhase in
+            if newPhase == .active {
+                // Re-schedule notifications when app becomes active
+                if permissionManager.isNotificationAuthorized {
+                    notificationManager.scheduleSmartNotifications()
+                }
+            }
         }
     }
 
@@ -169,6 +186,13 @@ struct MainAppView: View {
     }
 
     private func checkForCompletedBlocks() {
+        // Don't show feedback modal if there's an active session running
+        // This prevents UI conflicts when user completes one block and immediately starts another
+        if focusBlockManager.getActiveBlock() != nil {
+            AppLogger.debug("Skipping feedback - active session in progress", category: .feedback)
+            return
+        }
+
         // Phase 2: Use FeedbackManager
         let completedBlocks = feedbackManager.getCompletedBlocksAwaitingFeedback()
 

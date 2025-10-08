@@ -117,6 +117,8 @@ struct SleepScheduleStepView: View {
                                 Text("Wake Up Time")
                                     .font(.subheadline)
                                     .fontWeight(.semibold)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
                             }
 
                             DatePicker("", selection: $onboardingManager.wakeTime, displayedComponents: .hourAndMinute)

@@ -168,7 +168,7 @@ struct SmartEnergyDetailContent: View {
     
     private func getActivityRecommendations(for hour: Int) -> [(activity: String, reason: String)] {
         let currentEnergyScore = focusBlockManager.getUserEnergyScore(for: hour)
-        var recommendations: [(activity: String, reason: String)] = []
+        var recommendations: [(activity: String, reason: String, matchScore: Double)] = []
         
         // Get all activity types and their energy requirements
         let activityTypes: [(type: FocusBlockManager.FocusBlockType, name: String, requirement: Double)] = [
@@ -184,20 +184,88 @@ struct SmartEnergyDetailContent: View {
         
         // Find activities that match current energy level
         for activity in activityTypes {
+            // Skip inappropriate activities based on time
+            if !isActivityAppropriateForTime(activity.type, hour: hour) {
+                continue
+            }
+            
             let energyDifference = abs(currentEnergyScore - activity.requirement)
             let matchScore = max(0.0, 1.0 - (energyDifference / 5.0)) * 100
             
-            if matchScore >= 70 { // Good match
-                let reason = getRecommendationReason(for: activity.type, hour: hour, matchScore: matchScore)
+            // Apply time-based adjustments to match score
+            let adjustedMatchScore = adjustMatchScoreForTime(matchScore, activityType: activity.type, hour: hour)
+            
+            if adjustedMatchScore >= 70 { // Good match
+                let reason = getRecommendationReason(for: activity.type, hour: hour, matchScore: adjustedMatchScore)
                 recommendations.append((
                     activity: activity.name,
-                    reason: reason
+                    reason: reason,
+                    matchScore: adjustedMatchScore
                 ))
             }
         }
         
-        // Sort by match score and return top 3
-        return Array(recommendations.prefix(3))
+        // Sort by match score descending, take top 3, then drop matchScore
+        return recommendations
+            .sorted { $0.matchScore > $1.matchScore }
+            .prefix(3)
+            .map { (activity: $0.activity, reason: $0.reason) }
+    }
+    
+    private func isActivityAppropriateForTime(_ activityType: FocusBlockManager.FocusBlockType, hour: Int) -> Bool {
+        switch activityType {
+        case .meal:
+            // No meals after 20:00 (8 PM) or before 6:00 (6 AM)
+            return hour >= 6 && hour <= 20
+        case .exercise:
+            // No intense exercise after 21:00 (9 PM) or before 6:00 (6 AM)
+            return hour >= 6 && hour <= 21
+        case .deepWork:
+            // No deep work after 22:00 (10 PM) or before 6:00 (6 AM)
+            return hour >= 6 && hour <= 22
+        case .creative:
+            // No creative work after 22:00 (10 PM) or before 6:00 (6 AM)
+            return hour >= 6 && hour <= 22
+        case .learning:
+            // No learning after 22:00 (10 PM) or before 6:00 (6 AM)
+            return hour >= 6 && hour <= 22
+        case .meeting:
+            // No meetings after 20:00 (8 PM) or before 8:00 (8 AM)
+            return hour >= 8 && hour <= 20
+        case .admin, .recovery:
+            // Admin and recovery are appropriate at any time
+            return true
+        }
+    }
+    
+    private func adjustMatchScoreForTime(_ baseScore: Double, activityType: FocusBlockManager.FocusBlockType, hour: Int) -> Double {
+        var adjustedScore = baseScore
+        
+        // Bedtime adjustments (22:00-23:59 and 0:00-5:59)
+        if hour >= 22 || hour <= 5 {
+            switch activityType {
+            case .recovery:
+                // Recovery gets a boost near bedtime
+                adjustedScore = min(100, baseScore + 20)
+            case .deepWork, .creative, .learning:
+                // Cognitive activities get penalized near bedtime
+                adjustedScore = max(0, baseScore - 30)
+            case .exercise:
+                // Exercise gets heavily penalized near bedtime
+                adjustedScore = max(0, baseScore - 50)
+            case .meal:
+                // Meals are inappropriate near bedtime
+                adjustedScore = 0
+            case .meeting:
+                // Meetings are inappropriate near bedtime
+                adjustedScore = max(0, baseScore - 40)
+            case .admin:
+                // Admin tasks get slight penalty near bedtime
+                adjustedScore = max(0, baseScore - 10)
+            }
+        }
+        
+        return adjustedScore
     }
     
     private func getRecommendationReason(for activityType: FocusBlockManager.FocusBlockType, hour: Int, matchScore: Double) -> String {
@@ -297,6 +365,7 @@ struct TCMRealTimeClockPointer: View {
     let clockRadius: CGFloat
     let showSmartEnergy: Bool
     let focusBlockManager: FocusBlockManager
+    let potentialActivity: ActivityType
 
     var body: some View {
         GeometryReader { geometry in
@@ -313,8 +382,10 @@ struct TCMRealTimeClockPointer: View {
                 TCMClockHandPath(radius: radius, lengthRatio: 0.40, width: 6, color: getCurrentHourEnergyColor(hour: hour), angle: angleForHour(hour: hour, minute: minute))
                 // Minute hand (分针) - black color
                 TCMClockHandPath(radius: radius, lengthRatio: 0.65, width: 4, color: .black, angle: angleForMinute(minute: minute, second: second))
-                // Second hand (秒针) - light grey color
+                // Second hand (秒针) - REMOVED for cleaner display
+                /*
                 TCMSecondHandPath(radius: radius, lengthRatio: 0.85, color: .gray.opacity(0.6), angle: angleForSecond(second: second))
+                */
                 Circle()
                     .fill(Color.primaryRed)
                     .frame(width: 12, height: 12)
@@ -337,10 +408,12 @@ struct TCMRealTimeClockPointer: View {
         Double(second) * 6.0 - 90.0
     }
     
-    // Get energy color for current hour
+    // Get energy color for current hour (matches hour circle color)
     private func getCurrentHourEnergyColor(hour: Int) -> Color {
         if showSmartEnergy {
-            let energyScore = focusBlockManager.getUserEnergyScore(for: hour)
+            // Use activity-specific energy for consistency with hour circles
+            let focusType = ActivityTypeMapper.focusType(for: potentialActivity)
+            let energyScore = focusBlockManager.getUserActivityEnergyScore(for: focusType, hour: hour)
             return EnergyColorSystem.getEnergyColor(score: energyScore)
         } else {
             let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
@@ -436,12 +509,15 @@ struct TCMHourView: View {
         let radius: CGFloat = 120
         let isCurrentHour = Calendar.current.component(.hour, from: currentTime) == hour
         let isSelected = selectedHour == hour
+
+        // Use activity-specific energy for consistency with detail view
+        let focusType = ActivityTypeMapper.focusType(for: potentialActivity)
         let energyLevel: String = showSmartEnergy ?
-            convertEnergyScoreToLevel(focusBlockManager.getUserEnergyScore(for: hour)) :
+            convertEnergyScoreToLevel(focusBlockManager.getUserActivityEnergyScore(for: focusType, hour: hour)) :
             SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
 
         let displayColor: Color = showSmartEnergy ?
-            EnergyColorSystem.getEnergyColor(score: focusBlockManager.getUserEnergyScore(for: hour)) :
+            EnergyColorSystem.getEnergyColor(score: focusBlockManager.getUserActivityEnergyScore(for: focusType, hour: hour)) :
             EnergyColorSystem.getEnergyColor(level: energyLevel)
         let tcmInfo = getTCMInfo(for: hour)
 
@@ -948,13 +1024,14 @@ struct TCMEnergyLegend: View {
                 Spacer()
             }
 
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3), spacing: 6) {
-                TCMEnergyLegendItem(color: .red, label: "Peak Energy")
-                TCMEnergyLegendItem(color: .orange, label: "High Energy")
-                TCMEnergyLegendItem(color: .yellow, label: "Moderate")
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 2), spacing: 6) {
+                TCMEnergyLegendItem(color: .red, label: "Very High")
+                TCMEnergyLegendItem(color: .orange, label: "High")
+                TCMEnergyLegendItem(color: .yellow, label: "Medium-High")
+                TCMEnergyLegendItem(color: .green, label: "Medium")
                 TCMEnergyLegendItem(color: .cyan, label: "Medium-Low")
-                TCMEnergyLegendItem(color: .blue, label: "Low Energy")
-                TCMEnergyLegendItem(color: .blue.opacity(0.7), label: "Very Low")
+                TCMEnergyLegendItem(color: .blue, label: "Low")
+                TCMEnergyLegendItem(color: .blue.opacity(0.6), label: "Very Low")
             }
         }
         .font(.caption2)
@@ -1027,19 +1104,20 @@ struct SunBasedBackgroundCircle: View {
     let sunrise: Date?
     let sunset: Date?
     let currentTime: Date
-    
+    let clockRadius: CGFloat
+
     var body: some View {
         ZStack {
             // Base circle stroke
             Circle()
                 .stroke(Color.gray.opacity(0.1), lineWidth: 2)
-            
+
             // Day/Night background sectors
             if let sunrise = sunrise, let sunset = sunset {
                 DayNightBackgroundSectors(
                     sunrise: sunrise,
                     sunset: sunset,
-                    clockRadius: 130
+                    clockRadius: clockRadius
                 )
             }
         }

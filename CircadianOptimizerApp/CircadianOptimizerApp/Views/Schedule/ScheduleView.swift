@@ -9,7 +9,12 @@ struct ScheduleView: View {
     let energyDisplayMode: Bool // false = TCM, true = Smart
     @State private var currentTime = Date()
     @State private var showingSmartCreator = false
-    @State private var creatorConfig: SmartFocusBlockCreatorConfig = .default
+    @State private var creatorConfig: SmartFocusBlockCreatorConfig = SmartFocusBlockCreatorConfig(
+        preselectedType: nil,
+        preferredStartTime: nil,
+        source: .user,
+        context: .noActiveBlock
+    )
     @State private var selectedDay = 0 // 0 = Today, 1 = Tomorrow
     @State private var showingClockView = false
     @State private var dismissedConflicts: Set<UUID> = [] // Track dismissed conflicts
@@ -30,7 +35,7 @@ struct ScheduleView: View {
 
                         Button(action: {
                             HapticManager.shared.impact(style: .medium)
-                            creatorConfig = .default
+                            creatorConfig = createContextAwareConfig()
                             showingSmartCreator = true
                         }) {
                             Image(systemName: "plus.circle.fill")
@@ -196,7 +201,8 @@ struct ScheduleView: View {
                                         creatorConfig = SmartFocusBlockCreatorConfig(
                                             preselectedType: ActivityTypeMapper.focusType(for: suggestion.activityType),
                                             preferredStartTime: suggestion.startTime,
-                                            source: .suggestion(suggestion)
+                                            source: .suggestion(suggestion),
+                                            context: .quickCreate
                                         )
                                         showingSmartCreator = true
                                     }
@@ -247,6 +253,11 @@ struct ScheduleView: View {
         .onReceive(timer) { _ in
             currentTime = Date()
             loadDismissedConflicts() // Check for day changes
+        }
+        .onChange(of: focusBlockManager.feedbackTrigger) { _ in
+            // Update currentTime immediately when focus blocks change
+            // This ensures completed blocks are greyed out immediately
+            currentTime = Date()
         }
         .onAppear {
             calendarManager.requestCalendarAccess()
@@ -466,9 +477,12 @@ struct ScheduleView: View {
             ))
         }
 
-        // Add today's scheduled focus blocks
+        // Add today's scheduled focus blocks (exclude past/completed blocks from conflict detection)
         let todaysFocusBlocks = focusBlockManager.focusBlocks.filter { block in
-            Calendar.current.isDate(block.startTime, inSameDayAs: currentTime)
+            let isSameDay = Calendar.current.isDate(block.startTime, inSameDayAs: currentTime)
+            let endTime = block.actualEndTime
+            let isNotPast = currentTime <= endTime
+            return isSameDay && isNotPast
         }
 
         for block in todaysFocusBlocks {
@@ -1559,5 +1573,63 @@ struct ScheduleView: View {
         }
 
         return suggestions
+    }
+    
+    // MARK: - Context-Aware Configuration
+    
+    private func createContextAwareConfig() -> SmartFocusBlockCreatorConfig {
+        let activeBlock = focusBlockManager.getActiveBlock()
+        let calendarManager = CalendarManager()
+        let targetDate = selectedDay == 0 ? currentTime : Calendar.current.date(byAdding: .day, value: 1, to: currentTime) ?? currentTime
+        let targetEvents = selectedDay == 0 ? calendarManager.todayEvents.filter { !$0.isAllDay } : []
+        
+        // Detect context based on selected day and current state
+        let context: SmartFocusBlockCreatorConfig.CreationContext
+        if selectedDay == 1 { // Tomorrow
+            context = .planningMode
+        } else if let activeBlock = activeBlock {
+            context = .hasActiveBlock(activeBlock)
+        } else if !targetEvents.isEmpty {
+            context = .hasConflicts(targetEvents)
+        } else {
+            context = .noActiveBlock
+        }
+        
+        // Set preferred start time based on context
+        let preferredStartTime: Date?
+        if selectedDay == 1 { // Tomorrow
+            // Default to morning for tomorrow planning
+            let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: currentTime) ?? currentTime
+            let calendar = Calendar.current
+            preferredStartTime = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrow)
+        } else {
+            // For today, suggest next available slot
+            preferredStartTime = getNextAvailableTimeSlot()
+        }
+        
+        return SmartFocusBlockCreatorConfig(
+            preselectedType: nil,
+            preferredStartTime: preferredStartTime,
+            source: .user,
+            context: context
+        )
+    }
+    
+    private func getNextAvailableTimeSlot() -> Date? {
+        let now = currentTime
+        let calendar = Calendar.current
+        
+        // Check next 2 hours for available slots
+        for hourOffset in 1...2 {
+            if let nextHour = calendar.date(byAdding: .hour, value: hourOffset, to: now) {
+                let hour = calendar.component(.hour, from: nextHour)
+                if hour >= 6 && hour <= 22 { // Reasonable working hours
+                    return calendar.date(bySettingHour: hour, minute: 0, second: 0, of: nextHour)
+                }
+            }
+        }
+        
+        // Default to next hour if no good slot found
+        return calendar.date(byAdding: .hour, value: 1, to: now)
     }
 }

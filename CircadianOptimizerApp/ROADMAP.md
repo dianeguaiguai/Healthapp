@@ -2,6 +2,47 @@
 
 ## ✅ **Recently Completed**
 
+### UI/UX Polish & Notification System (Oct 7, 2025) ⭐ **NEW**
+- ✅ **Smart Focus Creator Button Placement** (moved Custom button to same line as Smart Suggestions with proper styling)
+- ✅ **Active Session Countdown Enhancement** (now shows minutes and seconds: "28m 45s left")
+- ✅ **In-App Notification System** (full-screen overlay notifications that cover the entire app)
+- ✅ **Permissions Page Layout Optimization** (increased top margin to 60pt, larger fonts throughout)
+- ✅ **Time-Based Activity Filtering** (prevents inappropriate suggestions like meals at bedtime)
+- ✅ **Permission State Management** (fixed green checkmarks disappearing when permissions granted)
+- ✅ **Notification Status Synchronization** (fixed timing issues in notification scheduling)
+
+**Impact:**
+- Custom button now clearly visible and properly styled on same line as Smart Suggestions
+- Active session countdown provides precise time remaining with seconds display
+- New in-app notification system provides full-screen alerts with action buttons
+- Permissions page now has proper spacing and readable font sizes
+- Smart suggestions respect time-based appropriateness (no meals after 8 PM)
+- Permission UI updates immediately when permissions are granted
+- Notification system properly synchronizes status checks
+
+**Files Updated:** 8 files (SmartFocusBlockCreator, EnergyNowCard, PermissionsStepView, TCMClockComponents, PermissionManager, NotificationManager, MainAppView, ProfileView)
+**New Files:** InAppNotificationManager.swift (complete notification overlay system)
+**Commits:** Pending (UI polish, notification system, layout improvements)
+
+### UI/UX Optimization & Code Refactoring (Oct 7, 2025)
+- ✅ **Home View UI/UX Optimization** (streamlined layout, removed clutter)
+- ✅ **Adaptive Smart Creator** (context-aware focus block creation)
+- ✅ **Active Session Management** (extend functionality for flow states)
+- ✅ **Energy Clock Enhancement** (7-level legend with proper colors)
+- ✅ **Code Refactoring** (extracted helpers, improved documentation)
+- ✅ **Navigation Improvements** (linked energy clock & sleep analysis)
+
+**Impact:**
+- Cleaner home view with 5-block sequence (header → context → status → suggestions → alignment)
+- Context-aware focus block creation (adapts to active blocks, conflicts, planning mode)
+- Users can extend active sessions by 30 minutes (supports flow states)
+- Energy clock legend now shows all 7 levels with distinct colors
+- Reduced code duplication (extracted `getEnergyLevelDescription` helper)
+- Better code organization with comprehensive MARK comments and documentation
+
+**Files Updated:** 11 files (HomeView, EnergyNowCard, SmartActionsSection, SmartFocusBlockCreator, ScheduleView, FocusBlockManager, EnergyHelpers, TCMClockComponents, and supporting components)
+**Commits:** Pending (UI/UX optimization, extend functionality, refactoring)
+
 ### Wake-Time Adaptation (Completed Previously)
 - ✅ Fixed all hardcoded time issues (wake-time adaptation now works system-wide)
 - ✅ Meal timing now relative to wake time
@@ -80,6 +121,50 @@
 ---
 
 ## 📅 **Session History**
+
+### Session 7: Oct 7, 2025 - UI/UX Optimization & Code Refactoring
+**Focus**: Priority 3 - User Experience & Code Quality
+**Achievements**:
+- Redesigned home view layout (removed streak banner & energy check-up, consolidated into notifications)
+- Implemented adaptive smart creator with 5 contexts (noActiveBlock, hasActiveBlock, hasConflicts, planningMode, quickCreate)
+- Added extend focus block functionality (30-minute increments with calendar sync)
+- Fixed energy clock legend (added 7 levels: Very High, High, Medium-High, Medium, Medium-Low, Low, Very Low)
+- Linked energy clock and sleep analysis views from home screen
+- Context-aware `+` button in schedule view (adapts for "Tomorrow" planning)
+- Extracted `getEnergyLevelDescription` helper to `EnergyHelpers` (reduced duplication)
+- Removed unused state variable (`showSleepDetails`)
+- Added comprehensive documentation comments to `extendFocusBlock` method
+- Improved code organization with MARK comments and grouped properties
+
+**User Experience Improvements**:
+1. **Cleaner Home View**: 5-block sequence (greeting → context → status → suggestions → alignment)
+2. **Smarter Focus Block Creation**: System ranks activities by energy fit, suggests optimal times
+3. **Flow State Support**: Users can extend active sessions when in productive flow
+4. **Better Visual Hierarchy**: Energy status card with explicit "Active Session" section
+5. **Educational Navigation**: One-tap access to energy clock and sleep analysis
+
+**Technical Improvements**:
+1. **Code Consolidation**: Extracted energy description logic to centralized helper
+2. **Computed Properties**: Added `currentHour` to reduce repeated `Calendar.current.component` calls
+3. **Documentation**: Comprehensive doc comments following Swift API guidelines
+4. **MARK Comments**: Clear section organization for better code navigation
+5. **Build Verification**: All refactorings compile successfully with no linter errors
+
+**Commits**: Pending (UI/UX optimization, extend functionality, refactoring)
+**Files Modified**: 11 files
+- **Views**: HomeView, EnergyNowCard, SmartActionsSection, SmartFocusBlockCreator, ScheduleView
+- **Managers**: FocusBlockManager
+- **Utils**: EnergyHelpers
+- **Components**: TCMClockComponents, SmartSuggestionRowNew
+- **Supporting**: HomeView components (various)
+
+**Impact**: 
+- Improved user flow and reduced cognitive load
+- Better support for productive work sessions
+- Cleaner, more maintainable codebase
+- Enhanced educational value with direct access to insights
+
+---
 
 ### Session 6: Oct 2025 - Performance Optimization & Bug Fixes
 **Focus**: Priority 5 - Performance & Technical Debt

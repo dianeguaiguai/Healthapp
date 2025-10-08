@@ -19,7 +19,7 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
-                // Header
+                // 1) Header (Greeting + Name) - Same as current version
                 VStack(alignment: .leading, spacing: 8) {
                     Text("\(greeting), \(getUserName())")
                         .font(.largeTitle)
@@ -33,46 +33,28 @@ struct HomeView: View {
                 .padding(.horizontal, 24)
                 .padding(.top, 20)
 
-                // Streak Banner (Always shown)
-                StreakBanner()
-                    .padding(.horizontal, 24)
-
-                // Create Focus Block Card (Always shown below streak banner)
-                // Phase 4: Uses @EnvironmentObject, no prop drilling needed
-                CreateFocusBlockCard(
-                    currentTime: currentTime,
-                    onCreateBlock: { openFocusBlockCreator(config: .default) }
-                )
-                .padding(.horizontal, 24)
-
-                // Streak Risk Warning (Shown after 8 PM if no activity today)
-                if shouldShowStreakRiskWarning() {
-                    StreakRiskBanner()
-                        .padding(.horizontal, 24)
-                }
-
+                // 2) Active Context - User can choose to close it (Same as current version)
                 // Morning Briefing Card (Shown 6 AM - 10 AM)
                 if shouldShowMorningBriefing() {
                     // Phase 4: Uses @EnvironmentObject, no prop drilling needed
                     MorningBriefingCard(onCreateBlock: {
-                        openFocusBlockCreator(config: .default)
+                        openFocusBlockCreator(config: createContextAwareConfig())
                     })
                     .padding(.horizontal, 24)
                 }
 
-                // Section 1: Current Meal Guidance (Context-Aware - Only Shows During Meal Windows)
+                // Current Meal Guidance (Context-Aware - Only Shows During Meal Windows)
                 CurrentMealGuidanceCard(currentTime: currentTime)
                     .padding(.horizontal, 24)
 
-
-                // Evening Reflection Card (7 PM - 1 AM) - Appears before Energy Now
+                // Evening Reflection Card (7 PM - 1 AM)
                 if shouldShowEveningReflection() {
                     // Phase 4: Uses @EnvironmentObject, no prop drilling needed
                     EveningReflectionCard()
                         .padding(.horizontal, 24)
                 }
 
-                // Section 2: Energy Now Card (Hidden during morning hours)
+                // 3) Daily Status Card - Energy status + countdown (if active focus block) + learn more links
                 if shouldShowEnergyNowCard() {
                     // Phase 4: Uses @EnvironmentObject for focusBlockManager
                     EnergyNowCard(
@@ -80,17 +62,22 @@ struct HomeView: View {
                         locationManager: locationManager,
                         healthKitManager: healthKitManager,
                         energyDisplayMode: energyDisplayMode,
-                        shouldShowMorningBriefing: shouldShowMorningBriefing()
+                        shouldShowMorningBriefing: shouldShowMorningBriefing(),
+                        onNavigateToSchedule: {
+                            selectedTab = .schedule
+                        }
                     )
                 }
 
-                // Section 3: Smart Actions (Suggestions + Schedule Navigation)
+                // 4) Today's Suggestion View - Now includes Create Focus Block button
                 // Phase 4: Uses @EnvironmentObject, no prop drilling needed
                 SmartActionsSection(
                     currentTime: currentTime,
-                    selectedTab: $selectedTab
+                    selectedTab: $selectedTab,
+                    onCreateBlock: { openFocusBlockCreator(config: createContextAwareConfig()) }
                 )
 
+                // 5) Energy Alignment - Daily Progress and Feedback
                 // Section 3.5: Quick Feedback Widget (Shows blocks needing feedback)
                 // Phase 2: Uses @EnvironmentObject, no prop drilling needed
                 QuickFeedbackWidget()
@@ -98,10 +85,6 @@ struct HomeView: View {
                 // Section 4: Daily Progress Ring
                 // Phase 4: Uses @EnvironmentObject, no prop drilling needed
                 DailyProgressSection()
-
-                // Section 5: Quick Energy Check
-                // Phase 2: Uses @EnvironmentObject, no prop drilling needed
-                QuickEnergyCheckSection()
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 100)
@@ -275,6 +258,36 @@ struct HomeView: View {
         creatorConfig = config
         showingSmartCreator = true
         HapticManager.shared.impact(style: .medium)
+    }
+    
+    private func createContextAwareConfig() -> SmartFocusBlockCreatorConfig {
+        let activeBlock = focusBlockManager.getActiveBlock()
+        let calendarManager = CalendarManager()
+        let todayEvents = calendarManager.todayEvents.filter { !$0.isAllDay }
+        
+        // Detect context
+        let context: SmartFocusBlockCreatorConfig.CreationContext
+        if let activeBlock = activeBlock {
+            context = .hasActiveBlock(activeBlock)
+        } else if !todayEvents.isEmpty {
+            // Check for conflicts in the next few hours
+            let nextFewHours = Calendar.current.date(byAdding: .hour, value: 4, to: currentTime) ?? currentTime
+            let upcomingConflicts = todayEvents.filter { $0.startDate > currentTime && $0.startDate < nextFewHours }
+            if !upcomingConflicts.isEmpty {
+                context = .hasConflicts(upcomingConflicts)
+            } else {
+                context = .noActiveBlock
+            }
+        } else {
+            context = .noActiveBlock
+        }
+        
+        return SmartFocusBlockCreatorConfig(
+            preselectedType: nil,
+            preferredStartTime: nil,
+            source: .user,
+            context: context
+        )
     }
 
     // MARK: - Conditional Display Logic

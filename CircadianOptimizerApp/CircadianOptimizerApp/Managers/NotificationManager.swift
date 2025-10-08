@@ -85,22 +85,44 @@ class NotificationManager: NSObject, ObservableObject {
     
     /// Schedule all smart notifications based on user preferences and current state
     func scheduleSmartNotifications() {
-        guard authorizationStatus == .authorized && permissionManager.notificationsEnabled else {
-            AppLogger.info("Notifications not authorized or disabled", category: .general)
+        // Check current authorization status before proceeding
+        checkAuthorizationStatus()
+        
+        // Use a small delay to ensure the status is updated
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            guard let self = self else { return }
+            
+            guard self.authorizationStatus == .authorized else {
+                AppLogger.warning("❌ Notifications not authorized (status: \(self.authorizationStatus))", category: .general)
+                return
+            }
+            
+            self.performNotificationScheduling()
+        }
+    }
+    
+    private func performNotificationScheduling() {
+        guard permissionManager.notificationsEnabled else {
+            AppLogger.warning("❌ Notifications disabled by user", category: .general)
             return
         }
         
         // Clear existing notifications
         clearAllNotifications()
         
-        // Schedule different types of notifications
+        var totalScheduled = 0
+        
+        // Count scheduled notifications for each type
         scheduleEnergyDipNotifications()
         scheduleMealTimeNotifications()
         scheduleFocusBlockReminders()
         scheduleStreakReminders()
         scheduleSleepDebtAlerts()
         
-        AppLogger.info("Smart notifications scheduled", category: .general)
+        // Query pending notifications for logging
+        center.getPendingNotificationRequests { requests in
+            AppLogger.success("✅ Scheduled \(requests.count) notifications", category: .general)
+        }
     }
     
     // MARK: - Energy Dip Notifications
@@ -379,6 +401,29 @@ class NotificationManager: NSObject, ObservableObject {
         
         center.setNotificationCategories([energyDipCategory, mealCategory, focusCategory, streakCategory, sleepCategory])
     }
+    
+    // MARK: - In-App Notifications
+    
+    /// Shows an in-app notification overlay
+    private func showInAppNotification(
+        title: String,
+        message: String,
+        type: InAppNotification.NotificationType = .info,
+        icon: String = "bell.fill",
+        actionTitle: String? = nil,
+        action: (() -> Void)? = nil
+    ) {
+        let notification = InAppNotification(
+            title: title,
+            message: message,
+            type: type,
+            icon: icon,
+            actionTitle: actionTitle,
+            action: action
+        )
+        
+        InAppNotificationManager.shared.showNotification(notification)
+    }
 }
 
 // MARK: - UNUserNotificationCenterDelegate
@@ -396,16 +441,60 @@ extension NotificationManager: UNUserNotificationCenterDelegate {
             switch type {
             case "energy_dip":
                 AppLogger.info("User tapped energy dip notification", category: .general)
-                // Could trigger NSDR flow
+                // Show in-app notification
+                showInAppNotification(
+                    title: "Energy Dip Detected",
+                    message: "Your energy is naturally low. Consider taking a break or doing a quick recovery session.",
+                    type: .info,
+                    icon: "battery.25",
+                    actionTitle: "Start Recovery",
+                    action: {
+                        // Could trigger NSDR flow
+                        AppLogger.info("User chose to start recovery from notification", category: .general)
+                    }
+                )
             case "meal_time":
                 AppLogger.info("User tapped meal time notification", category: .general)
-                // Could open meal logging
+                // Show in-app notification
+                showInAppNotification(
+                    title: "Meal Time Reminder",
+                    message: "It's time for your optimal meal window. Eating now will support your circadian rhythm.",
+                    type: .info,
+                    icon: "fork.knife",
+                    actionTitle: "Log Meal",
+                    action: {
+                        // Could open meal logging
+                        AppLogger.info("User chose to log meal from notification", category: .general)
+                    }
+                )
             case "focus_block":
                 AppLogger.info("User tapped focus block notification", category: .general)
-                // Could open focus block
+                // Show in-app notification
+                showInAppNotification(
+                    title: "Focus Block Starting",
+                    message: "Your scheduled focus block is about to begin. Get ready for a productive session!",
+                    type: .success,
+                    icon: "brain.head.profile",
+                    actionTitle: "Start Now",
+                    action: {
+                        // Could open focus block
+                        AppLogger.info("User chose to start focus block from notification", category: .general)
+                    }
+                )
             case "streak_reminder":
                 AppLogger.info("User tapped streak reminder", category: .general)
-                // Could open focus block creator
+                // Show in-app notification
+                showInAppNotification(
+                    title: "Streak Reminder",
+                    message: "Don't break your focus streak! You're doing great - keep it up!",
+                    type: .success,
+                    icon: "flame.fill",
+                    actionTitle: "Create Block",
+                    action: {
+                        // Could open focus block creator
+                        AppLogger.info("User chose to create focus block from streak reminder", category: .general)
+                    }
+                )
             case "sleep_debt":
                 AppLogger.info("User tapped sleep debt alert", category: .general)
                 // Could open sleep data view

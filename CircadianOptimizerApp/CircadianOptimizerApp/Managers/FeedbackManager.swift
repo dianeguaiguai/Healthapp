@@ -126,8 +126,17 @@ class FeedbackManager: ObservableObject {
     }
 
     /// Get completed blocks awaiting feedback
+    ///
+    /// Filters out blocks if there's an active session running to avoid UI conflicts.
+    /// Feedback will be available once the active session completes.
     func getCompletedBlocksAwaitingFeedback() -> [FocusBlockManager.FocusBlock] {
         guard let focusBlockManager = focusBlockManager else { return [] }
+
+        // Don't return feedback candidates if there's an active session
+        // This prevents showing feedback widgets/modals during active work
+        if focusBlockManager.getActiveBlock() != nil {
+            return []
+        }
 
         let now = Date()
         return focusBlockManager.focusBlocks.filter { block in
@@ -136,6 +145,27 @@ class FeedbackManager: ObservableObject {
                    now.timeIntervalSince(blockEndTime) < AppConstants.Duration.oneHour &&
                    block.reportedEnergyLevel == nil
         }
+    }
+
+    /// Mark feedback as skipped for a block (so it doesn't appear again)
+    func skipFeedback(for blockId: UUID) {
+        guard let focusBlockManager = focusBlockManager else {
+            AppLogger.error("FeedbackManager dependencies not set", category: .feedback)
+            return
+        }
+
+        // Find the block
+        guard let index = focusBlockManager.focusBlocks.firstIndex(where: { $0.id == blockId }) else {
+            AppLogger.warning("Block not found for skip: \(blockId)", category: .feedback)
+            return
+        }
+
+        // Set reportedEnergyLevel to a sentinel value (0) to mark as "feedback skipped"
+        // This prevents the block from appearing in the feedback queue again
+        focusBlockManager.focusBlocks[index].reportedEnergyLevel = 0
+        focusBlockManager.focusBlocks[index].feedbackSubmittedAt = Date()
+
+        AppLogger.info("Feedback skipped for block: \(focusBlockManager.focusBlocks[index].title)", category: .feedback)
     }
 
     /// Trigger feedback check (called when block is stopped)

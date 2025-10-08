@@ -171,6 +171,8 @@ struct EnergyFeedbackSheet: View {
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Button("Skip") {
+                        // Mark feedback as skipped so this block doesn't appear again
+                        feedbackManager.skipFeedback(for: focusBlock.id)
                         dismiss()
                     }
                     .foregroundColor(.secondary)

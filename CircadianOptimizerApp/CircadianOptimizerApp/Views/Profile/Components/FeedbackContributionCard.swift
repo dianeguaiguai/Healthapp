@@ -7,6 +7,8 @@ import SwiftUI
 struct FeedbackContributionCard: View {
     // Phase 4: Use @EnvironmentObject instead of prop drilling
     @EnvironmentObject var focusBlockManager: FocusBlockManager
+    @EnvironmentObject var energyProfileManager: EnergyProfileManager
+    @State private var showingResetAlert = false
 
     var body: some View {
         let statistics = calculateFeedbackStatistics()
@@ -113,6 +115,21 @@ struct FeedbackContributionCard: View {
                     }
                 }
                 .padding(16)
+            }
+            .onLongPressGesture(minimumDuration: 2.0) {
+                HapticManager.shared.impact(style: .heavy)
+                showingResetAlert = true
+            }
+            .alert("Reset Energy Profiles", isPresented: $showingResetAlert) {
+                Button("Cancel", role: .cancel) { }
+                Button("Reset All Data", role: .destructive) {
+                    // Clear data from both managers
+                    energyProfileManager.resetAllProfiles()
+                    focusBlockManager.resetEnergyData()
+                    HapticManager.shared.notification(type: .success)
+                }
+            } message: {
+                Text("This will permanently delete all your energy feedback data and reset predictions to defaults. This action cannot be undone.\n\n⚠️ For testing/simulator use only.")
             }
         }
     }

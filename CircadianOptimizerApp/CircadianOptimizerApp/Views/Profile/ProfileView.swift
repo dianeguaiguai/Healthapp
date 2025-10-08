@@ -230,6 +230,22 @@ struct ProfileView: View {
                             }
                         )
 
+                        // Test In-App Notification Button
+                        SettingsRow(
+                            icon: "bell.badge",
+                            title: "Test In-App Notification",
+                            subtitle: "Demonstrate the new notification overlay system"
+                        ) {
+                            Button(action: {
+                                HapticManager.shared.impact(style: .light)
+                                showTestNotification()
+                            }) {
+                                Image(systemName: "chevron.right")
+                                    .foregroundColor(.secondary)
+                                    .font(.caption)
+                            }
+                        }
+
                         SettingsRow(
                             icon: "heart.fill",
                             title: "Apple Health",
@@ -763,6 +779,20 @@ struct ProfileView: View {
         } else {
             return "Follow system setting"
         }
+    }
+    
+    private func showTestNotification() {
+        let notification = InAppNotification(
+            title: "Test Notification",
+            message: "This is a test of the new in-app notification system that covers the entire app!",
+            type: .success,
+            icon: "checkmark.circle.fill",
+            actionTitle: "Got it!",
+            action: {
+                AppLogger.info("User acknowledged test notification", category: .general)
+            }
+        )
+        InAppNotificationManager.shared.showNotification(notification)
     }
     
 }

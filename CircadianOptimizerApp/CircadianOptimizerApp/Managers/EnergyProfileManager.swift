@@ -204,4 +204,17 @@ class EnergyProfileManager: ObservableObject {
             AppLogger.error("Error saving activity energy profiles: \(error)", category: .energy)
         }
     }
+
+    // MARK: - Debug / Reset
+
+    /// Reset all energy profiles (for testing or simulator resets)
+    /// WARNING: This will clear all user feedback data
+    func resetAllProfiles() {
+        energyProfiles = [:]
+        activityEnergyProfiles = [:]
+        UserDefaults.standard.removeObject(forKey: energyProfilesKey)
+        UserDefaults.standard.removeObject(forKey: activityEnergyProfilesKey)
+        UserDefaults.standard.set(false, forKey: UserPreferencesManager.Keys.smartModeInitialized)
+        AppLogger.info("All energy profiles cleared", category: .energy)
+    }
 }

@@ -29,9 +29,9 @@ struct PermissionsStepView: View {
                         .font(.body)
                         .foregroundColor(.secondary)
                         .multilineTextAlignment(.center)
-                        .padding(.horizontal)
+                        .padding(.horizontal, 16)
                 }
-                .padding(.top, 40)
+                .padding(.top, 60)
                 
                 // Permission Cards
                 VStack(spacing: 16) {
@@ -99,7 +99,7 @@ struct PermissionsStepView: View {
                         }
                     )
                 }
-                .padding(.horizontal, 24)
+                .padding(.horizontal, 20)
                 
                 // Continue Button
                 VStack(spacing: 16) {
@@ -158,6 +158,7 @@ struct PermissionCard: View {
                     HStack {
                         Text(title)
                             .font(.headline)
+                            .fontWeight(.semibold)
                             .foregroundColor(.primary)
                         
                         Spacer()
@@ -169,7 +170,7 @@ struct PermissionCard: View {
                         } else {
                             Image(systemName: "chevron.right")
                                 .foregroundColor(.secondary)
-                                .font(.caption)
+                                .font(.subheadline)
                         }
                     }
                     
@@ -177,9 +178,11 @@ struct PermissionCard: View {
                         .font(.subheadline)
                         .foregroundColor(.secondary)
                         .multilineTextAlignment(.leading)
+                        .lineLimit(3)
                 }
             }
-            .padding()
+            .padding(.vertical, 16)
+            .padding(.horizontal, 20)
             .background(Color(.systemGray6))
             .cornerRadius(12)
         }

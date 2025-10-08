@@ -788,6 +788,75 @@ class FocusBlockManager: ObservableObject {
         // Could add analytics or completion tracking here
         AppLogger.info("Focus block '\(block.title)' marked as completed", category: .focusBlock)
     }
+    
+    /// Extends an existing focus block by adding additional time to its duration
+    ///
+    /// This method allows users to extend their current focus session without losing progress.
+    /// The block's duration is increased by the specified number of minutes, and the calendar
+    /// event is automatically updated if calendar sync is enabled.
+    ///
+    /// Use Cases:
+    /// - User is in a productive flow state and wants to continue working
+    /// - Task is taking longer than initially estimated
+    /// - User wants to adjust their schedule in real-time
+    ///
+    /// - Parameters:
+    ///   - id: The unique identifier of the focus block to extend
+    ///   - additionalMinutes: Number of minutes to add to the current duration (default: 30)
+    ///
+    /// - Note: The extension preserves all existing block data including energy feedback,
+    ///         context tags, and actual duration tracking.
+    ///
+    /// - Warning: This does not check for conflicts with subsequent blocks or calendar events.
+    ///            Consider implementing conflict detection in future versions.
+    func extendFocusBlock(withId id: UUID, additionalMinutes: Int = 30) {
+        guard let index = focusBlocks.firstIndex(where: { $0.id == id }) else {
+            AppLogger.warning("Focus block with ID \(id) not found", category: .focusBlock)
+            return
+        }
+        
+        let block = focusBlocks[index]
+        let newDuration = block.duration + TimeInterval(additionalMinutes * 60)
+        
+        AppLogger.info("Extending focus block '\(block.title)' by \(additionalMinutes) minutes", category: .focusBlock)
+        
+        // Create updated block with extended duration
+        let updatedBlock = FocusBlock(
+            id: block.id,
+            title: block.title,
+            startTime: block.startTime,
+            duration: newDuration,
+            tcmPhase: block.tcmPhase,
+            type: block.type,
+            eventIdentifier: block.eventIdentifier,
+            reminderOffsetMinutes: block.reminderOffsetMinutes,
+            createdAt: block.createdAt,
+            reportedEnergyLevel: block.reportedEnergyLevel,
+            contextTags: block.contextTags,
+            feedbackSubmittedAt: block.feedbackSubmittedAt,
+            actualDuration: block.actualDuration,
+            stoppedAt: block.stoppedAt
+        )
+        
+        // Update the block in the array
+        focusBlocks[index] = updatedBlock
+        
+        // Immediately save the changes
+        performSave()
+        
+        // Update calendar event if needed
+        if let calendarManager = calendarManager {
+            let success = calendarManager.updateFocusBlockInCalendar(updatedBlock)
+            AppLogger.debug("Calendar update result: \(success)", category: .calendar)
+        }
+        
+        // Force UI update
+        DispatchQueue.main.async {
+            self.objectWillChange.send()
+        }
+
+        AppLogger.success("Extended focus block: \(block.title) - New duration: \(Int(newDuration/60)) minutes", category: .focusBlock)
+    }
 
     // MARK: - Smart Suggestions
 
@@ -1627,6 +1696,28 @@ class FocusBlockManager: ObservableObject {
         }
 
         return tagCounts.filter { $0.value >= 2 }.map { $0.key }
+    }
+
+    // MARK: - Debug / Reset
+
+    /// Reset all energy data (for testing or simulator resets)
+    /// WARNING: This will clear all energy profiles and learning data
+    /// Note: Focus blocks (user's schedule) are NOT cleared
+    func resetEnergyData() {
+        energyProfiles = [:]
+        activityEnergyProfiles = [:]
+        weeklyEnergyPatterns = [:]
+        energyInsights = []
+        currentLearningStage = .unified
+        energyScoreCache = [:]
+        activityEnergyScoreCache = [:]
+        cachedSystemMetrics = nil
+        lastMetricsCalculation = nil
+
+        UserDefaults.standard.removeObject(forKey: energyProfilesKey)
+        UserDefaults.standard.removeObject(forKey: activityEnergyProfilesKey)
+
+        AppLogger.info("FocusBlockManager energy data cleared", category: .energy)
     }
 }
 

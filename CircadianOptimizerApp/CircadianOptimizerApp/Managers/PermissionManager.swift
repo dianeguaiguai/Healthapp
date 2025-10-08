@@ -87,8 +87,8 @@ class PermissionManager: NSObject, ObservableObject {
     // MARK: - Initialization
     
     override init() {
-        // Load user preferences - default to false to require explicit user consent
-        self.notificationsEnabled = UserDefaults.standard.object(forKey: UserPreferencesManager.Keys.notificationsEnabled) as? Bool ?? false
+        // Load user preferences - default to true for notifications to enable by default
+        self.notificationsEnabled = UserDefaults.standard.object(forKey: UserPreferencesManager.Keys.notificationsEnabled) as? Bool ?? true
         self.locationEnabled = UserDefaults.standard.object(forKey: UserPreferencesManager.Keys.locationEnabled) as? Bool ?? false
         self.calendarEnabled = UserDefaults.standard.object(forKey: UserPreferencesManager.Keys.calendarEnabled) as? Bool ?? false
         self.healthKitEnabled = UserDefaults.standard.object(forKey: UserPreferencesManager.Keys.healthKitEnabled) as? Bool ?? false
@@ -178,6 +178,16 @@ class PermissionManager: NSObject, ObservableObject {
                     self?.notificationStatus = .authorized
                     // Auto-enable notifications when permission is granted
                     self?.notificationsEnabled = true
+                    UserDefaults.standard.synchronize() // Force immediate save
+                    
+                    // Force UI update
+                    self?.objectWillChange.send()
+                    
+                    // Trigger immediate notification scheduling
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                        NotificationManager.shared.scheduleSmartNotifications()
+                    }
+                    
                     AppLogger.success("Notification permission granted", category: .general)
                 } else {
                     self?.notificationStatus = .denied
@@ -199,6 +209,8 @@ class PermissionManager: NSObject, ObservableObject {
             // Auto-enable location services when permission is granted
             if status == .authorizedWhenInUse || status == .authorizedAlways {
                 self?.locationEnabled = true
+                // Force UI update
+                self?.objectWillChange.send()
             }
         }
     }
@@ -210,6 +222,9 @@ class PermissionManager: NSObject, ObservableObject {
                     self?.calendarStatus = .fullAccess
                     // Auto-enable calendar sync when permission is granted
                     self?.calendarEnabled = true
+                    UserDefaults.standard.synchronize() // Force immediate save
+                    // Force UI update
+                    self?.objectWillChange.send()
                     AppLogger.success("Calendar permission granted", category: .general)
                 } else {
                     self?.calendarStatus = .denied
@@ -232,6 +247,8 @@ class PermissionManager: NSObject, ObservableObject {
                     self?.healthKitStatus = .sharingAuthorized
                     // Auto-enable HealthKit when permission is granted
                     self?.healthKitEnabled = true
+                    // Force UI update
+                    self?.objectWillChange.send()
                     AppLogger.success("HealthKit permission granted", category: .health)
                 } else {
                     self?.healthKitStatus = .sharingDenied

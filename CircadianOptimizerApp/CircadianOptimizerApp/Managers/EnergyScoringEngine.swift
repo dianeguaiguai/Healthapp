@@ -87,6 +87,36 @@ class EnergyScoringEngine: ObservableObject {
         return finalScore
     }
 
+    /// Get user energy score at a specific time (minute-level precision via interpolation)
+    ///
+    /// This method provides more granular energy predictions by interpolating between hourly values.
+    /// Energy patterns in circadian rhythms change gradually, so linear interpolation provides
+    /// accurate minute-level estimates without requiring 1440 data points per day.
+    ///
+    /// Example: At 14:30, returns the midpoint between 14:00 and 15:00 energy scores
+    ///
+    /// - Parameter time: The exact date/time for energy calculation
+    /// - Returns: Interpolated energy score (0-6 scale)
+    func getUserEnergyScore(at time: Date) -> Double {
+        let calendar = Calendar.current
+        let hour = calendar.component(.hour, from: time)
+        let minute = calendar.component(.minute, from: time)
+
+        // Get energy scores for current and next hour
+        let currentHourScore = getUserEnergyScore(for: hour)
+        let nextHour = (hour + 1) % 24
+        let nextHourScore = getUserEnergyScore(for: nextHour)
+
+        // Linear interpolation based on minutes
+        // At minute 0: 100% current hour, 0% next hour
+        // At minute 30: 50% current hour, 50% next hour
+        // At minute 59: ~2% current hour, ~98% next hour
+        let minuteFraction = Double(minute) / 60.0
+        let interpolatedScore = currentHourScore + (nextHourScore - currentHourScore) * minuteFraction
+
+        return interpolatedScore
+    }
+
     /// Get user activity energy score for a specific activity type and hour
     func getUserActivityEnergyScore(for activityType: FocusBlockManager.FocusBlockType, hour: Int) -> Double {
         // Check cache first
@@ -119,6 +149,31 @@ class EnergyScoringEngine: ObservableObject {
         activityEnergyScoreCache[cacheKey] = (finalScore, Date())
 
         return finalScore
+    }
+
+    /// Get user activity energy score at a specific time (minute-level precision via interpolation)
+    ///
+    /// Provides minute-granular activity-specific energy predictions by interpolating between hourly values.
+    ///
+    /// - Parameters:
+    ///   - activityType: The type of activity (e.g., deep work, exercise)
+    ///   - time: The exact date/time for energy calculation
+    /// - Returns: Interpolated activity energy score (0-6 scale)
+    func getUserActivityEnergyScore(for activityType: FocusBlockManager.FocusBlockType, at time: Date) -> Double {
+        let calendar = Calendar.current
+        let hour = calendar.component(.hour, from: time)
+        let minute = calendar.component(.minute, from: time)
+
+        // Get energy scores for current and next hour
+        let currentHourScore = getUserActivityEnergyScore(for: activityType, hour: hour)
+        let nextHour = (hour + 1) % 24
+        let nextHourScore = getUserActivityEnergyScore(for: activityType, hour: nextHour)
+
+        // Linear interpolation based on minutes
+        let minuteFraction = Double(minute) / 60.0
+        let interpolatedScore = currentHourScore + (nextHourScore - currentHourScore) * minuteFraction
+
+        return interpolatedScore
     }
 
     /// Invalidate cache for a specific hour

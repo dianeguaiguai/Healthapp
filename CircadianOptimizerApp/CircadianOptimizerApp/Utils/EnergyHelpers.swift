@@ -152,6 +152,35 @@ enum EnergyHelpers {
         }
     }
 
+    // MARK: - Energy Level Descriptions
+    
+    /// Get user-friendly description for an energy level
+    ///
+    /// Provides actionable guidance based on the current energy level
+    ///
+    /// - Parameter level: Energy level string (e.g., "High", "Medium", "Low")
+    /// - Returns: User-friendly description with actionable advice
+    static func getEnergyLevelDescription(for level: String) -> String {
+        switch level {
+        case "Very High":
+            return "Excellent time for challenging and demanding tasks"
+        case "High":
+            return "Great for focus work, meetings, and complex tasks"
+        case "Medium-High":
+            return "Good for focus work, meetings, and complex tasks"
+        case "Medium":
+            return "Suitable for moderate activities and planning"
+        case "Medium-Low":
+            return "Best for lighter tasks and routine work"
+        case "Low":
+            return "Consider breaks, easy tasks, or delegation"
+        case "Very Low":
+            return "Time to rest and recharge your energy"
+        default:
+            return "Monitor your energy and plan accordingly"
+        }
+    }
+
     // MARK: - Energy Emojis
 
     /// Get emoji representation for energy rating (1-5 scale)

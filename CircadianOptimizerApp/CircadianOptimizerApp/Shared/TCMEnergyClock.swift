@@ -13,33 +13,36 @@ struct TCMEnergyClock: View {
     @State private var potentialActivityType: ActivityType = .deepWork
 
     var body: some View {
-        VStack(spacing: 32) {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Your Energy Flow")
-                        .font(.headline)
-                        .foregroundColor(.primaryRed)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+        ScrollView {
+            VStack(spacing: 32) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Your Energy Flow")
+                            .font(.headline)
+                            .foregroundColor(.primaryRed)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
 
-                    // Fixed height container to prevent layout jumping
-                    Text("Tap hours to see personalized energy info")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .frame(height: 16, alignment: .leading)
+                        // Fixed height container to prevent layout jumping
+                        Text("Tap hours to see personalized energy info")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .frame(height: 16, alignment: .leading)
+                    }
+
+                    Spacer()
                 }
+                .padding(.top, 20)
 
-                Spacer()
-            }
-
-            ZStack {
+                ZStack {
                 // Sun-based background circle with day/night coloring
                 SunBasedBackgroundCircle(
                     sunrise: locationManager.sunrise,
                     sunset: locationManager.sunset,
-                    currentTime: currentTime
+                    currentTime: currentTime,
+                    clockRadius: 120
                 )
                 .frame(width: 260, height: 260)
                 .padding(.top, 16)
@@ -83,7 +86,8 @@ struct TCMEnergyClock: View {
                     currentTime: currentTime,
                     clockRadius: 120,
                     showSmartEnergy: energyDisplayMode,
-                    focusBlockManager: focusBlockManager
+                    focusBlockManager: focusBlockManager,
+                    potentialActivity: potentialActivityType
                 )
             }
             .frame(width: 260, height: 260)
@@ -110,6 +114,9 @@ struct TCMEnergyClock: View {
                 .transition(.opacity)
                 .animation(.easeInOut(duration: 0.3), value: selectedHour)
             }
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 40)
         }
         .onAppear {
             if autoSelectCurrentHour {
