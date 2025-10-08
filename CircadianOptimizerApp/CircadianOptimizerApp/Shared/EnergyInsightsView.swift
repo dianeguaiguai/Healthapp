@@ -74,12 +74,6 @@ struct CoachView: View {
                         energyDisplayMode: energyDisplayMode
                     )
 
-                    // Energy-Activity Optimization (Combined C1 + C3)
-                    EnergyActivityOptimizationCard(
-                        focusBlockManager: focusBlockManager,
-                        energyDisplayMode: energyDisplayMode,
-                        timeRange: selectedTimeRange
-                    )
 
                     // Focus Block Momentum Tracker (Enhanced C2)
                     FocusBlockMomentumCard(
