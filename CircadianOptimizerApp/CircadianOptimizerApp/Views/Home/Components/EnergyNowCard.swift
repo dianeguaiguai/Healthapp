@@ -263,7 +263,7 @@ struct EnergyNowCard: View {
                     }
                     .padding(.vertical, 12)
                     .padding(.horizontal, 16)
-                    .background(getCurrentEnergyColor())
+                    .background(getCurrentEnergyColor().opacity(0.8))
                     .cornerRadius(12)
                 }
                 .buttonStyle(PlainButtonStyle())
