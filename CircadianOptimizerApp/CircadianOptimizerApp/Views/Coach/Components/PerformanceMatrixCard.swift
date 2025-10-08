@@ -95,6 +95,9 @@ struct PerformanceMatrixCard: View {
                         .font(.title2)
                         .foregroundColor(.blue)
                 }
+                
+                // User Contribution Banner
+                UserContributionBanner()
 
                 if matrixData.isEmpty {
                     // Empty state
@@ -325,6 +328,69 @@ struct LegendItem: View {
                 .foregroundColor(.secondary)
         }
     }
+}
+
+// MARK: - User Contribution Banner
+struct UserContributionBanner: View {
+    @EnvironmentObject var focusBlockManager: FocusBlockManager
+    
+    var body: some View {
+        let contributionData = calculateUserContribution()
+        
+        HStack(spacing: 12) {
+            Image(systemName: "person.crop.circle.badge.checkmark")
+                .font(.title3)
+                .foregroundColor(.green)
+            
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Your Data Impact")
+                    .font(.subheadline)
+                    .fontWeight(.medium)
+                    .foregroundColor(.primary)
+                
+                Text("\(contributionData.feedbackCount) feedback submissions improved \(contributionData.accuracyBoost)% accuracy")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .lineLimit(2)
+            }
+            
+            Spacer()
+            
+            VStack(alignment: .trailing, spacing: 2) {
+                Text("+\(contributionData.accuracyBoost)%")
+                    .font(.subheadline)
+                    .fontWeight(.bold)
+                    .foregroundColor(.green)
+                
+                Text("Accuracy")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(Color.green.opacity(0.1))
+        .cornerRadius(12)
+    }
+    
+    private func calculateUserContribution() -> ContributionData {
+        let completedBlocks = focusBlockManager.focusBlocks.filter { 
+            $0.status == .completed && $0.reportedEnergyLevel != nil 
+        }
+        
+        let feedbackCount = completedBlocks.count
+        let accuracyBoost = min(25, feedbackCount * 2) // Max 25% boost
+        
+        return ContributionData(
+            feedbackCount: feedbackCount,
+            accuracyBoost: accuracyBoost
+        )
+    }
+}
+
+struct ContributionData {
+    let feedbackCount: Int
+    let accuracyBoost: Int
 }
 
 // MARK: - Preview

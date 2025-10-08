@@ -74,8 +74,8 @@ struct CoachView: View {
                         energyDisplayMode: energyDisplayMode
                     )
 
-
-
+                    // Your Learning Journey
+                    LearningJourneyCard()
 
                     // Sprint 3: Coach Tab Analytics
                     // Energy Heatmap Card

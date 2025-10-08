@@ -63,6 +63,9 @@ struct EnergyHeatmapCard: View {
                         .font(.title2)
                         .foregroundColor(.emeraldGreen)
                 }
+                
+                // Learning Stage Context Banner
+                LearningStageContextBanner()
 
                 // Heatmap Grid
                 VStack(spacing: 8) {
@@ -251,6 +254,108 @@ struct EnergyHeatmapCard: View {
 
         heatmapData = grid
     }
+}
+
+// MARK: - Learning Stage Context Banner
+struct LearningStageContextBanner: View {
+    @EnvironmentObject var focusBlockManager: FocusBlockManager
+    
+    var body: some View {
+        let stageData = calculateLearningStage()
+        
+        HStack(spacing: 12) {
+            Image(systemName: "brain.head.profile")
+                .font(.title3)
+                .foregroundColor(stageData.color)
+            
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Learning Stage: \(stageData.stage)")
+                    .font(.subheadline)
+                    .fontWeight(.medium)
+                    .foregroundColor(.primary)
+                
+                Text(stageData.description)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .lineLimit(2)
+            }
+            
+            Spacer()
+            
+            VStack(alignment: .trailing, spacing: 2) {
+                Text("\(stageData.confidence)%")
+                    .font(.subheadline)
+                    .fontWeight(.bold)
+                    .foregroundColor(stageData.color)
+                
+                Text("Confidence")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(stageData.color.opacity(0.1))
+        .cornerRadius(12)
+    }
+    
+    private func calculateLearningStage() -> StageData {
+        let completedBlocks = focusBlockManager.focusBlocks.filter { 
+            $0.status == .completed && $0.reportedEnergyLevel != nil 
+        }
+        
+        let totalFeedback = completedBlocks.count
+        let activeHours = Set(completedBlocks.map { 
+            Calendar.current.component(.hour, from: $0.startTime) 
+        }).count
+        
+        // Determine stage and confidence
+        let stage: String
+        let description: String
+        let color: Color
+        let confidence: Int
+        
+        if totalFeedback >= 50 && activeHours >= 12 {
+            stage = "Expert"
+            description = "Comprehensive energy patterns detected"
+            color = .green
+            confidence = 95
+        } else if totalFeedback >= 20 && activeHours >= 8 {
+            stage = "Advanced"
+            description = "Strong patterns emerging across time periods"
+            color = .purple
+            confidence = 85
+        } else if totalFeedback >= 10 && activeHours >= 5 {
+            stage = "Intermediate"
+            description = "Building reliable energy insights"
+            color = .orange
+            confidence = 70
+        } else if totalFeedback >= 3 {
+            stage = "Beginner"
+            description = "Learning your energy patterns"
+            color = .blue
+            confidence = 50
+        } else {
+            stage = "Newcomer"
+            description = "Start tracking to unlock insights"
+            color = .gray
+            confidence = 25
+        }
+        
+        return StageData(
+            stage: stage,
+            description: description,
+            color: color,
+            confidence: confidence
+        )
+    }
+}
+
+struct StageData {
+    let stage: String
+    let description: String
+    let color: Color
+    let confidence: Int
 }
 
 // MARK: - Preview
