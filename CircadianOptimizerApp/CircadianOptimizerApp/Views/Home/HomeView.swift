@@ -84,6 +84,10 @@ struct HomeView: View {
                 // Phase 2: Uses @EnvironmentObject, no prop drilling needed
                 QuickFeedbackWidget()
 
+                // Section 3.6: Contextual Cards (Sprint 2: Dynamic Coaching)
+                // Proactive coaching cards (max 2) - smart priority ordering
+                ContextualCardsSection()
+
                 // Section 4: Streak Progress Banner (Duolingo-inspired)
                 // Replaces Daily Progress Ring for better retention
                 StreakProgressBanner(selectedTab: $selectedTab)
