@@ -97,6 +97,16 @@ struct CoachView: View {
                     EnergyOptimizationTipsCard(
                         focusBlockManager: focusBlockManager
                     )
+
+                    // Sprint 3: Coach Tab Analytics
+                    // Energy Heatmap Card
+                    EnergyHeatmapCard(timeRange: selectedTimeRange)
+
+                    // Performance Matrix Card
+                    PerformanceMatrixCard(timeRange: selectedTimeRange)
+
+                    // Weekly Progress Card
+                    WeeklyProgressCard()
                 }
                 .padding(.bottom, 100) // Account for tab bar
             }

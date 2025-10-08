@@ -1,0 +1,265 @@
+import SwiftUI
+
+// MARK: - Energy Heatmap Card
+/// Visualizes energy patterns over time with a 7x24 grid
+/// Rows: Days of week (Mon-Sun), Columns: Hours (8 AM - 10 PM)
+/// Color intensity shows energy level at each time block
+struct EnergyHeatmapCard: View {
+    @EnvironmentObject var focusBlockManager: FocusBlockManager
+    let timeRange: CoachView.InsightsTimeRange
+
+    @State private var selectedCell: HeatmapCell?
+    @State private var heatmapData: [[HeatmapCell]] = []
+
+    // Hours to display (8 AM - 10 PM = 15 hours)
+    private let displayHours = Array(8...22)
+    private let weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+    struct HeatmapCell: Identifiable {
+        let id = UUID()
+        let day: Int // 0 = Monday, 6 = Sunday
+        let hour: Int
+        var energyLevel: Double? // 0-6 scale
+        var blockCount: Int = 0
+
+        var color: Color {
+            guard let energy = energyLevel else { return .gray.opacity(0.1) }
+
+            // Thermal color scale (hot = high energy, cold = low energy)
+            if energy >= 5.0 {
+                return Color(red: 0.8, green: 0.2, blue: 0.2) // Red (hot)
+            } else if energy >= 4.0 {
+                return Color(red: 0.9, green: 0.5, blue: 0.2) // Orange
+            } else if energy >= 3.5 {
+                return Color(red: 0.9, green: 0.7, blue: 0.2) // Yellow
+            } else if energy >= 2.5 {
+                return Color(red: 0.3, green: 0.7, blue: 0.8) // Cyan
+            } else if energy >= 1.5 {
+                return Color(red: 0.2, green: 0.5, blue: 0.9) // Blue
+            } else {
+                return Color(red: 0.2, green: 0.4, blue: 0.9).opacity(0.7) // Dark blue (cold)
+            }
+        }
+    }
+
+    var body: some View {
+        CardView {
+            VStack(alignment: .leading, spacing: 20) {
+                // Header
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Energy Heatmap")
+                            .font(.headline)
+                            .fontWeight(.semibold)
+
+                        Text("Your energy patterns over \(timeRange.displayName.lowercased())")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+
+                    Spacer()
+
+                    Image(systemName: "calendar.badge.clock")
+                        .font(.title2)
+                        .foregroundColor(.emeraldGreen)
+                }
+
+                // Heatmap Grid
+                VStack(spacing: 8) {
+                    // Hour labels
+                    HStack(spacing: 0) {
+                        Text("")
+                            .frame(width: 40)
+
+                        ForEach(displayHours, id: \.self) { hour in
+                            Text(hourLabel(hour))
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                                .frame(maxWidth: .infinity)
+                        }
+                    }
+
+                    // Grid rows (days)
+                    ForEach(0..<7, id: \.self) { dayIndex in
+                        HStack(spacing: 4) {
+                            // Day label
+                            Text(weekdays[dayIndex])
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                                .frame(width: 36, alignment: .leading)
+
+                            // Hour cells
+                            ForEach(displayHours, id: \.self) { hour in
+                                if let cell = getCell(day: dayIndex, hour: hour) {
+                                    Button(action: {
+                                        selectedCell = cell
+                                        HapticManager.shared.impact(style: .light)
+                                    }) {
+                                        Rectangle()
+                                            .fill(cell.color)
+                                            .frame(height: 24)
+                                            .cornerRadius(4)
+                                            .overlay(
+                                                selectedCell?.id == cell.id ?
+                                                    RoundedRectangle(cornerRadius: 4)
+                                                        .stroke(Color.primary, lineWidth: 2) :
+                                                    nil
+                                            )
+                                    }
+                                    .buttonStyle(.plain)
+                                } else {
+                                    Rectangle()
+                                        .fill(Color.gray.opacity(0.1))
+                                        .frame(height: 24)
+                                        .cornerRadius(4)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Legend
+                HStack(spacing: 16) {
+                    Text("Energy Level:")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+
+                    HStack(spacing: 4) {
+                        ForEach([1.0, 2.5, 3.5, 4.5, 5.5], id: \.self) { level in
+                            let dummyCell = HeatmapCell(day: 0, hour: 0, energyLevel: level)
+                            Rectangle()
+                                .fill(dummyCell.color)
+                                .frame(width: 20, height: 12)
+                                .cornerRadius(2)
+                        }
+                    }
+
+                    Text("Low → High")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
+
+                // Selected cell info
+                if let cell = selectedCell, let energy = cell.energyLevel {
+                    Divider()
+
+                    HStack(spacing: 8) {
+                        Image(systemName: "info.circle.fill")
+                            .font(.caption)
+                            .foregroundColor(.blue)
+
+                        Text(getCellDescription(cell: cell, energy: energy))
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8)
+                            .fill(Color.blue.opacity(0.1))
+                    )
+                }
+            }
+            .padding(20)
+        }
+        .padding(.horizontal, 24)
+        .onAppear {
+            generateHeatmapData()
+        }
+        .onChange(of: timeRange) { _, _ in
+            generateHeatmapData()
+        }
+        .onChange(of: focusBlockManager.focusBlocks.count) { _, _ in
+            generateHeatmapData()
+        }
+    }
+
+    // MARK: - Helper Methods
+
+    private func hourLabel(_ hour: Int) -> String {
+        if hour == 8 { return "8a" }
+        if hour == 12 { return "12p" }
+        if hour == 16 { return "4p" }
+        if hour == 20 { return "8p" }
+        return ""
+    }
+
+    private func getCell(day: Int, hour: Int) -> HeatmapCell? {
+        guard day < heatmapData.count else { return nil }
+        let hourIndex = displayHours.firstIndex(of: hour) ?? 0
+        guard hourIndex < heatmapData[day].count else { return nil }
+        return heatmapData[day][hourIndex]
+    }
+
+    private func getCellDescription(cell: HeatmapCell, energy: Double) -> String {
+        let dayName = weekdays[cell.day]
+        let timeString = String(format: "%d:00", cell.hour)
+        let energyString = String(format: "%.1f", energy)
+
+        return "\(dayName) at \(timeString) - Average energy: \(energyString)/6 (\(cell.blockCount) blocks)"
+    }
+
+    private func generateHeatmapData() {
+        let calendar = Calendar.current
+        let endDate = Date()
+        guard let startDate = calendar.date(byAdding: .day, value: -timeRange.days, to: endDate) else { return }
+
+        // Get blocks in time range
+        let blocks = focusBlockManager.focusBlocks.filter { block in
+            block.startTime >= startDate &&
+            block.startTime <= endDate &&
+            block.reportedEnergyLevel != nil
+        }
+
+        // Initialize 7x15 grid
+        var grid: [[HeatmapCell]] = []
+        for day in 0..<7 {
+            var row: [HeatmapCell] = []
+            for hour in displayHours {
+                row.append(HeatmapCell(day: day, hour: hour, energyLevel: nil, blockCount: 0))
+            }
+            grid.append(row)
+        }
+
+        // Populate grid with block data
+        for block in blocks {
+            let weekday = calendar.component(.weekday, from: block.startTime) // 1 = Sunday
+            let hour = calendar.component(.hour, from: block.startTime)
+
+            // Convert to Monday = 0 index
+            let dayIndex = (weekday == 1) ? 6 : weekday - 2
+
+            guard let hourIndex = displayHours.firstIndex(of: hour),
+                  dayIndex >= 0 && dayIndex < 7 else { continue }
+
+            let energyLevel = Double(block.reportedEnergyLevel ?? 0)
+
+            if grid[dayIndex][hourIndex].energyLevel == nil {
+                grid[dayIndex][hourIndex].energyLevel = energyLevel
+                grid[dayIndex][hourIndex].blockCount = 1
+            } else {
+                // Average with existing data
+                let currentEnergy = grid[dayIndex][hourIndex].energyLevel ?? 0
+                let currentCount = grid[dayIndex][hourIndex].blockCount
+                let newCount = currentCount + 1
+                let newAverage = (currentEnergy * Double(currentCount) + energyLevel) / Double(newCount)
+
+                grid[dayIndex][hourIndex].energyLevel = newAverage
+                grid[dayIndex][hourIndex].blockCount = newCount
+            }
+        }
+
+        heatmapData = grid
+    }
+}
+
+// MARK: - Preview
+struct EnergyHeatmapCard_Previews: PreviewProvider {
+    static var previews: some View {
+        ScrollView {
+            EnergyHeatmapCard(timeRange: .week)
+                .environmentObject(FocusBlockManager())
+        }
+        .background(Color(.systemGroupedBackground))
+    }
+}
