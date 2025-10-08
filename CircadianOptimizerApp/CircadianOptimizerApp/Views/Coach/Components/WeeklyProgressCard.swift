@@ -20,6 +20,7 @@ struct WeeklyProgressCard: View {
         var bestDay: String
         var bestTime: String
         var nextWeekPeakHours: String
+        var feedbackSubmissions: Int
     }
 
     var body: some View {
@@ -70,6 +71,15 @@ struct WeeklyProgressCard: View {
                             title: "Energy Optimization",
                             value: getTrendMessage(data: data),
                             subtitle: "Based on block feedback ratings"
+                        )
+                        
+                        // Data Contribution
+                        StatRow(
+                            icon: "person.crop.circle.badge.checkmark",
+                            iconColor: .blue,
+                            title: "Data Contribution",
+                            value: "\(data.feedbackSubmissions) submissions",
+                            subtitle: "Helping improve recommendations for all users"
                         )
 
                         Divider()
@@ -255,6 +265,9 @@ struct WeeklyProgressCard: View {
         // Predict next week's peak hours
         let nextWeekPeakHours = predictPeakHours()
 
+        // Count feedback submissions
+        let feedbackSubmissions = currentPeriodBlocks.filter { $0.reportedEnergyLevel != nil }.count
+        
         weeklyData = WeeklyData(
             streakStatus: streakStatus,
             blocksCompleted: blocksCompleted,
@@ -264,7 +277,8 @@ struct WeeklyProgressCard: View {
             trendPercentage: trendPercentage,
             bestDay: bestDay,
             bestTime: bestTime,
-            nextWeekPeakHours: nextWeekPeakHours
+            nextWeekPeakHours: nextWeekPeakHours,
+            feedbackSubmissions: feedbackSubmissions
         )
     }
 
