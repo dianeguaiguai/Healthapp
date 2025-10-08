@@ -47,7 +47,7 @@ struct SmartActionsSection: View {
                                 .foregroundColor(.primary)
                                 .fixedSize(horizontal: false, vertical: true)
 
-                            Text("Perfect for \(getOptimalActivityType())")
+                            Text("Schedule your next focus session")
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -139,22 +139,6 @@ struct SmartActionsSection: View {
         return Array(availableSuggestions.prefix(3))
     }
     
-    private func getOptimalActivityType() -> String {
-        let calendar = Calendar.current
-        let hour = calendar.component(.hour, from: currentTime)
-        let wakeHour = calendar.component(.hour, from: UserPreferencesManager.shared.wakeTime)
-        var hoursAfterWake = hour - wakeHour
-        if hoursAfterWake < 0 { hoursAfterWake += 24 }
-
-        switch hoursAfterWake {
-        case 2..<4: return "deep work"
-        case 4..<6: return "meetings"
-        case 8..<10: return "focused learning"
-        case 0..<2: return "planning tasks"
-        case 10..<12: return "creative work"
-        default: return "recovery"
-        }
-    }
 }
 
 // MARK: - Energy Alignment Banner

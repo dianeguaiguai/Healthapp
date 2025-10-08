@@ -51,106 +51,7 @@ struct EnergyNowCard: View {
                     Spacer()
                 }
                 
-                // Top: Energy Status Display
-                HStack(spacing: 12) {
-                    // Smaller Chinese Character Circle
-                    ZStack {
-                        Circle()
-                            .fill(getCurrentEnergyColor())
-                            .frame(width: 70, height: 70)
-
-                        Text(getCurrentTCMPhase().character)
-                            .font(.system(size: 30))
-                            .fontWeight(.bold)
-                            .foregroundColor(.white)
-                    }
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(getCurrentEnergyLevel())
-                            .font(.headline)
-                            .fontWeight(.semibold)
-                            .foregroundColor(.primary)
-
-                        Text(getCurrentEnergyDescription())
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                            .lineLimit(2)
-                    }
-
-                    Spacer()
-                }
-
-                Divider()
-
-                // Learn More About Energy Clock button
-                Button(action: {
-                    showingFullClock = true
-                    HapticManager.shared.impact(style: .light)
-                }) {
-                    HStack {
-                        Image(systemName: "clock.arrow.circlepath")
-                            .font(.title3)
-                            .foregroundColor(.primaryRed)
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Learn more about your energy clock")
-                                .font(.subheadline)
-                                .fontWeight(.medium)
-                                .foregroundColor(.primary)
-
-                            Text("Discover your optimal times for different activities")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-
-                        Spacer()
-
-                        Image(systemName: "chevron.right")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                    .padding(.vertical, 12)
-                    .padding(.horizontal, 16)
-                    .background(Color(.systemGray6))
-                    .cornerRadius(12)
-                }
-                .buttonStyle(PlainButtonStyle())
-
-                // Sleep Quality Section
-                Button(action: {
-                    showingSleepDetailsSheet = true
-                    HapticManager.shared.impact(style: .light)
-                }) {
-                    HStack {
-                        Image(systemName: "moon.zzz")
-                            .font(.title3)
-                            .foregroundColor(.primaryRed)
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Sleep Quality Impact")
-                                .font(.subheadline)
-                                .fontWeight(.medium)
-                                .foregroundColor(.primary)
-
-                            Text("Learn how sleep quality influences your energy clock")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-
-                        Spacer()
-
-                        Image(systemName: "chevron.right")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                    .padding(.vertical, 12)
-                    .padding(.horizontal, 16)
-                    .background(Color(.systemGray6))
-                    .cornerRadius(12)
-                }
-                .buttonStyle(PlainButtonStyle())
-
-                // Bottom: Active Focus Block or Schedule CTA
+                // Top: Active Focus Block (moved to top)
                 if let activeBlock = activeBlock {
                     // Active Focus Block Section with background and subtitle
                     VStack(spacing: 16) {
@@ -200,8 +101,8 @@ struct EnergyNowCard: View {
                                 .progressViewStyle(LinearProgressViewStyle(tint: .primaryRed))
                                 .scaleEffect(x: 1, y: 2, anchor: .center)
 
-                            // Action Buttons
-                            HStack(spacing: 12) {
+                            // Action Buttons with increased spacing
+                            HStack(spacing: 20) {
                                 Button("Complete") {
                                     focusBlockManager.stopFocusBlock(withId: activeBlock.id)
                                     HapticManager.shared.impact(style: .medium)
@@ -266,6 +167,105 @@ struct EnergyNowCard: View {
                     .background(Color(.systemGray6).opacity(0.5))
                     .cornerRadius(12)
                 }
+                
+                Divider()
+
+                // Energy Status Display
+                HStack(spacing: 12) {
+                    // Smaller Chinese Character Circle
+                    ZStack {
+                        Circle()
+                            .fill(getCurrentEnergyColor())
+                            .frame(width: 70, height: 70)
+
+                        Text(getCurrentTCMPhase().character)
+                            .font(.system(size: 30))
+                            .fontWeight(.bold)
+                            .foregroundColor(.white)
+                    }
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(getCurrentEnergyLevel())
+                            .font(.headline)
+                            .fontWeight(.semibold)
+                            .foregroundColor(.primary)
+
+                        Text(getCurrentEnergyDescription())
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .lineLimit(2)
+                    }
+
+                    Spacer()
+                }
+
+                // Sleep Quality Section
+                Button(action: {
+                    showingSleepDetailsSheet = true
+                    HapticManager.shared.impact(style: .light)
+                }) {
+                    HStack {
+                        Image(systemName: "moon.zzz")
+                            .font(.title3)
+                            .foregroundColor(.primaryRed)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Sleep Quality Impact")
+                                .font(.subheadline)
+                                .fontWeight(.medium)
+                                .foregroundColor(.primary)
+
+                            Text("Learn how sleep quality influences your energy clock")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+
+                        Spacer()
+
+                        Image(systemName: "chevron.right")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(.vertical, 12)
+                    .padding(.horizontal, 16)
+                    .background(Color(.systemGray6))
+                    .cornerRadius(12)
+                }
+                .buttonStyle(PlainButtonStyle())
+
+                // Bottom: Learn More About Energy Clock button (moved to bottom)
+                Button(action: {
+                    showingFullClock = true
+                    HapticManager.shared.impact(style: .light)
+                }) {
+                    HStack {
+                        Image(systemName: "clock.arrow.circlepath")
+                            .font(.title3)
+                            .foregroundColor(.primaryRed)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Learn more about your energy clock")
+                                .font(.subheadline)
+                                .fontWeight(.medium)
+                                .foregroundColor(.primary)
+
+                            Text("Discover your optimal times for different activities")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+
+                        Spacer()
+
+                        Image(systemName: "chevron.right")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(.vertical, 12)
+                    .padding(.horizontal, 16)
+                    .background(Color(.systemGray6))
+                    .cornerRadius(12)
+                }
+                .buttonStyle(PlainButtonStyle())
             }
             .padding(20)
         }
