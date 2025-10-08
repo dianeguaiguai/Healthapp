@@ -75,11 +75,6 @@ struct CoachView: View {
                     )
 
 
-                    // Focus Block Momentum Tracker (Enhanced C2)
-                    FocusBlockMomentumCard(
-                        focusBlockManager: focusBlockManager,
-                        timeRange: selectedTimeRange
-                    )
 
 
                     // Sprint 3: Coach Tab Analytics

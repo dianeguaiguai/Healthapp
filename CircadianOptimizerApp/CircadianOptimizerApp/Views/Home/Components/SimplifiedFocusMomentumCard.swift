@@ -104,6 +104,9 @@ struct SimplifiedFocusMomentumCard: View {
                         .foregroundColor(.secondary)
                         .multilineTextAlignment(.center)
                         .padding(.top, 4)
+                    
+                    // Learn More Banner
+                    FocusMomentumBanner()
                 }
                 .padding(20)
             }
@@ -175,6 +178,118 @@ struct SimplifiedFocusMomentumCard: View {
 }
 
 // MARK: - Preview
+// MARK: - Focus Momentum Banner
+struct FocusMomentumBanner: View {
+    @State private var showingDetailedMomentum = false
+    
+    var body: some View {
+        Button(action: {
+            showingDetailedMomentum = true
+            HapticManager.shared.impact(style: .light)
+        }) {
+            HStack(spacing: 12) {
+                Image(systemName: "chart.line.uptrend.xyaxis")
+                    .font(.title3)
+                    .foregroundColor(.blue)
+                
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Learn more about your focus block activities")
+                        .font(.subheadline)
+                        .fontWeight(.semibold)
+                        .foregroundColor(.primary)
+                        .multilineTextAlignment(.leading)
+                    
+                    Text("See detailed performance analysis and insights")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .multilineTextAlignment(.leading)
+                }
+                
+                Spacer()
+                
+                Image(systemName: "chevron.right")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .background(Color.blue.opacity(0.1))
+            .cornerRadius(12)
+        }
+        .buttonStyle(PlainButtonStyle())
+        .sheet(isPresented: $showingDetailedMomentum) {
+            FocusMomentumModal()
+        }
+    }
+}
+
+// MARK: - Focus Momentum Modal
+/// Uses the exact same component as Coach view's FocusBlockMomentumCard
+struct FocusMomentumModal: View {
+    @EnvironmentObject var focusBlockManager: FocusBlockManager
+    @Environment(\.dismiss) private var dismiss
+    @State private var selectedTimeRange: CoachView.InsightsTimeRange = .week
+    
+    var body: some View {
+        NavigationView {
+            ScrollView {
+                VStack(spacing: 24) {
+                    // Header
+                    VStack(alignment: .leading, spacing: 16) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Focus Momentum")
+                                    .font(.largeTitle)
+                                    .fontWeight(.bold)
+                                
+                                Text("Detailed performance analysis and insights")
+                                    .font(.subheadline)
+                                    .foregroundColor(.secondary)
+                            }
+                            Spacer()
+                        }
+                        
+                        // Time Range Selector
+                        HStack {
+                            Text("Time Range:")
+                                .font(.subheadline)
+                                .fontWeight(.medium)
+                            
+                            Spacer()
+                            
+                            Picker("Time Range", selection: $selectedTimeRange) {
+                                Text("7 Days").tag(CoachView.InsightsTimeRange.week)
+                                Text("30 Days").tag(CoachView.InsightsTimeRange.month)
+                                Text("90 Days").tag(CoachView.InsightsTimeRange.threeMonths)
+                            }
+                            .pickerStyle(SegmentedPickerStyle())
+                            .frame(width: 200)
+                        }
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.top, 16)
+                    
+                    // Focus Block Momentum Card (Same as Coach view)
+                    FocusBlockMomentumCard(
+                        focusBlockManager: focusBlockManager,
+                        timeRange: selectedTimeRange
+                    )
+                    .padding(.horizontal, 24)
+                }
+                .padding(.bottom, 100)
+            }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Done") {
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+}
+
 struct SimplifiedFocusMomentumCard_Previews: PreviewProvider {
     static var previews: some View {
         SimplifiedFocusMomentumCard(selectedTab: .constant(.home))
