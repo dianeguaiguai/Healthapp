@@ -51,7 +51,38 @@ struct EnergyNowCard: View {
                     Spacer()
                 }
                 
-                // Top: Active Focus Block (moved to top)
+                // Top: Current Energy Status (moved to top)
+                HStack(spacing: 12) {
+                    // Smaller Chinese Character Circle
+                    ZStack {
+                        Circle()
+                            .fill(getCurrentEnergyColor())
+                            .frame(width: 70, height: 70)
+
+                        Text(getCurrentTCMPhase().character)
+                            .font(.system(size: 30))
+                            .fontWeight(.bold)
+                            .foregroundColor(.white)
+                    }
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(getCurrentEnergyLevel())
+                            .font(.headline)
+                            .fontWeight(.semibold)
+                            .foregroundColor(.primary)
+
+                        Text(getCurrentEnergyDescription())
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .lineLimit(2)
+                    }
+
+                    Spacer()
+                }
+                
+                Divider()
+
+                // Active Focus Block (moved below current status)
                 if let activeBlock = activeBlock {
                     // Active Focus Block Section with background and subtitle
                     VStack(spacing: 16) {
@@ -101,14 +132,14 @@ struct EnergyNowCard: View {
                                 .progressViewStyle(LinearProgressViewStyle(tint: .primaryRed))
                                 .scaleEffect(x: 1, y: 2, anchor: .center)
 
-                            // Action Buttons with increased spacing
+                            // Action Buttons with increased spacing and size
                             HStack(spacing: 20) {
                                 Button("Complete") {
                                     focusBlockManager.stopFocusBlock(withId: activeBlock.id)
                                     HapticManager.shared.impact(style: .medium)
                                 }
                                 .buttonStyle(.borderedProminent)
-                                .controlSize(.small)
+                                .controlSize(.regular)
                                 .tint(.green)
 
                                 Button("Extend") {
@@ -116,7 +147,7 @@ struct EnergyNowCard: View {
                                     HapticManager.shared.impact(style: .light)
                                 }
                                 .buttonStyle(.bordered)
-                                .controlSize(.small)
+                                .controlSize(.regular)
                                 .foregroundColor(.primaryRed)
                                 .confirmationDialog(
                                     "Extend session by:",
@@ -168,36 +199,6 @@ struct EnergyNowCard: View {
                     .cornerRadius(12)
                 }
                 
-                Divider()
-
-                // Energy Status Display
-                HStack(spacing: 12) {
-                    // Smaller Chinese Character Circle
-                    ZStack {
-                        Circle()
-                            .fill(getCurrentEnergyColor())
-                            .frame(width: 70, height: 70)
-
-                        Text(getCurrentTCMPhase().character)
-                            .font(.system(size: 30))
-                            .fontWeight(.bold)
-                            .foregroundColor(.white)
-                    }
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(getCurrentEnergyLevel())
-                            .font(.headline)
-                            .fontWeight(.semibold)
-                            .foregroundColor(.primary)
-
-                        Text(getCurrentEnergyDescription())
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                            .lineLimit(2)
-                    }
-
-                    Spacer()
-                }
 
                 // Sleep Quality Section
                 Button(action: {
@@ -241,28 +242,28 @@ struct EnergyNowCard: View {
                     HStack {
                         Image(systemName: "clock.arrow.circlepath")
                             .font(.title3)
-                            .foregroundColor(.primaryRed)
+                            .foregroundColor(.white)
 
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Learn more about your energy clock")
                                 .font(.subheadline)
                                 .fontWeight(.medium)
-                                .foregroundColor(.primary)
+                                .foregroundColor(.white)
 
                             Text("Discover your optimal times for different activities")
                                 .font(.caption)
-                                .foregroundColor(.secondary)
+                                .foregroundColor(.white.opacity(0.8))
                         }
 
                         Spacer()
 
                         Image(systemName: "chevron.right")
                             .font(.caption)
-                            .foregroundColor(.secondary)
+                            .foregroundColor(.white)
                     }
                     .padding(.vertical, 12)
                     .padding(.horizontal, 16)
-                    .background(Color(.systemGray6))
+                    .background(getCurrentEnergyColor())
                     .cornerRadius(12)
                 }
                 .buttonStyle(PlainButtonStyle())
