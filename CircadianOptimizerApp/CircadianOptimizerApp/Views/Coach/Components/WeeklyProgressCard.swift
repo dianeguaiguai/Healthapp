@@ -6,6 +6,7 @@ import SwiftUI
 struct WeeklyProgressCard: View {
     @EnvironmentObject var focusBlockManager: FocusBlockManager
     @ObservedObject var streakManager = StreakManager.shared
+    let timeRange: CoachView.InsightsTimeRange
 
     @State private var weeklyData: WeeklyData?
 
@@ -27,11 +28,11 @@ struct WeeklyProgressCard: View {
                 // Header
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Week in Review")
+                        Text(getPeriodTitle())
                             .font(.headline)
                             .fontWeight(.semibold)
 
-                        Text(getWeekDateRange())
+                        Text(getPeriodDateRange())
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
@@ -155,19 +156,32 @@ struct WeeklyProgressCard: View {
 
     // MARK: - Helper Methods
 
-    private func getWeekDateRange() -> String {
+    private func getPeriodTitle() -> String {
+        switch timeRange {
+        case .week: return "Week in Review"
+        case .month: return "Month in Review"
+        case .threeMonths: return "Quarter in Review"
+        }
+    }
+
+    private func getPeriodDateRange() -> String {
         let calendar = Calendar.current
         let now = Date()
-
-        guard let weekStart = calendar.date(from: calendar.dateComponents([.yearForWeekOfYear, .weekOfYear], from: now)),
-              let weekEnd = calendar.date(byAdding: .day, value: 6, to: weekStart) else {
-            return "This Week"
-        }
+        let endDate = now
+        let startDate = calendar.date(byAdding: .day, value: -timeRange.days, to: endDate) ?? endDate
 
         let formatter = DateFormatter()
         formatter.dateFormat = "MMM d"
 
-        return "\(formatter.string(from: weekStart)) - \(formatter.string(from: weekEnd))"
+        return "\(formatter.string(from: startDate)) - \(formatter.string(from: endDate))"
+    }
+
+    private func getGoalBlocksForPeriod() -> Int {
+        switch timeRange {
+        case .week: return 20 // Weekly goal
+        case .month: return 80 // Monthly goal (4 weeks * 20)
+        case .threeMonths: return 240 // Quarterly goal (3 months * 80)
+        }
     }
 
     private func getBlocksSubtitle(data: WeeklyData) -> String {
@@ -199,26 +213,22 @@ struct WeeklyProgressCard: View {
     private func generateWeeklyData() {
         let calendar = Calendar.current
         let now = Date()
+        let endDate = now
+        let startDate = calendar.date(byAdding: .day, value: -timeRange.days, to: endDate) ?? endDate
 
-        // Get this week's date range
-        guard let weekStart = calendar.date(from: calendar.dateComponents([.yearForWeekOfYear, .weekOfYear], from: now)),
-              let weekEnd = calendar.date(byAdding: .day, value: 7, to: weekStart) else {
-            return
-        }
-
-        // Get this week's blocks
-        let thisWeekBlocks = focusBlockManager.focusBlocks.filter { block in
-            block.startTime >= weekStart &&
-            block.startTime < weekEnd &&
+        // Get current period's blocks
+        let currentPeriodBlocks = focusBlockManager.focusBlocks.filter { block in
+            block.startTime >= startDate &&
+            block.startTime <= endDate &&
             block.status == .completed
         }
 
-        // Get last week's blocks for comparison
-        guard let lastWeekStart = calendar.date(byAdding: .day, value: -7, to: weekStart) else { return }
+        // Get previous period's blocks for comparison
+        let previousPeriodStart = calendar.date(byAdding: .day, value: -timeRange.days, to: startDate) ?? startDate
 
-        let lastWeekBlocks = focusBlockManager.focusBlocks.filter { block in
-            block.startTime >= lastWeekStart &&
-            block.startTime < weekStart &&
+        let previousPeriodBlocks = focusBlockManager.focusBlocks.filter { block in
+            block.startTime >= previousPeriodStart &&
+            block.startTime < startDate &&
             block.status == .completed
         }
 
@@ -228,19 +238,19 @@ struct WeeklyProgressCard: View {
             "Start a new streak!"
 
         // Count blocks
-        let blocksCompleted = thisWeekBlocks.count
-        let goalBlocks = 20 // Weekly goal
+        let blocksCompleted = currentPeriodBlocks.count
+        let goalBlocks = getGoalBlocksForPeriod()
 
         // Calculate energy optimization trend
-        let thisWeekEnergy = calculateAverageEnergy(blocks: thisWeekBlocks)
-        let lastWeekEnergy = calculateAverageEnergy(blocks: lastWeekBlocks)
+        let currentPeriodEnergy = calculateAverageEnergy(blocks: currentPeriodBlocks)
+        let previousPeriodEnergy = calculateAverageEnergy(blocks: previousPeriodBlocks)
 
-        let energyOptimization = thisWeekEnergy
-        let trendPercentage = lastWeekEnergy > 0 ? ((thisWeekEnergy - lastWeekEnergy) / lastWeekEnergy) * 100 : 0
+        let energyOptimization = currentPeriodEnergy
+        let trendPercentage = previousPeriodEnergy > 0 ? ((currentPeriodEnergy - previousPeriodEnergy) / previousPeriodEnergy) * 100 : 0
         let energyTrend = abs(trendPercentage) < 5 ? "stable" : trendPercentage > 0 ? "up" : "down"
 
         // Find best day and time
-        let (bestDay, bestTime) = findBestPerformance(blocks: thisWeekBlocks)
+        let (bestDay, bestTime) = findBestPerformance(blocks: currentPeriodBlocks)
 
         // Predict next week's peak hours
         let nextWeekPeakHours = predictPeakHours()
@@ -373,7 +383,7 @@ struct StatRow: View {
 struct WeeklyProgressCard_Previews: PreviewProvider {
     static var previews: some View {
         ScrollView {
-            WeeklyProgressCard()
+            WeeklyProgressCard(timeRange: .week)
                 .environmentObject(FocusBlockManager())
         }
         .background(Color(.systemGroupedBackground))

@@ -87,16 +87,6 @@ struct CoachView: View {
                         timeRange: selectedTimeRange
                     )
 
-                    // Coaching Insights
-                    CoachingInsightsCard(
-                        focusBlockManager: focusBlockManager,
-                        energyDisplayMode: energyDisplayMode
-                    )
-
-                    // Energy Optimization Tips
-                    EnergyOptimizationTipsCard(
-                        focusBlockManager: focusBlockManager
-                    )
 
                     // Sprint 3: Coach Tab Analytics
                     // Energy Heatmap Card
@@ -106,7 +96,7 @@ struct CoachView: View {
                     PerformanceMatrixCard(timeRange: selectedTimeRange)
 
                     // Weekly Progress Card
-                    WeeklyProgressCard()
+                    WeeklyProgressCard(timeRange: selectedTimeRange)
                 }
                 .padding(.bottom, 100) // Account for tab bar
             }
@@ -2271,29 +2261,54 @@ struct DailyCoachingMessageCard: View {
                     }
                 }
 
-                // Main coaching message
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(getDailyCoachingMessage())
-                        .font(.body)
-                        .foregroundColor(.primary)
-                        .lineLimit(nil)
-                        .multilineTextAlignment(.leading)
-
-                    // Action suggestion
-                    if let actionSuggestion = getActionSuggestion() {
+                // Main coaching message - restructured for clarity
+                VStack(alignment: .leading, spacing: 16) {
+                    // Greeting and current status
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(getGreeting())
+                            .font(.title3)
+                            .fontWeight(.semibold)
+                            .foregroundColor(.primary)
+                        
+                        Text(getCurrentStatusMessage())
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                            .lineLimit(nil)
+                    }
+                    
+                    // Performance insight (if available)
+                    if let performanceInsight = getRecentPerformanceInsight() {
                         HStack(spacing: 8) {
-                            Image(systemName: "lightbulb.fill")
-                                .foregroundColor(.orange)
+                            Image(systemName: "chart.line.uptrend.xyaxis")
+                                .foregroundColor(.blue)
                                 .font(.subheadline)
-
-                            Text(actionSuggestion)
+                            
+                            Text(performanceInsight)
                                 .font(.subheadline)
                                 .fontWeight(.medium)
-                                .foregroundColor(.orange)
+                                .foregroundColor(.blue)
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
-                        .background(Color.orange.opacity(0.1))
+                        .background(Color.blue.opacity(0.1))
+                        .cornerRadius(8)
+                    }
+                    
+                    // Action suggestion
+                    if let actionSuggestion = getActionSuggestion() {
+                        HStack(spacing: 8) {
+                            Image(systemName: "target")
+                                .foregroundColor(.emeraldGreen)
+                                .font(.subheadline)
+                            
+                            Text(actionSuggestion)
+                                .font(.subheadline)
+                                .fontWeight(.medium)
+                                .foregroundColor(.emeraldGreen)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Color.emeraldGreen.opacity(0.1))
                         .cornerRadius(8)
                     }
                 }
@@ -2324,22 +2339,24 @@ struct DailyCoachingMessageCard: View {
         }
     }
 
-    private func getDailyCoachingMessage() -> String {
+    private func getGreeting() -> String {
         let hour = Calendar.current.component(.hour, from: currentTime)
+        let timeGreeting = getTimeBasedGreeting()
+        
+        if userPrefs.userName.isEmpty {
+            return timeGreeting
+        } else {
+            let firstName = userPrefs.userName.components(separatedBy: " ").first ?? userPrefs.userName
+            return "\(timeGreeting), \(firstName)!"
+        }
+    }
+    
+    private func getCurrentStatusMessage() -> String {
         let currentPhase = getCurrentTCMPhase()
         let energyLevel = getCurrentEnergyLevel()
-
-        // Personalize with user's name and goals
-        let greeting = userPrefs.userName.isEmpty ? getTimeBasedGreeting() : "\(getTimeBasedGreeting()), \(userPrefs.userName.components(separatedBy: " ").first ?? userPrefs.userName)!"
-        let goalContext = getGoalContextMessage()
-
-        // Generate personalized coaching using structured templates (not GenAI)
-        // This ensures consistent quality, proper punctuation, privacy, and reliability
-        if let recentPerformance = getRecentPerformanceInsight() {
-            return "\(greeting) Based on your recent focus blocks, \(recentPerformance). Right now during \(currentPhase.name), your energy is \(energyLevel.lowercased()) — \(getEnergyBasedAdvice()). \(goalContext)"
-        } else {
-            return "\(greeting) Welcome to \(currentPhase.name). Your energy is \(energyLevel.lowercased()) — \(getEnergyBasedAdvice()). \(goalContext)"
-        }
+        let energyAdvice = getEnergyBasedAdvice()
+        
+        return "During \(currentPhase.name), your energy is \(energyLevel.lowercased()) — \(energyAdvice)."
     }
 
     private func getGoalContextMessage() -> String {
@@ -2374,13 +2391,13 @@ struct DailyCoachingMessageCard: View {
         let completionRate = Double(completedBlocks.count) / Double(recentBlocks.count)
 
         if completionRate >= 0.8 {
-            return "you've been crushing your focus blocks with \(Int(completionRate * 100))% completion rate"
+            return "Excellent focus with \(Int(completionRate * 100))% completion rate"
         } else if completionRate >= 0.6 {
-            return "you've maintained solid focus with \(Int(completionRate * 100))% completion rate"
+            return "Solid focus with \(Int(completionRate * 100))% completion rate"
         } else if completionRate >= 0.4 {
-            return "your focus completion has room for improvement at \(Int(completionRate * 100))%"
+            return "Focus completion at \(Int(completionRate * 100))% - room for improvement"
         } else {
-            return "let's work on improving your focus block completion from \(Int(completionRate * 100))%"
+            return "Focus completion at \(Int(completionRate * 100))% - let's improve together"
         }
     }
 

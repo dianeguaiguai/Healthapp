@@ -1,0 +1,185 @@
+import SwiftUI
+
+// MARK: - Simplified Focus Momentum Card
+/// Simplified version of Focus Momentum for Home View
+/// Replaces StreakProgressBanner with more actionable momentum tracking
+struct SimplifiedFocusMomentumCard: View {
+    @EnvironmentObject var focusBlockManager: FocusBlockManager
+    @ObservedObject var streakManager = StreakManager.shared
+    @Binding var selectedTab: Tab
+    
+    var body: some View {
+        Button(action: {
+            HapticManager.shared.impact(style: .medium)
+            selectedTab = .coach
+        }) {
+            CardView {
+                VStack(spacing: 16) {
+                    // Header
+                    HStack {
+                        HStack(spacing: 8) {
+                            Image(systemName: "bolt.circle.fill")
+                                .foregroundColor(.orange)
+                                .font(.title2)
+                            
+                            Text("Focus Momentum")
+                                .font(.headline)
+                                .fontWeight(.semibold)
+                        }
+                        
+                        Spacer()
+                        
+                        Image(systemName: "chevron.right")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    
+                    // Current Streak & Today's Progress
+                    HStack(spacing: 20) {
+                        // Current Streak
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Current Streak")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                            
+                            HStack(spacing: 6) {
+                                Text(streakManager.getStreakEmoji())
+                                    .font(.title2)
+                                
+                                Text("\(streakManager.currentStreak) days")
+                                    .font(.subheadline)
+                                    .fontWeight(.semibold)
+                                    .foregroundColor(.primary)
+                            }
+                        }
+                        
+                        Spacer()
+                        
+                        // Today's Progress
+                        VStack(alignment: .trailing, spacing: 4) {
+                            Text("Today")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                            
+                            Text("\(getTodayCompletedBlocks()) blocks")
+                                .font(.subheadline)
+                                .fontWeight(.semibold)
+                                .foregroundColor(getTodayProgressColor())
+                        }
+                    }
+                    
+                    // Weekly Progress Bar
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("This Week")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                            
+                            Spacer()
+                            
+                            Text("\(getWeeklyCompletionRate())%")
+                                .font(.caption)
+                                .fontWeight(.medium)
+                                .foregroundColor(getWeeklyCompletionColor())
+                        }
+                        
+                        // Progress bar
+                        GeometryReader { geometry in
+                            ZStack(alignment: .leading) {
+                                RoundedRectangle(cornerRadius: 4)
+                                    .fill(Color.secondary.opacity(0.2))
+                                    .frame(height: 8)
+                                
+                                RoundedRectangle(cornerRadius: 4)
+                                    .fill(getWeeklyCompletionColor())
+                                    .frame(width: geometry.size.width * CGFloat(getWeeklyCompletionRate()) / 100, height: 8)
+                            }
+                        }
+                        .frame(height: 8)
+                    }
+                    
+                    // Motivational Message
+                    Text(getMotivationalMessage())
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.top, 4)
+                }
+                .padding(20)
+            }
+        }
+        .buttonStyle(PlainButtonStyle())
+    }
+    
+    // MARK: - Helper Methods
+    
+    private func getTodayCompletedBlocks() -> Int {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        
+        return focusBlockManager.focusBlocks.filter { block in
+            calendar.isDate(block.startTime, inSameDayAs: today) && !block.wasStoppedEarly
+        }.count
+    }
+    
+    private func getTodayProgressColor() -> Color {
+        let todayBlocks = getTodayCompletedBlocks()
+        switch todayBlocks {
+        case 0: return .secondary
+        case 1: return .orange
+        case 2: return Color.emeraldGreen
+        default: return Color.emeraldGreen
+        }
+    }
+    
+    private func getWeeklyCompletionRate() -> Int {
+        let calendar = Calendar.current
+        let now = Date()
+        let weekStart = calendar.dateInterval(of: .weekOfYear, for: now)?.start ?? now
+        
+        let weeklyBlocks = focusBlockManager.focusBlocks.filter { block in
+            block.startTime >= weekStart
+        }
+        
+        guard !weeklyBlocks.isEmpty else { return 0 }
+        
+        let completedCount = weeklyBlocks.filter { !$0.wasStoppedEarly }.count
+        return Int((Double(completedCount) / Double(weeklyBlocks.count)) * 100)
+    }
+    
+    private func getWeeklyCompletionColor() -> Color {
+        let rate = getWeeklyCompletionRate()
+        switch rate {
+        case 80...100: return Color.emeraldGreen
+        case 60..<80: return .orange
+        default: return .red
+        }
+    }
+    
+    private func getMotivationalMessage() -> String {
+        let todayBlocks = getTodayCompletedBlocks()
+        let streak = streakManager.currentStreak
+        
+        if streak >= 7 {
+            return "🔥 Amazing streak! Keep the momentum going!"
+        } else if streak >= 3 {
+            return "⚡ Great momentum! You're building a strong habit."
+        } else if todayBlocks >= 2 {
+            return "💪 Productive day! Consider starting a streak."
+        } else if todayBlocks == 1 {
+            return "✨ Great start! One more block to build momentum."
+        } else {
+            return "🎯 Ready to start your focus journey?"
+        }
+    }
+}
+
+// MARK: - Preview
+struct SimplifiedFocusMomentumCard_Previews: PreviewProvider {
+    static var previews: some View {
+        SimplifiedFocusMomentumCard(selectedTab: .constant(.home))
+            .environmentObject(FocusBlockManager())
+            .padding()
+            .background(Color(.systemGroupedBackground))
+    }
+}

@@ -88,9 +88,9 @@ struct HomeView: View {
                 // Proactive coaching cards (max 2) - smart priority ordering
                 ContextualCardsSection()
 
-                // Section 4: Streak Progress Banner (Duolingo-inspired)
-                // Replaces Daily Progress Ring for better retention
-                StreakProgressBanner(selectedTab: $selectedTab)
+                // Section 4: Focus Momentum (Simplified for Home)
+                // Replaces StreakProgressBanner with more actionable momentum tracking
+                SimplifiedFocusMomentumCard(selectedTab: $selectedTab)
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 100)
