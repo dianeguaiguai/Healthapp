@@ -249,6 +249,11 @@ struct ProfileView: View {
                 FeedbackContributionCard()
                     .padding(.horizontal, 24)
 
+                // Performance Insights - Bridge between Profile and Coach
+                // Shows how feedback data impacts Performance Matrix recommendations
+                PerformanceInsightsCard()
+                    .padding(.horizontal, 24)
+
                 // Learning Stage Progress
                 // Phase 2: Uses @EnvironmentObject, no prop drilling needed
                 LearningStageCard()

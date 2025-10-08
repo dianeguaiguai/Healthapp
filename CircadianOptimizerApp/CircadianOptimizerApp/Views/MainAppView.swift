@@ -164,6 +164,11 @@ struct MainAppView: View {
                 .environmentObject(energyProfileManager)
                 .environmentObject(energyScoringEngine)
                 .environmentObject(focusBlockManager)
+                .onDisappear {
+                    // Clear the feedback block when sheet is dismissed
+                    // This prevents the popup from showing again after submission
+                    blockAwaitingFeedback = nil
+                }
         }
         .onChange(of: scenePhase) { oldPhase, newPhase in
             if newPhase == .active {
