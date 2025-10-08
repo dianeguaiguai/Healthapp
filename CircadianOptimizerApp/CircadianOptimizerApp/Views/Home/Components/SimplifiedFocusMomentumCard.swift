@@ -7,6 +7,7 @@ struct SimplifiedFocusMomentumCard: View {
     @EnvironmentObject var focusBlockManager: FocusBlockManager
     @ObservedObject var streakManager = StreakManager.shared
     @Binding var selectedTab: Tab
+    @State private var showingStreakFreezeAlert = false
     
     var body: some View {
         Button(action: {
@@ -50,6 +51,13 @@ struct SimplifiedFocusMomentumCard: View {
                                     .font(.subheadline)
                                     .fontWeight(.semibold)
                                     .foregroundColor(.primary)
+                                
+                                // Streak Freeze Indicator
+                                if streakManager.streakFreezeUsedThisWeek {
+                                    Image(systemName: "shield.lefthalf.filled")
+                                        .font(.caption)
+                                        .foregroundColor(.emeraldGreen)
+                                }
                             }
                         }
                         
@@ -105,6 +113,30 @@ struct SimplifiedFocusMomentumCard: View {
                         .multilineTextAlignment(.center)
                         .padding(.top, 4)
                     
+                    // Streak Freeze Button (if available)
+                    if !streakManager.streakFreezeUsedThisWeek {
+                        Button(action: {
+                            showingStreakFreezeAlert = true
+                            HapticManager.shared.impact(style: .light)
+                        }) {
+                            HStack(spacing: 8) {
+                                Image(systemName: "shield.lefthalf.filled")
+                                    .font(.caption)
+                                    .foregroundColor(.emeraldGreen)
+                                
+                                Text("Freeze Streak")
+                                    .font(.caption)
+                                    .fontWeight(.medium)
+                                    .foregroundColor(.emeraldGreen)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(Color.emeraldGreen.opacity(0.1))
+                            .cornerRadius(8)
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                    }
+                    
                     // Learn More Banner
                     FocusMomentumBanner()
                 }
@@ -112,6 +144,15 @@ struct SimplifiedFocusMomentumCard: View {
             }
         }
         .buttonStyle(PlainButtonStyle())
+        .alert("Freeze Streak", isPresented: $showingStreakFreezeAlert) {
+            Button("Cancel", role: .cancel) { }
+            Button("Freeze Streak") {
+                streakManager.useStreakFreeze()
+                HapticManager.shared.notification(type: .success)
+            }
+        } message: {
+            Text("Freeze your streak to protect it from being lost. You can use this once per week.")
+        }
     }
     
     // MARK: - Helper Methods
