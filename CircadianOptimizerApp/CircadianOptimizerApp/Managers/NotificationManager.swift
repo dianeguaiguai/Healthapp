@@ -283,20 +283,21 @@ class NotificationManager: NSObject, ObservableObject {
     
     private func scheduleStreakReminders() {
         guard permissionManager.streakReminders else { return }
-        
+
         let calendar = Calendar.current
         let now = Date()
         let sleepTime = UserPreferencesManager.shared.sleepTime
         let sleepHour = calendar.component(.hour, from: sleepTime)
-        
+        let currentStreak = StreakManager.shared.currentStreak
+
         // Schedule for next 3 days
         for dayOffset in 0..<3 {
             guard let day = calendar.date(byAdding: .day, value: dayOffset, to: now) else { continue }
-            
+
             // Streak reminder: 2 hours before sleep time
             let reminderHour = (sleepHour - 2 + 24) % 24
             let reminderTime = calendar.date(bySettingHour: reminderHour, minute: 0, second: 0, of: day) ?? day
-            
+
             if reminderTime > now {
                 let content = UNMutableNotificationContent()
                 content.title = "Streak Check-in"
@@ -304,13 +305,54 @@ class NotificationManager: NSObject, ObservableObject {
                 content.sound = .default
                 content.categoryIdentifier = NotificationCategory.streak.rawValue
                 content.userInfo = ["type": "streak_reminder"]
-                
+
                 let trigger = UNCalendarNotificationTrigger(dateMatching: calendar.dateComponents([.hour, .minute], from: reminderTime), repeats: false)
                 let request = UNNotificationRequest(identifier: "streak_\(dayOffset)", content: content, trigger: trigger)
-                
+
                 center.add(request) { error in
                     if let error = error {
                         AppLogger.error("Failed to schedule streak reminder: \(error.localizedDescription)", category: .general)
+                    }
+                }
+            }
+
+            // Streak Risk Notification (11 PM) - Only schedule for today if streak exists and no activity yet
+            if dayOffset == 0 && currentStreak > 0 && !StreakManager.shared.todayHasActivity {
+                let riskHour = 23  // 11 PM
+                let riskTime = calendar.date(bySettingHour: riskHour, minute: 0, second: 0, of: day) ?? day
+
+                if riskTime > now {
+                    let riskContent = UNMutableNotificationContent()
+                    riskContent.title = "⏰ Streak at Risk!"
+                    riskContent.body = "Don't break your \(currentStreak)-day streak! Quick check-in or create a block saves it."
+                    riskContent.sound = .default
+                    riskContent.categoryIdentifier = NotificationCategory.streak.rawValue
+                    riskContent.userInfo = ["type": "streak_risk"]
+
+                    // Add action buttons
+                    let createBlockAction = UNNotificationAction(identifier: "CREATE_BLOCK", title: "Create Block", options: .foreground)
+                    let checkEnergyAction = UNNotificationAction(identifier: "CHECK_ENERGY", title: "Check Energy", options: .foreground)
+                    let dismissAction = UNNotificationAction(identifier: "DISMISS", title: "Dismiss", options: [])
+
+                    let streakCategory = UNNotificationCategory(
+                        identifier: "STREAK_RISK",
+                        actions: [createBlockAction, checkEnergyAction, dismissAction],
+                        intentIdentifiers: [],
+                        options: []
+                    )
+                    center.setNotificationCategories([streakCategory])
+
+                    riskContent.categoryIdentifier = "STREAK_RISK"
+
+                    let riskTrigger = UNCalendarNotificationTrigger(dateMatching: calendar.dateComponents([.hour, .minute], from: riskTime), repeats: false)
+                    let riskRequest = UNNotificationRequest(identifier: "streak_risk", content: riskContent, trigger: riskTrigger)
+
+                    center.add(riskRequest) { error in
+                        if let error = error {
+                            AppLogger.error("Failed to schedule streak risk notification: \(error.localizedDescription)", category: .general)
+                        } else {
+                            AppLogger.success("✅ Streak risk notification scheduled for 11 PM", category: .general)
+                        }
                     }
                 }
             }

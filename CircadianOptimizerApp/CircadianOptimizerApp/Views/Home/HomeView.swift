@@ -6,6 +6,7 @@ struct HomeView: View {
     @ObservedObject var healthKitManager: HealthKitManager
     @ObservedObject var focusBlockManager: FocusBlockManager
     @ObservedObject var streakManager = StreakManager.shared
+    @ObservedObject var milestoneManager = MilestoneManager.shared
     @Binding var selectedTab: Tab
     let energyDisplayMode: Bool // false = TCM, true = Smart
     @State private var currentTime = Date()
@@ -17,8 +18,9 @@ struct HomeView: View {
     let timer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 16) {
+        ZStack {
+            ScrollView {
+                VStack(spacing: 16) {
                 // 1) Header (Greeting + Name) - Same as current version
                 VStack(alignment: .leading, spacing: 8) {
                     Text("\(greeting), \(getUserName())")
@@ -82,16 +84,29 @@ struct HomeView: View {
                 // Phase 2: Uses @EnvironmentObject, no prop drilling needed
                 QuickFeedbackWidget()
 
-                // Section 4: Daily Progress Ring
-                // Phase 4: Uses @EnvironmentObject, no prop drilling needed
-                DailyProgressSection()
+                // Section 4: Streak Progress Banner (Duolingo-inspired)
+                // Replaces Daily Progress Ring for better retention
+                StreakProgressBanner(selectedTab: $selectedTab)
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 100)
+            }
+
+            // Milestone Celebration Overlay
+            if milestoneManager.showCelebration, let milestone = milestoneManager.currentMilestone {
+                MilestoneCelebrationCard(milestone: milestone) {
+                    milestoneManager.markMilestoneCelebrated(milestone)
+                }
+                .transition(.opacity)
+                .animation(.easeInOut(duration: 0.3), value: milestoneManager.showCelebration)
+            }
         }
         .onAppear {
             updateGreeting()
             healthKitManager.loadDataIfAuthorized()
+
+            // Check for new milestones
+            milestoneManager.checkForNewMilestones()
         }
         .onReceive(timer) { _ in
             currentTime = Date()

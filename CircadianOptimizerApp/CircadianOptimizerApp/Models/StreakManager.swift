@@ -30,6 +30,25 @@ class StreakManager: ObservableObject {
 
     @Published var todayHasActivity: Bool = false
 
+    // MARK: - Streak Freeze Properties (Duolingo-inspired)
+    @Published var streakFreezeAvailable: Bool = false {
+        didSet { UserDefaults.standard.set(streakFreezeAvailable, forKey: Keys.streakFreezeAvailable) }
+    }
+
+    @Published var streakFreezeUsedThisWeek: Bool = false {
+        didSet { UserDefaults.standard.set(streakFreezeUsedThisWeek, forKey: Keys.streakFreezeUsedThisWeek) }
+    }
+
+    @Published var streakFreezeGracePeriodEnd: Date? = nil {
+        didSet {
+            if let date = streakFreezeGracePeriodEnd {
+                UserDefaults.standard.set(date, forKey: Keys.streakFreezeGracePeriodEnd)
+            } else {
+                UserDefaults.standard.removeObject(forKey: Keys.streakFreezeGracePeriodEnd)
+            }
+        }
+    }
+
     // MARK: - UserDefaults Keys
     private enum Keys {
         static let currentStreak = "currentStreak"
@@ -37,6 +56,10 @@ class StreakManager: ObservableObject {
         static let totalActiveDays = "totalActiveDays"
         static let lastActivityDate = "lastActivityDate"
         static let activeDatesSet = "activeDatesSet"
+        static let streakFreezeAvailable = "streakFreezeAvailable"
+        static let streakFreezeUsedThisWeek = "streakFreezeUsedThisWeek"
+        static let streakFreezeGracePeriodEnd = "streakFreezeGracePeriodEnd"
+        static let lastStreakFreezeReset = "lastStreakFreezeReset"
     }
 
     // Set of all active dates (for calendar visualization)
@@ -56,12 +79,21 @@ class StreakManager: ObservableObject {
         self.longestStreak = UserDefaults.standard.integer(forKey: Keys.longestStreak)
         self.totalActiveDays = UserDefaults.standard.integer(forKey: Keys.totalActiveDays)
         self.lastActivityDate = UserDefaults.standard.object(forKey: Keys.lastActivityDate) as? Date
+        self.streakFreezeAvailable = UserDefaults.standard.bool(forKey: Keys.streakFreezeAvailable)
+        self.streakFreezeUsedThisWeek = UserDefaults.standard.bool(forKey: Keys.streakFreezeUsedThisWeek)
+        self.streakFreezeGracePeriodEnd = UserDefaults.standard.object(forKey: Keys.streakFreezeGracePeriodEnd) as? Date
 
         // Check if today already has activity
         self.todayHasActivity = checkTodayHasActivity()
 
         // Update streak status on init (in case app wasn't opened yesterday)
         updateStreakStatus()
+
+        // Check if streak freeze needs weekly reset (every Sunday)
+        checkStreakFreezeReset()
+
+        // Check if streak freeze should be unlocked (7+ day streak)
+        updateStreakFreezeAvailability()
     }
 
     // MARK: - Public Methods
@@ -113,6 +145,12 @@ class StreakManager: ObservableObject {
         }
 
         lastActivityDate = today
+
+        // Check for milestone achievements
+        checkForMilestones()
+
+        // Update streak freeze availability
+        updateStreakFreezeAvailability()
     }
 
     /// Check if user is at risk of losing streak (call at app launch)
@@ -178,6 +216,7 @@ class StreakManager: ObservableObject {
         return activeDates.contains(dateKey)
     }
 
+    /// Update streak status with grace period consideration
     private func updateStreakStatus() {
         guard let lastActivity = lastActivityDate else { return }
 
@@ -186,9 +225,16 @@ class StreakManager: ObservableObject {
         let lastActivityDay = calendar.startOfDay(for: lastActivity)
         let daysBetween = calendar.dateComponents([.day], from: lastActivityDay, to: today).day ?? 0
 
+        // Check if in grace period
+        if daysBetween > 1 && isInGracePeriod() {
+            AppLogger.info("Streak protected by grace period", category: .general)
+            return
+        }
+
         // If more than 1 day has passed without activity, break the streak
         if daysBetween > 1 {
             currentStreak = 0
+            AppLogger.info("Streak broken after \(daysBetween) days", category: .general)
         }
     }
 
@@ -196,5 +242,68 @@ class StreakManager: ObservableObject {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd"
         return formatter.string(from: date)
+    }
+
+    // MARK: - Milestone Integration
+
+    /// Check for milestone achievements and trigger celebrations
+    private func checkForMilestones() {
+        MilestoneManager.shared.checkForNewMilestones()
+    }
+
+    // MARK: - Streak Freeze Methods (Duolingo-inspired)
+
+    /// Update streak freeze availability based on current streak
+    private func updateStreakFreezeAvailability() {
+        // Unlock streak freeze after achieving 7-day milestone
+        if currentStreak >= 7 && !streakFreezeAvailable {
+            streakFreezeAvailable = true
+            AppLogger.success("🛡️ Streak Freeze unlocked!", category: .general)
+        }
+    }
+
+    /// Use streak freeze to protect streak (24h grace period)
+    func useStreakFreeze() {
+        guard streakFreezeAvailable && !streakFreezeUsedThisWeek else {
+            AppLogger.warning("Streak freeze not available", category: .general)
+            return
+        }
+
+        // Extend grace period by 24 hours
+        let gracePeriodEnd = Date().addingTimeInterval(86400) // 24 hours
+        streakFreezeGracePeriodEnd = gracePeriodEnd
+        streakFreezeUsedThisWeek = true
+
+        AppLogger.success("🛡️ Streak Freeze activated! Grace period: 24 hours", category: .general)
+    }
+
+    /// Check if currently in streak freeze grace period
+    func isInGracePeriod() -> Bool {
+        guard let gracePeriodEnd = streakFreezeGracePeriodEnd else { return false }
+        return Date() < gracePeriodEnd
+    }
+
+    /// Reset streak freeze weekly (every Sunday)
+    private func checkStreakFreezeReset() {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        let lastReset = UserDefaults.standard.object(forKey: Keys.lastStreakFreezeReset) as? Date
+
+        // Check if it's Sunday and we haven't reset this week
+        if calendar.component(.weekday, from: today) == 1 { // Sunday = 1
+            if let lastReset = lastReset {
+                let daysSinceReset = calendar.dateComponents([.day], from: lastReset, to: today).day ?? 0
+                if daysSinceReset >= 7 {
+                    // Reset streak freeze
+                    streakFreezeUsedThisWeek = false
+                    streakFreezeGracePeriodEnd = nil
+                    UserDefaults.standard.set(today, forKey: Keys.lastStreakFreezeReset)
+                    AppLogger.info("🛡️ Streak Freeze reset for new week", category: .general)
+                }
+            } else {
+                // First time - set last reset
+                UserDefaults.standard.set(today, forKey: Keys.lastStreakFreezeReset)
+            }
+        }
     }
 }

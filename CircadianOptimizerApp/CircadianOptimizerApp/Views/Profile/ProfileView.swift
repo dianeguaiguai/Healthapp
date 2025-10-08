@@ -164,6 +164,82 @@ struct ProfileView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.horizontal)
                         }
+
+                        // Streak Freeze Badge (Duolingo-style)
+                        if streakManager.streakFreezeAvailable {
+                            VStack(alignment: .leading, spacing: 12) {
+                                Divider()
+                                    .padding(.vertical, 8)
+
+                                HStack(spacing: 12) {
+                                    // Shield Icon
+                                    Image(systemName: "shield.fill")
+                                        .font(.title2)
+                                        .foregroundColor(.emeraldGreen)
+
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        HStack(spacing: 6) {
+                                            Text("Streak Freeze")
+                                                .font(.subheadline)
+                                                .fontWeight(.semibold)
+                                                .foregroundColor(.primary)
+
+                                            if streakManager.streakFreezeUsedThisWeek {
+                                                Text("USED")
+                                                    .font(.caption2)
+                                                    .fontWeight(.bold)
+                                                    .foregroundColor(.white)
+                                                    .padding(.horizontal, 8)
+                                                    .padding(.vertical, 3)
+                                                    .background(Color.orange)
+                                                    .cornerRadius(6)
+                                            } else {
+                                                Text("READY")
+                                                    .font(.caption2)
+                                                    .fontWeight(.bold)
+                                                    .foregroundColor(.white)
+                                                    .padding(.horizontal, 8)
+                                                    .padding(.vertical, 3)
+                                                    .background(Color.emeraldGreen)
+                                                    .cornerRadius(6)
+                                            }
+                                        }
+
+                                        Text(getStreakFreezeDescription())
+                                            .font(.caption)
+                                            .foregroundColor(.secondary)
+                                    }
+
+                                    Spacer()
+
+                                    // Use Button (if not used this week)
+                                    if !streakManager.streakFreezeUsedThisWeek {
+                                        Button(action: {
+                                            HapticManager.shared.impact(style: .medium)
+                                            streakManager.useStreakFreeze()
+                                        }) {
+                                            Image(systemName: "shield.lefthalf.filled")
+                                                .font(.title3)
+                                                .foregroundColor(.emeraldGreen)
+                                                .padding(12)
+                                                .background(
+                                                    Circle()
+                                                        .fill(Color.emeraldGreen.opacity(0.15))
+                                                )
+                                        }
+                                    }
+                                }
+                                .padding()
+                                .background(
+                                    RoundedRectangle(cornerRadius: 12)
+                                        .fill(Color.emeraldGreen.opacity(0.1))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 12)
+                                                .stroke(Color.emeraldGreen.opacity(0.3), lineWidth: 1.5)
+                                        )
+                                )
+                            }
+                        }
                     }
                 }
                 .padding(.horizontal, 24)
@@ -748,6 +824,24 @@ struct ProfileView: View {
             return "Great job! Keep the streak alive for maximum benefits."
         } else {
             return "Keep going! Every day brings you closer to your goals."
+        }
+    }
+
+    private func getStreakFreezeDescription() -> String {
+        if streakManager.streakFreezeUsedThisWeek {
+            if let gracePeriodEnd = streakManager.streakFreezeGracePeriodEnd {
+                let timeRemaining = gracePeriodEnd.timeIntervalSince(Date())
+                if timeRemaining > 0 {
+                    let hoursRemaining = Int(timeRemaining / 3600)
+                    return "Grace period active: \(hoursRemaining)h remaining. Resets Sunday."
+                } else {
+                    return "Grace period expired. Resets Sunday at midnight."
+                }
+            } else {
+                return "Used this week. Resets Sunday at midnight."
+            }
+        } else {
+            return "Protect your streak if you miss a day. Resets weekly."
         }
     }
 
