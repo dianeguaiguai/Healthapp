@@ -75,11 +75,12 @@ class EnergyProfileManager: ObservableObject {
             activityEnergyProfiles[activityType] = [:]
         }
 
-        if activityEnergyProfiles[activityType]![hour] == nil {
-            activityEnergyProfiles[activityType]![hour] = FocusBlockManager.EnergyProfile(hour: hour)
+        var profiles = activityEnergyProfiles[activityType] ?? [:]
+        if profiles[hour] == nil {
+            profiles[hour] = FocusBlockManager.EnergyProfile(hour: hour)
         }
-
-        activityEnergyProfiles[activityType]![hour]?.addFeedback(dataPoint)
+        profiles[hour]?.addFeedback(dataPoint)
+        activityEnergyProfiles[activityType] = profiles
         saveActivityEnergyProfiles()
     }
 
@@ -105,18 +106,22 @@ class EnergyProfileManager: ObservableObject {
 
             // Set high energy scores for peak hours
             for hour in prefs.personalEnergyPeaks {
-                if activityEnergyProfiles[focusType]![hour] == nil {
-                    activityEnergyProfiles[focusType]![hour] = FocusBlockManager.EnergyProfile(hour: hour)
+                guard var profiles = activityEnergyProfiles[focusType] else { continue }
+                if profiles[hour] == nil {
+                    profiles[hour] = FocusBlockManager.EnergyProfile(hour: hour)
+                    activityEnergyProfiles[focusType] = profiles
                 }
-                activityEnergyProfiles[focusType]![hour]?.addFeedback(score: 5)
+                activityEnergyProfiles[focusType]?[hour]?.addFeedback(score: 5)
             }
 
             // Set low energy scores for sluggish hours
             for hour in prefs.personalEnergySlugs {
-                if activityEnergyProfiles[focusType]![hour] == nil {
-                    activityEnergyProfiles[focusType]![hour] = FocusBlockManager.EnergyProfile(hour: hour)
+                guard var profiles = activityEnergyProfiles[focusType] else { continue }
+                if profiles[hour] == nil {
+                    profiles[hour] = FocusBlockManager.EnergyProfile(hour: hour)
+                    activityEnergyProfiles[focusType] = profiles
                 }
-                activityEnergyProfiles[focusType]![hour]?.addFeedback(score: 2)
+                activityEnergyProfiles[focusType]?[hour]?.addFeedback(score: 2)
             }
         }
 

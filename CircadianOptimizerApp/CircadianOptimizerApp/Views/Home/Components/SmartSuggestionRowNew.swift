@@ -5,6 +5,7 @@ struct SmartSuggestionRowNew: View {
     let suggestion: SmartSuggestion
     let onTap: () -> Void
     let onQuickAction: () -> Void
+    @EnvironmentObject var focusBlockManager: FocusBlockManager
     
     var body: some View {
         VStack(spacing: 12) {
@@ -62,7 +63,36 @@ struct SmartSuggestionRowNew: View {
             
             // Action Buttons
             HStack(spacing: 12) {
-                if suggestion.isQuickAction {
+                if suggestion.isActiveBlock {
+                    // Complete button for active blocks (shared functionality with Home view)
+                    Button(action: {
+                        print("🔍 [SmartSuggestionRow] Complete button pressed for active block")
+                        if let activeBlock = focusBlockManager.getActiveBlock() {
+                            print("🔍 [SmartSuggestionRow] Stopping focus block: \(activeBlock.type.rawValue)")
+                            focusBlockManager.stopFocusBlock(withId: activeBlock.id)
+                            HapticManager.shared.impact(style: .medium)
+                            print("🔍 [SmartSuggestionRow] Focus block stopped successfully")
+                        } else {
+                            print("🔍 [SmartSuggestionRow] No active block found to stop")
+                        }
+                    }) {
+                        HStack {
+                            Image(systemName: "checkmark.circle.fill")
+                            Text("Complete")
+                        }
+                        .font(.subheadline)
+                        .fontWeight(.semibold)
+                        .foregroundColor(.white)
+                        .padding(.vertical, 10)
+                        .frame(maxWidth: .infinity)
+                        .background(LinearGradient(
+                            colors: [.green, .green.opacity(0.8)],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        ))
+                        .cornerRadius(12)
+                    }
+                } else if suggestion.isQuickAction {
                     Button(action: onQuickAction) {
                         HStack {
                             Image(systemName: "play.fill")
@@ -82,18 +112,20 @@ struct SmartSuggestionRowNew: View {
                     }
                 }
                 
-                Button(action: onTap) {
-                    HStack {
-                        Image(systemName: "clock")
-                        Text("Schedule")
+                if !suggestion.isActiveBlock {
+                    Button(action: onTap) {
+                        HStack {
+                            Image(systemName: "clock")
+                            Text("Schedule")
+                        }
+                        .font(.subheadline)
+                        .fontWeight(.semibold)
+                        .foregroundColor(.primaryRed)
+                        .padding(.vertical, 10)
+                        .frame(maxWidth: .infinity)
+                        .background(Color.primaryRed.opacity(0.1))
+                        .cornerRadius(12)
                     }
-                    .font(.subheadline)
-                    .fontWeight(.semibold)
-                    .foregroundColor(.primaryRed)
-                    .padding(.vertical, 10)
-                    .frame(maxWidth: .infinity)
-                    .background(Color.primaryRed.opacity(0.1))
-                    .cornerRadius(12)
                 }
             }
         }

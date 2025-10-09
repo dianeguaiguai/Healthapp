@@ -18,10 +18,6 @@ class UserPreferencesManager: ObservableObject {
         didSet { UserDefaults.standard.set(sleepTime, forKey: Keys.sleepTime) }
     }
 
-    @Published var selectedGoals: Set<ProductivityGoal> {
-        didSet { saveGoals() }
-    }
-
     @Published var workStartTime: Date {
         didSet { UserDefaults.standard.set(workStartTime, forKey: Keys.workStartTime) }
     }
@@ -82,15 +78,12 @@ class UserPreferencesManager: ObservableObject {
         static let userName = "userName"
         static let wakeTime = "wakeTime"
         static let sleepTime = "sleepTime"
-        static let selectedGoals = "selectedGoals"
         static let workStartTime = "workStartTime"
         static let workEndTime = "workEndTime"
         static let hasFlexibleWorkHours = "hasFlexibleWorkHours"
         static let personalEnergyPeaks = "personalEnergyPeaks"
         static let personalEnergySlugs = "personalEnergySlugs"
         static let highEnergyActivities = "highEnergyActivities"
-        static let legacyUserGoals = "userGoals" // For migration
-        static let hasMigratedGoals = "hasMigratedGoals"
         
         // Onboarding flow keys
         static let isFirstTime = "isFirstTime"
@@ -121,10 +114,6 @@ class UserPreferencesManager: ObservableObject {
     }
 
     // MARK: - Computed Properties
-    var primaryGoal: ProductivityGoal {
-        return selectedGoals.first ?? .clarity
-    }
-
     var hoursOfSleep: Double {
         let calendar = Calendar.current
         let sleepHour = calendar.component(.hour, from: sleepTime)
@@ -205,9 +194,6 @@ class UserPreferencesManager: ObservableObject {
         self.personalEnergySlugs = UserDefaults.standard.array(forKey: Keys.personalEnergySlugs) as? [Int] ?? []
         self.highEnergyActivities = UserDefaults.standard.stringArray(forKey: Keys.highEnergyActivities) ?? []
 
-        // Load goals
-        self.selectedGoals = Self.loadGoals()
-
         // Load onboarding state
         self.isFirstTime = !UserDefaults.standard.bool(forKey: Keys.hasCompletedOnboarding)
         self.currentStep = UserDefaults.standard.integer(forKey: Keys.currentStep)
@@ -217,83 +203,12 @@ class UserPreferencesManager: ObservableObject {
         
         // Load performance profile
         self.performanceProfile = Self.loadPerformanceProfile()
-        
+
         // Load magic moment result
         self.magicMomentResult = Self.loadMagicMomentResult()
-
-        // Migrate legacy goals if needed
-        migrateGoalsIfNeeded()
-    }
-
-    // MARK: - Goal Management
-    private static func loadGoals() -> Set<ProductivityGoal> {
-        if let goalsData = UserDefaults.standard.data(forKey: Keys.selectedGoals),
-           let goalStrings = try? JSONDecoder().decode([String].self, from: goalsData) {
-            return Set(goalStrings.compactMap { ProductivityGoal(rawValue: $0) })
-        }
-        return []
-    }
-
-    private func saveGoals() {
-        let goalStrings = selectedGoals.map { $0.rawValue }
-        if let goalsData = try? JSONEncoder().encode(goalStrings) {
-            UserDefaults.standard.set(goalsData, forKey: Keys.selectedGoals)
-        }
-    }
-
-    // MARK: - Migration
-    private func migrateGoalsIfNeeded() {
-        // Check if we've already migrated
-        guard !UserDefaults.standard.bool(forKey: Keys.hasMigratedGoals) else { return }
-
-        // Check if legacy goals exist
-        if let legacyGoals = UserDefaults.standard.stringArray(forKey: Keys.legacyUserGoals),
-           !legacyGoals.isEmpty {
-
-            // Map legacy string goals to ProductivityGoal enum
-            var migratedGoals = Set<ProductivityGoal>()
-
-            for legacyGoal in legacyGoals {
-                switch legacyGoal.lowercased() {
-                case "sleep", "rest", "better sleep":
-                    migratedGoals.insert(.sleep)
-                case "clarity", "mental clarity", "focus", "deep work", "concentration":
-                    migratedGoals.insert(.clarity)
-                case "performance", "peak performance", "productivity":
-                    migratedGoals.insert(.performance)
-                case "stress", "stress management", "balance", "wellness", "harmony":
-                    migratedGoals.insert(.stress)
-                case "energy", "vitality", "stamina":
-                    migratedGoals.insert(.performance) // Map energy to performance
-                default:
-                    break
-                }
-            }
-
-            // Save migrated goals
-            if !migratedGoals.isEmpty {
-                selectedGoals = migratedGoals
-                AppLogger.success("Migrated \(legacyGoals.count) legacy goals to \(migratedGoals.count) ProductivityGoals", category: .preferences)
-            }
-        }
-
-        // Mark migration as complete
-        UserDefaults.standard.set(true, forKey: Keys.hasMigratedGoals)
     }
 
     // MARK: - Helper Methods
-    func hasGoal(_ goal: ProductivityGoal) -> Bool {
-        return selectedGoals.contains(goal)
-    }
-
-    func toggleGoal(_ goal: ProductivityGoal) {
-        if selectedGoals.contains(goal) {
-            selectedGoals.remove(goal)
-        } else {
-            selectedGoals.insert(goal)
-        }
-    }
-
     func resetToDefaults() {
         userName = ""
         wakeTime = Calendar.current.date(bySettingHour: 7, minute: 0, second: 0, of: Date()) ?? Date()
@@ -301,7 +216,6 @@ class UserPreferencesManager: ObservableObject {
         workStartTime = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: Date()) ?? Date()
         workEndTime = Calendar.current.date(bySettingHour: 17, minute: 0, second: 0, of: Date()) ?? Date()
         hasFlexibleWorkHours = false
-        selectedGoals = []
         personalEnergyPeaks = []
         personalEnergySlugs = []
         highEnergyActivities = []
@@ -326,11 +240,6 @@ class UserPreferencesManager: ObservableObject {
         }
     }
 
-    // Get formatted goal names for display
-    func getGoalNames() -> [String] {
-        return selectedGoals.map { $0.rawValue }
-    }
-    
     // MARK: - Essential Data Management
     func saveEssentialData() {
         // This method is called from onboarding steps to save essential data
@@ -342,11 +251,10 @@ class UserPreferencesManager: ObservableObject {
         guard !userName.isEmpty else { return }
 
         // Generate energy prediction based on current time and wake schedule
-        // Use first selected goal, or default to clarity if none selected
-        let primaryGoal = selectedGoals.first ?? .clarity
+        // Default to clarity goal for magic moment prediction
         let prediction = TCMEnergyCalculator.generateEnergyPrediction(
             wakeTime: wakeTime,
-            goal: primaryGoal,
+            goal: .clarity,
             currentTime: Date()
         )
 
@@ -409,34 +317,5 @@ class UserPreferencesManager: ObservableObject {
             return decoded
         }
         return nil
-    }
-}
-
-// MARK: - ProductivityGoal Extension
-extension ProductivityGoal {
-    var displayDescription: String {
-        switch self {
-        case .sleep:
-            return "Improve sleep quality, duration, and consistency for better rest"
-        case .clarity:
-            return "Maximize mental focus, concentration, and cognitive performance"
-        case .performance:
-            return "Achieve peak productivity and maximize task accomplishment"
-        case .stress:
-            return "Reduce stress levels and maintain emotional well-being"
-        }
-    }
-
-    var coachingFocus: String {
-        switch self {
-        case .sleep:
-            return "sleep schedule optimization, bedtime routines, and rest quality"
-        case .clarity:
-            return "deep work blocks, distraction management, and mental focus"
-        case .performance:
-            return "energy patterns, strategic breaks, and peak performance timing"
-        case .stress:
-            return "stress management, work-life balance, and mindful breaks"
-        }
     }
 }

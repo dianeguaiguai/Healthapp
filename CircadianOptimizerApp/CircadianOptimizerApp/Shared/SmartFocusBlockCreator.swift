@@ -92,6 +92,7 @@ struct SmartSuggestion: Identifiable, Equatable {
     let reason: String
     let action: SuggestionAction
     let isQuickAction: Bool
+    let isActiveBlock: Bool
     
     enum SuggestionAction {
         case startNow
@@ -99,6 +100,8 @@ struct SmartSuggestion: Identifiable, Equatable {
         case extendCurrent(TimeInterval)
         case scheduleAfter(Date)
         case scheduleBefore(Date)
+        case complete
+        case schedule
     }
     
     var overallScore: Double {
@@ -217,7 +220,8 @@ struct SmartSuggestionEngine {
                     ? "Start \(optimalActivity.type.rawValue.lowercased()) after current session ends"
                     : "Perfect time for \(optimalActivity.type.rawValue.lowercased())",
                 action: hasActiveConflict ? .scheduleAfter(effectiveStartTime) : .startNow,
-                isQuickAction: !hasActiveConflict
+                isQuickAction: !hasActiveConflict,
+                isActiveBlock: false
             ),
             SmartSuggestion(
                 activity: .deepWork,
@@ -230,7 +234,8 @@ struct SmartSuggestionEngine {
                     ? "Deep work after current session"
                     : "Great for focused work sessions",
                 action: .startAtTime(Calendar.current.date(byAdding: .minute, value: hasActiveConflict ? 0 : 15, to: effectiveStartTime) ?? effectiveStartTime),
-                isQuickAction: false
+                isQuickAction: false,
+                isActiveBlock: false
             ),
             SmartSuggestion(
                 activity: .learning,
@@ -243,7 +248,8 @@ struct SmartSuggestionEngine {
                     ? "Learning session after break"
                     : "Optimal for learning and skill development",
                 action: .startAtTime(Calendar.current.date(byAdding: .minute, value: hasActiveConflict ? 15 : 30, to: effectiveStartTime) ?? effectiveStartTime),
-                isQuickAction: false
+                isQuickAction: false,
+                isActiveBlock: false
             )
         ]
     }
@@ -260,6 +266,19 @@ struct SmartSuggestionEngine {
         let timeAfterEnd = Calendar.current.date(byAdding: .minute, value: 15, to: endTime) ?? endTime
         
         return [
+            // First: Show the active block with Complete button
+            SmartSuggestion(
+                activity: activeBlock.type,
+                energyScore: 100.0,
+                timeScore: 100.0,
+                confidence: 100.0,
+                startTime: activeBlock.startTime,
+                duration: activeBlock.duration,
+                reason: "Current \(activeBlock.type.rawValue.lowercased()) session in progress",
+                action: .complete,
+                isQuickAction: true,
+                isActiveBlock: true
+            ),
             SmartSuggestion(
                 activity: activeBlock.type,
                 energyScore: 90.0,
@@ -269,7 +288,8 @@ struct SmartSuggestionEngine {
                 duration: 15 * 60, // 15 minutes
                 reason: "Continue your current \(activeBlock.type.rawValue.lowercased()) session",
                 action: .extendCurrent(15 * 60),
-                isQuickAction: true
+                isQuickAction: true,
+                isActiveBlock: false
             ),
             SmartSuggestion(
                 activity: .deepWork,
@@ -280,7 +300,8 @@ struct SmartSuggestionEngine {
                 duration: 60 * 60, // 1 hour
                 reason: "Start deep work after current session ends",
                 action: .scheduleAfter(endTime),
-                isQuickAction: false
+                isQuickAction: false,
+                isActiveBlock: false
             ),
             SmartSuggestion(
                 activity: .recovery,
@@ -291,7 +312,8 @@ struct SmartSuggestionEngine {
                 duration: 30 * 60, // 30 minutes
                 reason: "Take a break to recharge before next session",
                 action: .scheduleAfter(endTime),
-                isQuickAction: false
+                isQuickAction: false,
+                isActiveBlock: false
             )
         ]
     }
@@ -310,37 +332,39 @@ struct SmartSuggestionEngine {
         
         var suggestions: [SmartSuggestion] = []
         
-        if let nextConflict = nextConflict {
-            let timeBeforeConflict = Calendar.current.date(byAdding: .minute, value: -30, to: nextConflict.startDate) ?? nextConflict.startDate
-            let hour = Calendar.current.component(.hour, from: timeBeforeConflict!)
-            
+        if let nextConflict = nextConflict,
+           let timeBeforeConflict = Calendar.current.date(byAdding: .minute, value: -30, to: nextConflict.startDate) {
+            let hour = Calendar.current.component(.hour, from: timeBeforeConflict)
+
             suggestions.append(SmartSuggestion(
                 activity: .deepWork,
                 energyScore: calculateEnergyScore(for: .deepWork, at: hour, energyDisplayMode: energyDisplayMode, focusBlockManager: focusBlockManager),
                 timeScore: 85.0,
                 confidence: 80.0,
-                startTime: timeBeforeConflict!,
+                startTime: timeBeforeConflict,
                 duration: 30 * 60, // 30 minutes
                 reason: "Quick deep work before your \(nextConflict.title ?? "upcoming") meeting",
                 action: .scheduleBefore(nextConflict.startDate),
-                isQuickAction: false
+                isQuickAction: false,
+                isActiveBlock: false
             ))
         }
         
-        if let previousConflict = previousConflict {
-            let timeAfterConflict = Calendar.current.date(byAdding: .minute, value: 15, to: previousConflict.endDate) ?? previousConflict.endDate
-            let hour = Calendar.current.component(.hour, from: timeAfterConflict!)
-            
+        if let previousConflict = previousConflict,
+           let timeAfterConflict = Calendar.current.date(byAdding: .minute, value: 15, to: previousConflict.endDate) {
+            let hour = Calendar.current.component(.hour, from: timeAfterConflict)
+
             suggestions.append(SmartSuggestion(
                 activity: .learning,
                 energyScore: calculateEnergyScore(for: .learning, at: hour, energyDisplayMode: energyDisplayMode, focusBlockManager: focusBlockManager),
                 timeScore: 80.0,
                 confidence: 75.0,
-                startTime: timeAfterConflict!,
+                startTime: timeAfterConflict,
                 duration: 45 * 60, // 45 minutes
                 reason: "Learning session after your \(previousConflict.title ?? "previous") meeting",
                 action: .scheduleAfter(previousConflict.endDate),
-                isQuickAction: false
+                isQuickAction: false,
+                isActiveBlock: false
             ))
         }
         
@@ -371,7 +395,8 @@ struct SmartSuggestionEngine {
                 duration: optimalActivity.duration,
                 reason: "Optimal for \(optimalActivity.type.rawValue.lowercased()) in \(i) hour\(i > 1 ? "s" : "")",
                 action: .startAtTime(futureTime),
-                isQuickAction: false
+                isQuickAction: false,
+                isActiveBlock: false
             ))
         }
         
@@ -398,7 +423,8 @@ struct SmartSuggestionEngine {
                 duration: optimalActivity.duration,
                 reason: "Perfect time for \(optimalActivity.type.rawValue.lowercased())",
                 action: .startNow,
-                isQuickAction: true
+                isQuickAction: true,
+                isActiveBlock: false
             )
         ]
     }
@@ -524,7 +550,7 @@ struct ContextualHeader: View {
     private var contextualTitle: String {
         switch context {
         case .noActiveBlock:
-            return "Perfect time for focus work"
+            return getDynamicFocusMessage()
         case .hasActiveBlock(let activeBlock):
             return "Continue or start something new?"
         case .hasConflicts(let conflicts):
@@ -536,10 +562,30 @@ struct ContextualHeader: View {
         }
     }
     
+    private func getDynamicFocusMessage() -> String {
+        let hour = Calendar.current.component(.hour, from: currentTime)
+        let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
+        
+        switch energyLevel {
+        case "High":
+            return "Perfect time for focus work"
+        case "Medium-High":
+            return "Great time for productive work"
+        case "Medium":
+            return "Good time for focused tasks"
+        case "Medium-Low":
+            return "Decent time for lighter work"
+        case "Low":
+            return "Consider a break or light activity"
+        default:
+            return "Time to focus"
+        }
+    }
+    
     private var contextualSubtitle: String {
         switch context {
         case .noActiveBlock:
-            return "Your energy is optimal for productive work"
+            return getDynamicEnergyDescription()
         case .hasActiveBlock(let activeBlock):
             return "You have an active \(activeBlock.type.rawValue.lowercased()) session"
         case .hasConflicts(let conflicts):
@@ -548,6 +594,26 @@ struct ContextualHeader: View {
             return "Schedule focus blocks for the next few hours"
         case .quickCreate:
             return "Start a focused session right now"
+        }
+    }
+    
+    private func getDynamicEnergyDescription() -> String {
+        let hour = Calendar.current.component(.hour, from: currentTime)
+        let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
+        
+        switch energyLevel {
+        case "High":
+            return "Your energy is optimal for productive work"
+        case "Medium-High":
+            return "Your energy is great for focused tasks"
+        case "Medium":
+            return "Your energy is good for moderate work"
+        case "Medium-Low":
+            return "Your energy is suitable for lighter activities"
+        case "Low":
+            return "Your energy is low - consider resting"
+        default:
+            return "Your energy is ready for work"
         }
     }
     
@@ -601,6 +667,7 @@ struct SmartFocusBlockCreator: View {
         energyDisplayMode: Bool = false,
         now: Date = Date()
     ) {
+        print("🔍 [SmartCreator] Init called with context: \(config.context)")
         self.calendarManager = calendarManager
         self.config = config
         self.energyDisplayMode = energyDisplayMode
@@ -621,6 +688,8 @@ struct SmartFocusBlockCreator: View {
         case .noActiveBlock, .hasActiveBlock, .hasConflicts:
             _showAdaptiveInterface = State(initialValue: true)
         }
+        
+        print("🔍 [SmartCreator] Init completed with context: \(self.config.context)")
     }
 
     var body: some View {
@@ -713,6 +782,11 @@ struct SmartFocusBlockCreator: View {
         }
         .onAppear { 
             refreshRecommendations()
+            generateSmartSuggestions()
+        }
+        .onReceive(focusBlockManager.$focusBlocks) { _ in
+            // Refresh suggestions when focus blocks change (e.g., when active block is completed)
+            print("🔍 [SmartCreator] Focus blocks changed, refreshing suggestions")
             generateSmartSuggestions()
         }
     }
@@ -875,6 +949,12 @@ struct SmartFocusBlockCreator: View {
     }
     
     private func generateSmartSuggestions() {
+        // Debug logging
+        print("🔍 [SmartCreator] Generating suggestions with context: \(config.context)")
+        if case .hasActiveBlock(let activeBlock) = config.context {
+            print("🔍 [SmartCreator] Active block detected: \(activeBlock.type.rawValue) from \(activeBlock.startTime) to \(activeBlock.actualEndTime)")
+        }
+        
         smartSuggestions = SmartSuggestionEngine.generateContextualSuggestions(
             context: config.context,
             currentTime: now,
@@ -882,6 +962,11 @@ struct SmartFocusBlockCreator: View {
             calendarManager: calendarManager,
             energyDisplayMode: energyDisplayMode
         )
+        
+        print("🔍 [SmartCreator] Generated \(smartSuggestions.count) suggestions")
+        for (index, suggestion) in smartSuggestions.enumerated() {
+            print("🔍 [SmartCreator] Suggestion \(index): \(suggestion.activity.rawValue) - isActiveBlock: \(suggestion.isActiveBlock) - action: \(suggestion.action)")
+        }
     }
     
     private func handleSuggestionTap(_ suggestion: SmartSuggestion) {

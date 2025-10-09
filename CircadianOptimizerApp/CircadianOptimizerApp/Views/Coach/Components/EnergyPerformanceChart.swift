@@ -733,9 +733,11 @@ struct EnergyPerformanceChart: View {
         let data = chartData
         let highEnergyHours = data.filter { $0.energyScore >= 4.0 }
         
-        if highEnergyHours.count >= 2 {
-            let startHour = highEnergyHours.first!.hour
-            let endHour = highEnergyHours.last!.hour
+        if highEnergyHours.count >= 2,
+           let firstHour = highEnergyHours.first,
+           let lastHour = highEnergyHours.last {
+            let startHour = firstHour.hour
+            let endHour = lastHour.hour
             
             let startText = startHour == 0 ? "12 AM" : 
                            startHour < 12 ? "\(startHour) AM" : 

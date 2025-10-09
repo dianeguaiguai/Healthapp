@@ -266,8 +266,12 @@ class EnergyScoringEngine: ObservableObject {
     // MARK: - Adaptive Learning System
 
     func getCurrentLearningStage() -> LearningStage {
-        let shouldRecalculate = lastMetricsCalculation == nil ||
-            Date().timeIntervalSince(lastMetricsCalculation!) > 300
+        let shouldRecalculate: Bool
+        if let lastCalculation = lastMetricsCalculation {
+            shouldRecalculate = Date().timeIntervalSince(lastCalculation) > 300
+        } else {
+            shouldRecalculate = true
+        }
 
         if shouldRecalculate {
             cachedSystemMetrics = LearningStageEngine.calculateMetrics(from: energyProfileManager.energyProfiles)

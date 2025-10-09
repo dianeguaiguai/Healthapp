@@ -165,7 +165,11 @@ class PermissionManager: NSObject, ObservableObject {
     
     private func checkHealthKitStatus() {
         DispatchQueue.main.async { [weak self] in
-            self?.healthKitStatus = self?.healthStore.authorizationStatus(for: HKObjectType.categoryType(forIdentifier: .sleepAnalysis)!) ?? .notDetermined
+            guard let sleepType = HKObjectType.categoryType(forIdentifier: .sleepAnalysis) else {
+                self?.healthKitStatus = .notDetermined
+                return
+            }
+            self?.healthKitStatus = self?.healthStore.authorizationStatus(for: sleepType) ?? .notDetermined
         }
     }
     
@@ -191,7 +195,11 @@ class PermissionManager: NSObject, ObservableObject {
                     AppLogger.success("Notification permission granted", category: .general)
                 } else {
                     self?.notificationStatus = .denied
-                    AppLogger.warning("Notification permission denied: \(error?.localizedDescription ?? "Unknown error")", category: .general)
+                    // Gracefully handle denial - app still works without notifications
+                    ErrorHandler.handleSilently(.notificationPermissionDenied, category: .general) {
+                        // User can still use app without notifications
+                        AppLogger.info("User can use in-app reminders as fallback", category: .general)
+                    }
                 }
             }
         }
@@ -228,7 +236,11 @@ class PermissionManager: NSObject, ObservableObject {
                     AppLogger.success("Calendar permission granted", category: .general)
                 } else {
                     self?.calendarStatus = .denied
-                    AppLogger.warning("Calendar permission denied: \(error?.localizedDescription ?? "Unknown error")", category: .general)
+                    // Gracefully handle denial - focus blocks still work without calendar sync
+                    ErrorHandler.handleSilently(.calendarPermissionDenied, category: .general) {
+                        // User can still create focus blocks without calendar sync
+                        AppLogger.info("User can create focus blocks without calendar sync", category: .general)
+                    }
                 }
             }
         }
@@ -236,11 +248,17 @@ class PermissionManager: NSObject, ObservableObject {
     
     func requestHealthKitPermission() {
         guard HKHealthStore.isHealthDataAvailable() else {
-            AppLogger.warning("HealthKit not available on this device", category: .health)
+            ErrorHandler.handleSilently(.healthKitUnavailable, category: .health) {
+                // User can still use manual sleep entry
+                AppLogger.info("HealthKit unavailable - fallback to manual sleep entry", category: .health)
+            }
             return
         }
         
-        let sleepType = HKObjectType.categoryType(forIdentifier: .sleepAnalysis)!
+        guard let sleepType = HKObjectType.categoryType(forIdentifier: .sleepAnalysis) else {
+            AppLogger.error("Failed to create sleep analysis type", category: .health)
+            return
+        }
         healthStore.requestAuthorization(toShare: nil, read: [sleepType]) { [weak self] success, error in
             DispatchQueue.main.async {
                 if success {
@@ -252,7 +270,11 @@ class PermissionManager: NSObject, ObservableObject {
                     AppLogger.success("HealthKit permission granted", category: .health)
                 } else {
                     self?.healthKitStatus = .sharingDenied
-                    AppLogger.warning("HealthKit permission denied: \(error?.localizedDescription ?? "Unknown error")", category: .health)
+                    // Gracefully handle denial with fallback option
+                    ErrorHandler.handleSilently(.healthKitPermissionDenied, category: .health) {
+                        // User can still use manual sleep entry
+                        AppLogger.info("User can use manual sleep entry as fallback", category: .health)
+                    }
                 }
             }
         }

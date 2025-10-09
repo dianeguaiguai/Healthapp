@@ -15,6 +15,7 @@ struct ScheduleView: View {
         source: .user,
         context: .noActiveBlock
     )
+    @State private var pendingCreatorConfig: SmartFocusBlockCreatorConfig?
     @State private var selectedDay = 0 // 0 = Today, 1 = Tomorrow
     @State private var showingClockView = false
     @State private var dismissedConflicts: Set<UUID> = [] // Track dismissed conflicts
@@ -35,7 +36,11 @@ struct ScheduleView: View {
 
                         Button(action: {
                             HapticManager.shared.impact(style: .medium)
-                            creatorConfig = createContextAwareConfig()
+                            let config = createContextAwareConfig()
+                            print("🔍 [ScheduleView] Button pressed, setting config context: \(config.context)")
+                            pendingCreatorConfig = config
+                            creatorConfig = config
+                            print("🔍 [ScheduleView] creatorConfig set to: \(creatorConfig.context)")
                             showingSmartCreator = true
                         }) {
                             Image(systemName: "plus.circle.fill")
@@ -198,12 +203,14 @@ struct ScheduleView: View {
                                     energyDisplayMode: energyDisplayMode,
                                     onAdd: { suggestion in
                                         HapticManager.shared.impact(style: .medium)
-                                        creatorConfig = SmartFocusBlockCreatorConfig(
+                                        let config = SmartFocusBlockCreatorConfig(
                                             preselectedType: ActivityTypeMapper.focusType(for: suggestion.activityType),
                                             preferredStartTime: suggestion.startTime,
                                             source: .suggestion(suggestion),
                                             context: .quickCreate
                                         )
+                                        pendingCreatorConfig = config
+                                        creatorConfig = config
                                         showingSmartCreator = true
                                     }
                                 )
@@ -267,10 +274,15 @@ struct ScheduleView: View {
             // Phase 4: Uses @EnvironmentObject for focusBlockManager
             SmartFocusBlockCreator(
                 calendarManager: calendarManager,
-                config: creatorConfig,
+                config: pendingCreatorConfig ?? creatorConfig,
                 energyDisplayMode: energyDisplayMode,
                 now: currentTime
             )
+            .onAppear {
+                print("🔍 [ScheduleView] Sheet appeared with config context: \(pendingCreatorConfig?.context ?? creatorConfig.context)")
+                // Clear pending config after use
+                pendingCreatorConfig = nil
+            }
         }
     }
 
@@ -642,7 +654,9 @@ struct ScheduleView: View {
         let sortedConflicts = filteredConflicts.sorted { (a, b) in
             if a.severity != b.severity {
                 let severityOrder: [ConflictSeverity] = [.high, .medium, .low]
-                return severityOrder.firstIndex(of: a.severity)! < severityOrder.firstIndex(of: b.severity)!
+                let aIndex = severityOrder.firstIndex(of: a.severity) ?? severityOrder.count
+                let bIndex = severityOrder.firstIndex(of: b.severity) ?? severityOrder.count
+                return aIndex < bIndex
             }
             return a.type == .timeOverlap // Prioritize overlaps
         }
@@ -1583,16 +1597,26 @@ struct ScheduleView: View {
         let targetDate = selectedDay == 0 ? currentTime : Calendar.current.date(byAdding: .day, value: 1, to: currentTime) ?? currentTime
         let targetEvents = selectedDay == 0 ? calendarManager.todayEvents.filter { !$0.isAllDay } : []
         
+        // Debug logging
+        print("🔍 [ScheduleView] Creating context-aware config")
+        print("🔍 [ScheduleView] Selected day: \(selectedDay)")
+        print("🔍 [ScheduleView] Active block: \(activeBlock?.type.rawValue ?? "none")")
+        print("🔍 [ScheduleView] Target events: \(targetEvents.count)")
+        
         // Detect context based on selected day and current state
         let context: SmartFocusBlockCreatorConfig.CreationContext
         if selectedDay == 1 { // Tomorrow
             context = .planningMode
+            print("🔍 [ScheduleView] Context: planningMode")
         } else if let activeBlock = activeBlock {
             context = .hasActiveBlock(activeBlock)
+            print("🔍 [ScheduleView] Context: hasActiveBlock")
         } else if !targetEvents.isEmpty {
             context = .hasConflicts(targetEvents)
+            print("🔍 [ScheduleView] Context: hasConflicts")
         } else {
             context = .noActiveBlock
+            print("🔍 [ScheduleView] Context: noActiveBlock")
         }
         
         // Set preferred start time based on context

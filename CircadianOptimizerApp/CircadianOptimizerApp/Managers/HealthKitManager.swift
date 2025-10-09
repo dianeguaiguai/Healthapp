@@ -88,10 +88,13 @@ class HealthKitManager: ObservableObject {
             return
         }
 
-        let sleepAnalysis = HKObjectType.categoryType(forIdentifier: .sleepAnalysis)!
-        let heartRateVariability = HKObjectType.quantityType(forIdentifier: .heartRateVariabilitySDNN)!
-        let restingHeartRate = HKObjectType.quantityType(forIdentifier: .restingHeartRate)!
-        let activeEnergyBurned = HKObjectType.quantityType(forIdentifier: .activeEnergyBurned)!
+        guard let sleepAnalysis = HKObjectType.categoryType(forIdentifier: .sleepAnalysis),
+              let heartRateVariability = HKObjectType.quantityType(forIdentifier: .heartRateVariabilitySDNN),
+              let restingHeartRate = HKObjectType.quantityType(forIdentifier: .restingHeartRate),
+              let activeEnergyBurned = HKObjectType.quantityType(forIdentifier: .activeEnergyBurned) else {
+            AppLogger.error("Failed to create HealthKit object types", category: .health)
+            return
+        }
 
         let typesToRead: Set<HKObjectType> = [
             sleepAnalysis,
@@ -134,7 +137,11 @@ class HealthKitManager: ObservableObject {
         let now = Date()
 
         // Get last night's sleep: from yesterday's start to now
-        let yesterdayStart = calendar.startOfDay(for: calendar.date(byAdding: .day, value: -1, to: now)!)
+        guard let yesterdayDate = calendar.date(byAdding: .day, value: -1, to: now) else {
+            AppLogger.error("Failed to calculate yesterday's date", category: .health)
+            return
+        }
+        let yesterdayStart = calendar.startOfDay(for: yesterdayDate)
         let predicate = HKQuery.predicateForSamples(withStart: yesterdayStart, end: now, options: .strictEndDate)
 
         let sortDescriptor = NSSortDescriptor(key: HKSampleSortIdentifierEndDate, ascending: false)
@@ -240,7 +247,10 @@ class HealthKitManager: ObservableObject {
 
         let calendar = Calendar.current
         let now = Date()
-        let weekAgo = calendar.date(byAdding: .day, value: -7, to: now)!
+        guard let weekAgo = calendar.date(byAdding: .day, value: -7, to: now) else {
+            AppLogger.error("Failed to calculate week ago date for sleep average", category: .health)
+            return
+        }
 
         let predicate = HKQuery.predicateForSamples(withStart: weekAgo, end: now, options: .strictEndDate)
 
@@ -295,7 +305,10 @@ class HealthKitManager: ObservableObject {
 
         // Get HRV from first 2 hours after wake
         let effectiveWakeTime = getEffectiveWakeTime()
-        let twoHoursAfterWake = calendar.date(byAdding: .hour, value: 2, to: effectiveWakeTime)!
+        guard let twoHoursAfterWake = calendar.date(byAdding: .hour, value: 2, to: effectiveWakeTime) else {
+            AppLogger.error("Failed to calculate 2 hours after wake time", category: .health)
+            return
+        }
 
         let predicate = HKQuery.predicateForSamples(withStart: effectiveWakeTime, end: min(twoHoursAfterWake, now), options: .strictEndDate)
         let sortDescriptor = NSSortDescriptor(key: HKSampleSortIdentifierEndDate, ascending: false)
@@ -338,7 +351,10 @@ class HealthKitManager: ObservableObject {
 
         let calendar = Calendar.current
         let now = Date()
-        let weekAgo = calendar.date(byAdding: .day, value: -7, to: now)!
+        guard let weekAgo = calendar.date(byAdding: .day, value: -7, to: now) else {
+            AppLogger.error("Failed to calculate week ago date for HRV baseline", category: .health)
+            return
+        }
 
         let predicate = HKQuery.predicateForSamples(withStart: weekAgo, end: now, options: .strictEndDate)
 
@@ -361,7 +377,10 @@ class HealthKitManager: ObservableObject {
         guard let rhrType = HKObjectType.quantityType(forIdentifier: .restingHeartRate) else { return }
 
         let now = Date()
-        let startDate = Calendar.current.date(byAdding: .day, value: -1, to: now)!
+        guard let startDate = Calendar.current.date(byAdding: .day, value: -1, to: now) else {
+            AppLogger.error("Failed to calculate yesterday's date for resting heart rate", category: .health)
+            return
+        }
         let predicate = HKQuery.predicateForSamples(withStart: startDate, end: now, options: .strictEndDate)
 
         let query = HKSampleQuery(sampleType: rhrType, predicate: predicate, limit: 1, sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierEndDate, ascending: false)]) { [weak self] _, samples, error in

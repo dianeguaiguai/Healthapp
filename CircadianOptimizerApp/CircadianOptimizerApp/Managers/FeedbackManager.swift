@@ -64,7 +64,15 @@ class FeedbackManager: ObservableObject {
         focusBlockManager.focusBlocks[index].reportedEnergyLevel = energyLevel
         focusBlockManager.focusBlocks[index].contextTags = contextTags
         focusBlockManager.focusBlocks[index].feedbackSubmittedAt = Date()
-        // Note: FocusBlockManager will auto-save on next save cycle
+        
+        // Trigger save and UI update
+        focusBlockManager.triggerSave()
+        DispatchQueue.main.async {
+            focusBlockManager.objectWillChange.send()
+            
+            // Post notification for GoalManager to check baseline establishment
+            NotificationCenter.default.post(name: NSNotification.Name("FocusBlocksChanged"), object: nil)
+        }
 
         // Create comprehensive FeedbackDataPoint
         let dataPoint = FeedbackDataPoint(
@@ -143,7 +151,7 @@ class FeedbackManager: ObservableObject {
             let blockEndTime = block.actualEndTime
             return blockEndTime <= now &&
                    now.timeIntervalSince(blockEndTime) < AppConstants.Duration.oneHour &&
-                   block.reportedEnergyLevel == nil
+                   block.reportedEnergyLevel == nil  // Only show blocks that haven't had feedback submitted or skipped
         }
     }
 
@@ -164,6 +172,12 @@ class FeedbackManager: ObservableObject {
         // This prevents the block from appearing in the feedback queue again
         focusBlockManager.focusBlocks[index].reportedEnergyLevel = 0
         focusBlockManager.focusBlocks[index].feedbackSubmittedAt = Date()
+        
+        // Trigger save and UI update
+        focusBlockManager.triggerSave()
+        DispatchQueue.main.async {
+            focusBlockManager.objectWillChange.send()
+        }
 
         AppLogger.info("Feedback skipped for block: \(focusBlockManager.focusBlocks[index].title)", category: .feedback)
     }

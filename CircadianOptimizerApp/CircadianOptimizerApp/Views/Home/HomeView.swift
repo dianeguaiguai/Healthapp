@@ -14,6 +14,7 @@ struct HomeView: View {
     @State private var showingClockView = false
     @State private var showingSmartCreator = false
     @State private var creatorConfig: SmartFocusBlockCreatorConfig = .default
+    @State private var pendingCreatorConfig: SmartFocusBlockCreatorConfig?
 
     let timer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
 
@@ -88,9 +89,9 @@ struct HomeView: View {
                 // Proactive coaching cards (max 2) - smart priority ordering
                 ContextualCardsSection()
 
-                // Section 4: Focus Momentum (Simplified for Home)
-                // Replaces StreakProgressBanner with more actionable momentum tracking
-                SimplifiedFocusMomentumCard(selectedTab: $selectedTab)
+                // Section 4: Achievement Stats (Moved from Profile)
+                // Displays key achievement statistics for the user
+                AchievementStatsCard()
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 100)
@@ -120,8 +121,13 @@ struct HomeView: View {
             // Phase 4: Uses @EnvironmentObject for focusBlockManager
             SmartFocusBlockCreator(
                 calendarManager: CalendarManager(),
-                config: creatorConfig
+                config: pendingCreatorConfig ?? creatorConfig
             )
+            .onAppear {
+                print("🔍 [HomeView] Sheet appeared with config context: \(pendingCreatorConfig?.context ?? creatorConfig.context)")
+                // Clear pending config after use
+                pendingCreatorConfig = nil
+            }
         }
     }
     
@@ -274,8 +280,14 @@ struct HomeView: View {
     // MARK: - Focus Block Creation
 
     private func openFocusBlockCreator(config: SmartFocusBlockCreatorConfig) {
+        print("🔍 [HomeView] openFocusBlockCreator called with context: \(config.context)")
+        
+        // Set the pending config and show the creator
+        pendingCreatorConfig = config
         creatorConfig = config
+        print("🔍 [HomeView] creatorConfig set to: \(creatorConfig.context)")
         showingSmartCreator = true
+        
         HapticManager.shared.impact(style: .medium)
     }
     
@@ -284,21 +296,30 @@ struct HomeView: View {
         let calendarManager = CalendarManager()
         let todayEvents = calendarManager.todayEvents.filter { !$0.isAllDay }
         
+        // Debug logging
+        print("🔍 [HomeView] Creating context-aware config")
+        print("🔍 [HomeView] Active block: \(activeBlock?.type.rawValue ?? "none")")
+        print("🔍 [HomeView] Today events: \(todayEvents.count)")
+        
         // Detect context
         let context: SmartFocusBlockCreatorConfig.CreationContext
         if let activeBlock = activeBlock {
             context = .hasActiveBlock(activeBlock)
+            print("🔍 [HomeView] Context: hasActiveBlock")
         } else if !todayEvents.isEmpty {
             // Check for conflicts in the next few hours
             let nextFewHours = Calendar.current.date(byAdding: .hour, value: 4, to: currentTime) ?? currentTime
             let upcomingConflicts = todayEvents.filter { $0.startDate > currentTime && $0.startDate < nextFewHours }
             if !upcomingConflicts.isEmpty {
                 context = .hasConflicts(upcomingConflicts)
+                print("🔍 [HomeView] Context: hasConflicts")
             } else {
                 context = .noActiveBlock
+                print("🔍 [HomeView] Context: noActiveBlock")
             }
         } else {
             context = .noActiveBlock
+            print("🔍 [HomeView] Context: noActiveBlock")
         }
         
         return SmartFocusBlockCreatorConfig(
@@ -316,8 +337,29 @@ struct HomeView: View {
     }
 
     private func shouldShowEnergyNowCard() -> Bool {
-        // Hide during morning briefing hours (6-10 AM)
-        return !shouldShowMorningBriefing()
+        // Show energy now card if:
+        // 1. It's not morning briefing time, OR
+        // 2. It's morning briefing time but the briefing card has been dismissed, OR
+        // 3. Any context card (meal guidance, evening reflection) has been dismissed
+        return !shouldShowMorningBriefing() || 
+               isMorningBriefingDismissedToday() || 
+               isMealGuidanceDismissedToday() || 
+               isEveningReflectionDismissedToday()
+    }
+    
+    private func isMorningBriefingDismissedToday() -> Bool {
+        let key = "morningBriefing_dismissed_\(DateFormatterCache.dateKey.string(from: Date()))"
+        return UserDefaults.standard.bool(forKey: key)
+    }
+    
+    private func isMealGuidanceDismissedToday() -> Bool {
+        let key = "mealGuidance_dismissed_\(DateFormatterCache.dateKey.string(from: Date()))"
+        return UserDefaults.standard.bool(forKey: key)
+    }
+    
+    private func isEveningReflectionDismissedToday() -> Bool {
+        let key = "eveningReflection_dismissed_\(DateFormatterCache.dateKey.string(from: Date()))"
+        return UserDefaults.standard.bool(forKey: key)
     }
 
     private func shouldShowStreakRiskWarning() -> Bool {

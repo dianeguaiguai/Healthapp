@@ -149,7 +149,7 @@ struct SmartEnergyDetailContent: View {
         var currentGroup: [Int] = []
         
         for hour in hours {
-            if currentGroup.isEmpty || hour == currentGroup.last! + 1 {
+            if currentGroup.isEmpty || (currentGroup.last.map { hour == $0 + 1 } ?? false) {
                 currentGroup.append(hour)
             } else {
                 if !currentGroup.isEmpty {

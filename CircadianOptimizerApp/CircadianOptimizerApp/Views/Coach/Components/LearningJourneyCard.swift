@@ -172,40 +172,29 @@ struct LearningJourneyCard: View {
             $0.status == .completed && $0.reportedEnergyLevel != nil 
         }
         
-        let totalFeedback = completedBlocks.count
-        let activeHours = Set(completedBlocks.map { 
-            Calendar.current.component(.hour, from: $0.startTime) 
-        }).count
+        // Use quality assessment for better baseline establishment
+        let qualityAssessment = QualityAssessmentEngine.assessQuality(blocks: completedBlocks)
         
-        // Determine current stage based on data
-        let currentStage: LearningJourneyStage
-        if totalFeedback >= 50 && activeHours >= 12 {
-            currentStage = .expert
-        } else if totalFeedback >= 20 && activeHours >= 8 {
-            currentStage = .advanced
-        } else if totalFeedback >= 10 && activeHours >= 5 {
-            currentStage = .intermediate
-        } else if totalFeedback >= 3 {
-            currentStage = .beginner
-        } else {
-            currentStage = .newcomer
-        }
+        // Determine current stage based on quality assessment
+        let currentStage = QualityAssessmentEngine.determineLearningStage(assessment: qualityAssessment)
         
-        // Calculate progress within current stage
-        let progressPercentage = calculateStageProgress(
+        // Calculate progress within current stage using quality metrics
+        let progressPercentage = QualityAssessmentEngine.calculateStageProgress(
             stage: currentStage,
-            totalFeedback: totalFeedback,
-            activeHours: activeHours
+            assessment: qualityAssessment
         )
         
-        // Determine next milestone
-        let nextMilestone = getNextMilestone(currentStage: currentStage, totalFeedback: totalFeedback)
+        // Determine next milestone based on quality requirements
+        let nextMilestone = QualityAssessmentEngine.getDetailedMilestone(
+            stage: currentStage,
+            assessment: qualityAssessment
+        )
         
-        // Calculate recommendation impacts
+        // Calculate recommendation impacts using quality metrics
         let recommendationImpacts = calculateRecommendationImpacts(
             stage: currentStage,
-            totalFeedback: totalFeedback,
-            activeHours: activeHours
+            totalFeedback: qualityAssessment.qualityBlocks,
+            activeHours: qualityAssessment.timeDistribution
         )
         
         return LearningJourneyData(

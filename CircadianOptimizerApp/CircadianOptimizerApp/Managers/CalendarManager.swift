@@ -54,12 +54,27 @@ class CalendarManager: ObservableObject {
     }
 
     private func loadTodayEvents() {
+        // Verify we have permission before attempting to fetch
+        guard authorizationStatus == .fullAccess || authorizationStatus == .authorized else {
+            AppLogger.warning("Cannot load calendar events - permission not granted (status: \(authorizationStatus.rawValue))", category: .calendar)
+            DispatchQueue.main.async {
+                self.todayEvents = []
+            }
+            return
+        }
+
         let calendar = Calendar.current
         let startOfDay = calendar.startOfDay(for: Date())
-        let endOfDay = calendar.date(byAdding: .day, value: 1, to: startOfDay)!
+        guard let endOfDay = calendar.date(byAdding: .day, value: 1, to: startOfDay) else {
+            AppLogger.error("Failed to calculate end of day", category: .calendar)
+            return
+        }
 
+        // Fetch events (permission already verified above)
         let predicate = eventStore.predicateForEvents(withStart: startOfDay, end: endOfDay, calendars: nil)
         let events = eventStore.events(matching: predicate)
+
+        AppLogger.info("Loaded \(events.count) calendar events for today", category: .calendar)
 
         DispatchQueue.main.async {
             self.todayEvents = events
@@ -96,7 +111,7 @@ class CalendarManager: ObservableObject {
             AppLogger.success("Added focus block '\(focusBlock.title)' to calendar", category: .calendar)
             return event.eventIdentifier
         } catch {
-            AppLogger.error("Error adding focus block to calendar: \(error)", category: .calendar)
+            ErrorHandler.handle(.calendarSyncFailed(error), category: .calendar)
             return nil
         }
     }
@@ -111,7 +126,13 @@ class CalendarManager: ObservableObject {
         }
 
         guard let event = eventStore.event(withIdentifier: eventIdentifier) else {
-            AppLogger.warning("Could not find calendar event with identifier: \(eventIdentifier)", category: .calendar)
+            // Event was deleted from calendar (manually or permission changed)
+            let notFoundError = NSError(
+                domain: "CalendarManager",
+                code: 404,
+                userInfo: [NSLocalizedDescriptionKey: "Calendar event was deleted or is no longer accessible"]
+            )
+            ErrorHandler.handle(.calendarSyncFailed(notFoundError), category: .calendar)
             return false
         }
 
@@ -136,8 +157,7 @@ class CalendarManager: ObservableObject {
             AppLogger.debug("Event saved with new end time: \(event.endDate)", category: .calendar)
             return true
         } catch {
-            AppLogger.error("Error updating focus block in calendar: \(error)", category: .calendar)
-            AppLogger.error("Error details: \(error.localizedDescription)", category: .calendar)
+            ErrorHandler.handle(.calendarSyncFailed(error), category: .calendar)
             return false
         }
     }
@@ -155,8 +175,9 @@ class CalendarManager: ObservableObject {
         }
 
         guard let event = eventStore.event(withIdentifier: eventIdentifier) else {
-            AppLogger.warning("Could not find calendar event with identifier: \(eventIdentifier)", category: .calendar)
-            return false
+            // Event already deleted from calendar or not accessible - this is actually OK
+            AppLogger.info("Calendar event already removed or not found: \(eventIdentifier)", category: .calendar)
+            return true // Return true since the goal (remove from calendar) is achieved
         }
 
         do {
@@ -164,12 +185,18 @@ class CalendarManager: ObservableObject {
             AppLogger.success("Removed focus block '\(focusBlock.title)' from calendar", category: .calendar)
             return true
         } catch {
-            AppLogger.error("Error removing focus block from calendar: \(error)", category: .calendar)
+            ErrorHandler.handle(.calendarSyncFailed(error), category: .calendar)
             return false
         }
     }
 
     func hasCalendarConflict(startTime: Date, duration: TimeInterval, excludingEventId: String? = nil) -> Bool {
+        // Check permission before fetching events
+        guard authorizationStatus == .fullAccess || authorizationStatus == .authorized else {
+            AppLogger.debug("Cannot check calendar conflicts - permission not granted", category: .calendar)
+            return false // No conflicts if we can't access calendar
+        }
+
         let endTime = startTime.addingTimeInterval(duration)
         let predicate = eventStore.predicateForEvents(withStart: startTime, end: endTime, calendars: nil)
         let conflictingEvents = eventStore.events(matching: predicate)
@@ -186,13 +213,21 @@ class CalendarManager: ObservableObject {
             }
 
             // Check for overlap
-            let eventStart = event.startDate!
-            let eventEnd = event.endDate!
+            guard let eventStart = event.startDate, let eventEnd = event.endDate else {
+                AppLogger.warning("Calendar event missing start or end date", category: .calendar)
+                return false
+            }
             return max(startTime, eventStart) < min(endTime, eventEnd)
         }
     }
 
     func hasCalendarConflictExcluding(startTime: Date, duration: TimeInterval, excludingEventIds: Set<String>) -> Bool {
+        // Check permission before fetching events
+        guard authorizationStatus == .fullAccess || authorizationStatus == .authorized else {
+            AppLogger.debug("Cannot check calendar conflicts - permission not granted", category: .calendar)
+            return false // No conflicts if we can't access calendar
+        }
+
         let endTime = startTime.addingTimeInterval(duration)
         let predicate = eventStore.predicateForEvents(withStart: startTime, end: endTime, calendars: nil)
         let conflictingEvents = eventStore.events(matching: predicate)
@@ -209,8 +244,10 @@ class CalendarManager: ObservableObject {
             }
 
             // Check for overlap with non-focus-block events only
-            let eventStart = event.startDate!
-            let eventEnd = event.endDate!
+            guard let eventStart = event.startDate, let eventEnd = event.endDate else {
+                AppLogger.warning("Calendar event missing start or end date", category: .calendar)
+                return false
+            }
             return max(startTime, eventStart) < min(endTime, eventEnd)
         }
     }

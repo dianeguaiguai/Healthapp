@@ -29,5 +29,9 @@ struct ContentView: View {
             }
         }
         .animation(.easeInOut(duration: 0.3), value: isFirstTime)
+        .onAppear {
+            // Set up GoalManager with FocusBlockManager for onboarding
+            GoalManager.shared.setFocusBlockManager(focusBlockManager)
+        }
     }
 }

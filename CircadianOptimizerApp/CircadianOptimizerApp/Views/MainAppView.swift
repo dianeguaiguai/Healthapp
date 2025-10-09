@@ -29,9 +29,11 @@ struct MainAppView: View {
     init() {
         let profileManager = EnergyProfileManager()
         let scoringEngine = EnergyScoringEngine(energyProfileManager: profileManager)
+        let feedbackMgr = FeedbackManager()
 
         _energyProfileManager = StateObject(wrappedValue: profileManager)
         _energyScoringEngine = StateObject(wrappedValue: scoringEngine)
+        _feedbackManager = StateObject(wrappedValue: feedbackMgr)
     }
 
     var body: some View {
@@ -90,6 +92,8 @@ struct MainAppView: View {
         .environmentObject(feedbackManager)
         // Phase 4: Inject FocusBlockManager into environment
         .environmentObject(focusBlockManager)
+        // P0 Task 3: Add error alert handling
+        .withErrorHandling()
         .onAppear {
             // Apply dark mode setting on app startup
             applyDarkModeSetting()
@@ -102,8 +106,14 @@ struct MainAppView: View {
                 energyScoringEngine: energyScoringEngine
             )
 
+            // Phase 1.2: Set up GoalManager with FocusBlockManager
+            GoalManager.shared.setFocusBlockManager(focusBlockManager)
+
             // Connect calendar manager to focus block manager for sync
             focusBlockManager.setCalendarManager(calendarManager)
+            
+            // Connect feedback manager to focus block manager for immediate feedback triggers
+            focusBlockManager.feedbackManager = feedbackManager
 
             // Connect health kit manager to focus block manager for sleep-adjusted energy
             focusBlockManager.setHealthKitManager(healthKitManager)

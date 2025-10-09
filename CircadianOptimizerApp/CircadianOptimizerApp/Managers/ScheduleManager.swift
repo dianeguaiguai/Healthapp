@@ -436,7 +436,9 @@ class ScheduleManager {
         let sortedConflicts = filteredConflicts.sorted { (a, b) in
             if a.severity != b.severity {
                 let severityOrder: [ConflictSeverity] = [.high, .medium, .low]
-                return severityOrder.firstIndex(of: a.severity)! < severityOrder.firstIndex(of: b.severity)!
+                let aIndex = severityOrder.firstIndex(of: a.severity) ?? severityOrder.count
+                let bIndex = severityOrder.firstIndex(of: b.severity) ?? severityOrder.count
+                return aIndex < bIndex
             }
             return a.type == .timeOverlap // Prioritize overlaps
         }

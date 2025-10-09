@@ -11,6 +11,7 @@ class FocusBlockManager: ObservableObject {
     private var saveTimer: Timer?
     var calendarManager: CalendarManager?
     var healthKitManager: HealthKitManager? // For sleep-adjusted energy predictions
+    var feedbackManager: FeedbackManager? // For triggering feedback checks
 
     // Energy profile management
     @Published var energyProfiles: [Int: EnergyProfile] = [:]
@@ -87,20 +88,24 @@ class FocusBlockManager: ObservableObject {
 
             // Set high energy scores for peak hours
             for hour in prefs.personalEnergyPeaks {
-                if activityEnergyProfiles[focusType]![hour] == nil {
-                    activityEnergyProfiles[focusType]![hour] = EnergyProfile(hour: hour)
+                guard var profiles = activityEnergyProfiles[focusType] else { continue }
+                if profiles[hour] == nil {
+                    profiles[hour] = EnergyProfile(hour: hour)
+                    activityEnergyProfiles[focusType] = profiles
                 }
                 // Initialize with high score (5/6) for peak energy
-                activityEnergyProfiles[focusType]![hour]?.addFeedback(score: 5)
+                activityEnergyProfiles[focusType]?[hour]?.addFeedback(score: 5)
             }
 
             // Set low energy scores for sluggish hours
             for hour in prefs.personalEnergySlugs {
-                if activityEnergyProfiles[focusType]![hour] == nil {
-                    activityEnergyProfiles[focusType]![hour] = EnergyProfile(hour: hour)
+                guard var profiles = activityEnergyProfiles[focusType] else { continue }
+                if profiles[hour] == nil {
+                    profiles[hour] = EnergyProfile(hour: hour)
+                    activityEnergyProfiles[focusType] = profiles
                 }
                 // Initialize with low score (2/6) for sluggish energy
-                activityEnergyProfiles[focusType]![hour]?.addFeedback(score: 2)
+                activityEnergyProfiles[focusType]?[hour]?.addFeedback(score: 2)
             }
         }
 
@@ -507,6 +512,11 @@ class FocusBlockManager: ObservableObject {
             self.performSave()
         }
     }
+    
+    // Public method to trigger save from external managers
+    func triggerSave() {
+        saveFocusBlocks()
+    }
 
     private func performSave() {
         do {
@@ -695,6 +705,14 @@ class FocusBlockManager: ObservableObject {
             self.objectWillChange.send()
             // Trigger feedback check in MainAppView
             self.feedbackTrigger += 1
+            
+            // Also trigger feedback manager if available
+            if let feedbackManager = self.feedbackManager {
+                feedbackManager.triggerFeedbackCheck()
+            }
+            
+            // Post notification for GoalManager to check baseline establishment
+            NotificationCenter.default.post(name: NSNotification.Name("FocusBlocksChanged"), object: nil)
         }
 
         AppLogger.info("Stopped focus block: \(block.title) - Actual duration: \(Int(actualDuration/60)) minutes", category: .focusBlock)
@@ -1007,8 +1025,12 @@ class FocusBlockManager: ObservableObject {
     /// Get current learning stage based on system metrics
     func getCurrentLearningStage() -> LearningStage {
         // Recalculate metrics every 5 minutes or on first call
-        let shouldRecalculate = lastMetricsCalculation == nil ||
-            Date().timeIntervalSince(lastMetricsCalculation!) > 300
+        let shouldRecalculate: Bool
+        if let lastCalculation = lastMetricsCalculation {
+            shouldRecalculate = Date().timeIntervalSince(lastCalculation) > 300
+        } else {
+            shouldRecalculate = true
+        }
 
         if shouldRecalculate {
             cachedSystemMetrics = LearningStageEngine.calculateMetrics(from: energyProfiles)
@@ -1163,6 +1185,9 @@ class FocusBlockManager: ObservableObject {
             focusBlocks[index].contextTags = contextTags
             focusBlocks[index].feedbackSubmittedAt = Date()
             saveFocusBlocks()
+            
+            // Post notification for GoalManager to check baseline establishment
+            NotificationCenter.default.post(name: NSNotification.Name("FocusBlocksChanged"), object: nil)
 
             // Create comprehensive FeedbackDataPoint with all metadata
             let dataPoint = FeedbackDataPoint(
@@ -1181,13 +1206,20 @@ class FocusBlockManager: ObservableObject {
             updateActivityEnergyProfile(for: block.type, hour: hour, dataPoint: dataPoint)
 
             // Capture AFTER state for general energy profile
-            let afterGeneralProfile = energyProfiles[hour]!
+            guard let afterGeneralProfile = energyProfiles[hour] else {
+                AppLogger.error("Energy profile missing for hour \(hour) after update", category: .energy)
+                return
+            }
             let afterGeneralScore = afterGeneralProfile.avgReportedScore
             let afterGeneralSamples = afterGeneralProfile.samples
             let generalScoreChange = afterGeneralScore - beforeGeneralScore
 
             // Capture AFTER state for activity-specific profile
-            let afterActivityProfile = activityEnergyProfiles[block.type]![hour]!
+            guard let activityProfiles = activityEnergyProfiles[block.type],
+                  let afterActivityProfile = activityProfiles[hour] else {
+                AppLogger.error("Activity energy profile missing for \(block.type) at hour \(hour)", category: .energy)
+                return
+            }
             let afterActivityScore = afterActivityProfile.avgReportedScore
             let afterActivitySamples = afterActivityProfile.samples
             let activityScoreChange = afterActivityScore - beforeActivityScore
@@ -1308,11 +1340,12 @@ class FocusBlockManager: ObservableObject {
             activityEnergyProfiles[activityType] = [:]
         }
 
-        if activityEnergyProfiles[activityType]![hour] == nil {
-            activityEnergyProfiles[activityType]![hour] = EnergyProfile(hour: hour)
+        var profiles = activityEnergyProfiles[activityType] ?? [:]
+        if profiles[hour] == nil {
+            profiles[hour] = EnergyProfile(hour: hour)
         }
-
-        activityEnergyProfiles[activityType]![hour]?.addFeedback(dataPoint)
+        profiles[hour]?.addFeedback(dataPoint)
+        activityEnergyProfiles[activityType] = profiles
         saveActivityEnergyProfiles()
 
         // Invalidate cache for this activity and hour
@@ -1577,7 +1610,7 @@ class FocusBlockManager: ObservableObject {
             if weekdayEnergyMap[weekday] == nil {
                 weekdayEnergyMap[weekday] = []
             }
-            weekdayEnergyMap[weekday]!.append(energyLevel)
+            weekdayEnergyMap[weekday]?.append(energyLevel)
         }
 
         let weekdayAverages = weekdayEnergyMap.compactMapValues { levels in

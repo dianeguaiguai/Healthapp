@@ -74,9 +74,6 @@ struct CoachView: View {
                         energyDisplayMode: energyDisplayMode
                     )
 
-                    // Your Learning Journey
-                    LearningJourneyCard()
-
                     // Sprint 3: Coach Tab Analytics
                     // Energy Heatmap Card
                     EnergyHeatmapCard(timeRange: selectedTimeRange)
@@ -2094,10 +2091,10 @@ struct ActivityPerformanceChart: View {
         
         // Calculate metrics for each activity
         for block in recentBlocks {
-            let currentData = activityData[block.type]!
+            guard let currentData = activityData[block.type] else { continue }
             let actualDuration = block.actualDuration ?? block.duration
             let isCompleted = !block.wasStoppedEarly
-            
+
             activityData[block.type] = ActivityPerformanceData(
                 activity: block.type,
                 blockCount: currentData.blockCount + 1,
@@ -2349,17 +2346,13 @@ struct DailyCoachingMessageCard: View {
     }
 
     private func getGoalContextMessage() -> String {
-        let primaryGoal = userPrefs.primaryGoal
-        switch primaryGoal {
-        case .sleep:
-            return "Your sleep goal: \(primaryGoal.coachingFocus)."
-        case .clarity:
-            return "Your clarity goal: \(primaryGoal.coachingFocus)."
-        case .performance:
-            return "Your performance goal: \(primaryGoal.coachingFocus)."
-        case .stress:
-            return "Your stress management goal: \(primaryGoal.coachingFocus)."
+        let goalManager = GoalManager.shared
+        if goalManager.selectedGoals.isEmpty {
+            return "Set your goals in the Profile tab to get personalized coaching."
         }
+
+        let goalNames = goalManager.selectedGoals.map { $0.rawValue }.joined(separator: ", ")
+        return "Your goals: \(goalNames)"
     }
 
     private func getTimeBasedGreeting() -> String {
@@ -2422,19 +2415,15 @@ struct DailyCoachingMessageCard: View {
         // Check if we're in user's personalized peak energy window
         let isInPeakWindow = peakHours.contains(hour) || peakHours.contains(hour - 1)
 
-        // Suggest actions based on current time, energy, and user goals
-        let primaryGoal = userPrefs.primaryGoal
-
+        // Suggest actions based on current time and energy
         if isInPeakWindow && energyLevel == "High" {
-            switch primaryGoal {
-            case .sleep:
-                return "Great energy for exercise - improves sleep quality later"
-            case .clarity:
-                return "Schedule a 90-minute deep work block now (your peak hours)"
-            case .performance:
+            let goalManager = GoalManager.shared
+            if goalManager.hasGoal(.energyOptimization) || goalManager.hasGoal(.peakPerformance) {
                 return "Tackle your most demanding tasks during this energy peak"
-            case .stress:
-                return "Optimize this peak time: focus work to reduce later stress"
+            } else if goalManager.hasGoal(.focusConsistency) {
+                return "Schedule a 90-minute deep work block now (your peak hours)"
+            } else {
+                return "This is your peak energy time - use it wisely for important work"
             }
         }
 
