@@ -6,6 +6,8 @@ import SwiftUI
 // Handles HealthKit integration, permissions, and health data access
 
 class HealthKitManager: ObservableObject {
+    static let shared = HealthKitManager()
+
     private let healthStore = HKHealthStore()
 
     @Published var isHealthKitAvailable = false
@@ -58,7 +60,7 @@ class HealthKitManager: ObservableObject {
         }
     }
 
-    init() {
+    private init() {
         isHealthKitAvailable = HKHealthStore.isHealthDataAvailable()
     }
 
@@ -122,7 +124,7 @@ class HealthKitManager: ObservableObject {
         }
     }
 
-    private func loadHealthData() {
+    func loadHealthData() {
         loadSleepData()
         loadWeekAverageSleep()
         loadMorningHRV()

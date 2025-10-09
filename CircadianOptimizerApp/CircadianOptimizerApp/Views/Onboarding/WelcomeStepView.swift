@@ -28,63 +28,61 @@ struct WelcomeStepView: View {
                 }
 
                 // Welcome Message
-                VStack(spacing: 20) {
+                VStack(spacing: Spacing.lg) {
                     Text("Ancient Wisdom Meets Modern Neuroscience")
-                        .font(.system(size: 28, weight: .bold))
-                        .foregroundColor(.primary)
+                        .font(.h2)
+                        .foregroundColor(.textPrimary)
                         .multilineTextAlignment(.center)
 
-                    VStack(spacing: 16) {
+                    VStack(spacing: Spacing.md) {
                         Text("For 5,000 years, Traditional Chinese Medicine observed energy patterns in the body.")
                             .font(.body)
-                            .foregroundColor(.secondary)
+                            .foregroundColor(.textSecondary)
                             .multilineTextAlignment(.center)
 
                         Text("Today, neuroscience reveals WHY those patterns exist:")
-                            .font(.body)
-                            .fontWeight(.semibold)
-                            .foregroundColor(.primary)
+                            .font(.bodyMedium)
+                            .foregroundColor(.textPrimary)
                             .multilineTextAlignment(.center)
 
-                        VStack(spacing: 8) {
-                            HStack(spacing: 12) {
+                        VStack(spacing: Spacing.sm) {
+                            HStack(spacing: Spacing.md) {
                                 Image(systemName: "waveform.path.ecg")
                                     .foregroundColor(.primaryRed)
                                 Text("Cortisol rhythms")
-                                    .font(.subheadline)
-                                    .foregroundColor(.secondary)
+                                    .font(.bodySecondary)
+                                    .foregroundColor(.textSecondary)
                                 Spacer()
                             }
 
-                            HStack(spacing: 12) {
+                            HStack(spacing: Spacing.md) {
                                 Image(systemName: "brain")
                                     .foregroundColor(.primaryRed)
                                 Text("Adenosine buildup")
-                                    .font(.subheadline)
-                                    .foregroundColor(.secondary)
+                                    .font(.bodySecondary)
+                                    .foregroundColor(.textSecondary)
                                 Spacer()
                             }
 
-                            HStack(spacing: 12) {
+                            HStack(spacing: Spacing.md) {
                                 Image(systemName: "thermometer")
                                     .foregroundColor(.primaryRed)
                                 Text("Body temperature cycles")
-                                    .font(.subheadline)
-                                    .foregroundColor(.secondary)
+                                    .font(.bodySecondary)
+                                    .foregroundColor(.textSecondary)
                                 Spacer()
                             }
                         }
-                        .padding(.horizontal, 8)
+                        .padding(.horizontal, Spacing.sm)
 
                         Text("Our app combines both + AI to create the smartest energy coach, personalized to YOUR unique rhythm.")
-                            .font(.body)
-                            .fontWeight(.medium)
+                            .font(.bodyMedium)
                             .foregroundColor(.primaryRed)
                             .multilineTextAlignment(.center)
                     }
                 }
             }
-            .padding(.horizontal, 32)
+            .screenPadding()
 
             Spacer()
 
@@ -94,10 +92,10 @@ struct WelcomeStepView: View {
                 onNext()
             }) {
                 Text("Get Started")
-                    .font(.headline)
+                    .font(.button)
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 16)
+                    .padding(.vertical, Spacing.md)
                     .background(
                         RoundedRectangle(cornerRadius: 14)
                             .fill(
@@ -109,7 +107,7 @@ struct WelcomeStepView: View {
                             )
                     )
             }
-            .padding(.horizontal, 32)
+            .screenPadding()
             .padding(.bottom, 48)
         }
         .background(

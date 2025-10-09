@@ -7,7 +7,7 @@ struct SleepScheduleStepView: View {
     let onNext: () -> Void
     let onBack: () -> Void
     @State private var refreshID = UUID()
-    @StateObject private var healthKitManager = HealthKitManager()
+    @ObservedObject private var healthKitManager = HealthKitManager.shared
     @State private var trackingMethod: TrackingMethod = .manual
     @State private var showHealthKitError = false
 

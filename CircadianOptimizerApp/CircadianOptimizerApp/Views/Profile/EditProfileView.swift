@@ -9,7 +9,7 @@ struct EditProfileView: View {
     @State private var wakeTime: Date
     @State private var sleepTime: Date
     @State private var selectedGoals: Set<UserGoal>
-    @StateObject private var healthKitManager = HealthKitManager()
+    @ObservedObject private var healthKitManager = HealthKitManager.shared
 
     init() {
         let preferences = UserPreferencesManager.shared

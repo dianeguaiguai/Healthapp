@@ -21,19 +21,18 @@ struct HomeView: View {
     var body: some View {
         ZStack {
             ScrollView {
-                VStack(spacing: 16) {
+                VStack(spacing: Spacing.md) {
                 // 1) Header (Greeting + Name) - Same as current version
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: Spacing.sm) {
                     Text("\(greeting), \(getUserName())")
-                        .font(.largeTitle)
-                        .fontWeight(.bold)
+                        .font(.h1)
 
                     Text("Ready to optimize your day?")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
+                        .font(.bodySecondary)
+                        .foregroundColor(.textSecondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 24)
+                .screenPadding()
                 .padding(.top, 20)
 
                 // 2) Active Context - User can choose to close it (Same as current version)
@@ -43,18 +42,18 @@ struct HomeView: View {
                     MorningBriefingCard(onCreateBlock: {
                         openFocusBlockCreator(config: createContextAwareConfig())
                     })
-                    .padding(.horizontal, 24)
+                    .screenPadding()
                 }
 
                 // Current Meal Guidance (Context-Aware - Only Shows During Meal Windows)
                 CurrentMealGuidanceCard(currentTime: currentTime)
-                    .padding(.horizontal, 24)
+                    .screenPadding()
 
                 // Evening Reflection Card (7 PM - 1 AM)
                 if shouldShowEveningReflection() {
                     // Phase 4: Uses @EnvironmentObject, no prop drilling needed
                     EveningReflectionCard()
-                        .padding(.horizontal, 24)
+                        .screenPadding()
                 }
 
                 // 3) Daily Status Card - Energy status + countdown (if active focus block) + learn more links
@@ -93,7 +92,7 @@ struct HomeView: View {
                 // Displays key achievement statistics for the user
                 AchievementStatsCard()
             }
-            .padding(.horizontal, 24)
+            .screenPadding()
             .padding(.bottom, 100)
             }
 
@@ -120,7 +119,7 @@ struct HomeView: View {
         .sheet(isPresented: $showingSmartCreator) {
             // Phase 4: Uses @EnvironmentObject for focusBlockManager
             SmartFocusBlockCreator(
-                calendarManager: CalendarManager(),
+                calendarManager: CalendarManager.shared,
                 config: pendingCreatorConfig ?? creatorConfig
             )
             .onAppear {
@@ -293,7 +292,7 @@ struct HomeView: View {
     
     private func createContextAwareConfig() -> SmartFocusBlockCreatorConfig {
         let activeBlock = focusBlockManager.getActiveBlock()
-        let calendarManager = CalendarManager()
+        let calendarManager = CalendarManager.shared
         let todayEvents = calendarManager.todayEvents.filter { !$0.isAllDay }
         
         // Debug logging

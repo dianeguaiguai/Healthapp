@@ -131,11 +131,12 @@ struct SmartSuggestionEngine {
         currentTime: Date,
         focusBlockManager: FocusBlockManager,
         calendarManager: CalendarManager,
-        energyDisplayMode: Bool
+        energyDisplayMode: Bool,
+        preferredStartTime: Date? = nil
     ) -> [SmartSuggestion] {
-        
+
         var suggestions: [SmartSuggestion] = []
-        
+
         switch context {
         case .noActiveBlock:
             suggestions = generateNoActiveBlockSuggestions(
@@ -144,7 +145,7 @@ struct SmartSuggestionEngine {
                 calendarManager: calendarManager,
                 energyDisplayMode: energyDisplayMode
             )
-            
+
         case .hasActiveBlock(let activeBlock):
             suggestions = generateActiveBlockSuggestions(
                 activeBlock: activeBlock,
@@ -153,7 +154,7 @@ struct SmartSuggestionEngine {
                 calendarManager: calendarManager,
                 energyDisplayMode: energyDisplayMode
             )
-            
+
         case .hasConflicts(let conflicts):
             suggestions = generateConflictResolutionSuggestions(
                 conflicts: conflicts,
@@ -162,15 +163,17 @@ struct SmartSuggestionEngine {
                 calendarManager: calendarManager,
                 energyDisplayMode: energyDisplayMode
             )
-            
+
         case .planningMode:
+            // Use preferred start time for tomorrow planning
+            let planningBaseTime = preferredStartTime ?? currentTime
             suggestions = generatePlanningModeSuggestions(
-                currentTime: currentTime,
+                currentTime: planningBaseTime,
                 focusBlockManager: focusBlockManager,
                 calendarManager: calendarManager,
                 energyDisplayMode: energyDisplayMode
             )
-            
+
         case .quickCreate:
             suggestions = generateQuickCreateSuggestions(
                 currentTime: currentTime,
@@ -179,7 +182,7 @@ struct SmartSuggestionEngine {
                 energyDisplayMode: energyDisplayMode
             )
         }
-        
+
         return suggestions.sorted { $0.overallScore > $1.overallScore }
     }
     
@@ -377,29 +380,68 @@ struct SmartSuggestionEngine {
         calendarManager: CalendarManager,
         energyDisplayMode: Bool
     ) -> [SmartSuggestion] {
-        
-        // For planning mode, suggest blocks for the next few hours
+
+        // For planning mode, suggest blocks throughout the day at optimal times
         var suggestions: [SmartSuggestion] = []
-        
-        for i in 1...3 {
-            let futureTime = Calendar.current.date(byAdding: .hour, value: i, to: currentTime) ?? currentTime
-            let hour = Calendar.current.component(.hour, from: futureTime)
-            let optimalActivity = getOptimalActivityForHour(hour, energyDisplayMode: energyDisplayMode, focusBlockManager: focusBlockManager)
-            
-            suggestions.append(SmartSuggestion(
-                activity: optimalActivity.type,
-                energyScore: optimalActivity.energyScore,
-                timeScore: 80.0,
-                confidence: 75.0,
-                startTime: futureTime,
-                duration: optimalActivity.duration,
-                reason: "Optimal for \(optimalActivity.type.rawValue.lowercased()) in \(i) hour\(i > 1 ? "s" : "")",
-                action: .startAtTime(futureTime),
-                isQuickAction: false,
-                isActiveBlock: false
-            ))
+
+        // Check if planning for tomorrow (more than 12 hours in future)
+        let hoursFromNow = currentTime.timeIntervalSince(Date()) / 3600
+        let isPlanningTomorrow = hoursFromNow > 12
+
+        if isPlanningTomorrow {
+            // Tomorrow planning: Suggest optimal times throughout the day
+            let optimalHours = [9, 11, 14, 16] // Morning, late morning, afternoon, late afternoon
+
+            for targetHour in optimalHours {
+                let calendar = Calendar.current
+                guard let futureTime = calendar.date(bySettingHour: targetHour, minute: 0, second: 0, of: currentTime) else { continue }
+
+                let optimalActivity = getOptimalActivityForHour(targetHour, energyDisplayMode: energyDisplayMode, focusBlockManager: focusBlockManager)
+
+                let timeDescription: String
+                switch targetHour {
+                case 9: timeDescription = "Morning"
+                case 11: timeDescription = "Late morning"
+                case 14: timeDescription = "Early afternoon"
+                case 16: timeDescription = "Afternoon"
+                default: timeDescription = "at \(targetHour):00"
+                }
+
+                suggestions.append(SmartSuggestion(
+                    activity: optimalActivity.type,
+                    energyScore: optimalActivity.energyScore,
+                    timeScore: 85.0,
+                    confidence: 80.0,
+                    startTime: futureTime,
+                    duration: optimalActivity.duration,
+                    reason: "\(timeDescription) - optimal for \(optimalActivity.type.rawValue.lowercased())",
+                    action: .schedule,
+                    isQuickAction: false,
+                    isActiveBlock: false
+                ))
+            }
+        } else {
+            // Today planning: Suggest blocks for the next few hours
+            for i in 1...3 {
+                let futureTime = Calendar.current.date(byAdding: .hour, value: i, to: currentTime) ?? currentTime
+                let hour = Calendar.current.component(.hour, from: futureTime)
+                let optimalActivity = getOptimalActivityForHour(hour, energyDisplayMode: energyDisplayMode, focusBlockManager: focusBlockManager)
+
+                suggestions.append(SmartSuggestion(
+                    activity: optimalActivity.type,
+                    energyScore: optimalActivity.energyScore,
+                    timeScore: 80.0,
+                    confidence: 75.0,
+                    startTime: futureTime,
+                    duration: optimalActivity.duration,
+                    reason: "Optimal for \(optimalActivity.type.rawValue.lowercased()) in \(i) hour\(i > 1 ? "s" : "")",
+                    action: .schedule,
+                    isQuickAction: false,
+                    isActiveBlock: false
+                ))
+            }
         }
-        
+
         return suggestions
     }
     
@@ -954,18 +996,22 @@ struct SmartFocusBlockCreator: View {
         if case .hasActiveBlock(let activeBlock) = config.context {
             print("🔍 [SmartCreator] Active block detected: \(activeBlock.type.rawValue) from \(activeBlock.startTime) to \(activeBlock.actualEndTime)")
         }
-        
+        if case .planningMode = config.context, let preferredTime = config.preferredStartTime {
+            print("🔍 [SmartCreator] Planning mode with preferred start time: \(preferredTime)")
+        }
+
         smartSuggestions = SmartSuggestionEngine.generateContextualSuggestions(
             context: config.context,
             currentTime: now,
             focusBlockManager: focusBlockManager,
             calendarManager: calendarManager,
-            energyDisplayMode: energyDisplayMode
+            energyDisplayMode: energyDisplayMode,
+            preferredStartTime: config.preferredStartTime
         )
-        
+
         print("🔍 [SmartCreator] Generated \(smartSuggestions.count) suggestions")
         for (index, suggestion) in smartSuggestions.enumerated() {
-            print("🔍 [SmartCreator] Suggestion \(index): \(suggestion.activity.rawValue) - isActiveBlock: \(suggestion.isActiveBlock) - action: \(suggestion.action)")
+            print("🔍 [SmartCreator] Suggestion \(index): \(suggestion.activity.rawValue) - isActiveBlock: \(suggestion.isActiveBlock) - action: \(suggestion.action) - startTime: \(suggestion.startTime)")
         }
     }
     

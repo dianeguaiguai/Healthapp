@@ -5,8 +5,8 @@ import UIKit
 struct MainAppView: View {
     @State private var selectedTab: Tab = .home
     @StateObject private var locationManager = LocationManager()
-    @StateObject private var healthKitManager = HealthKitManager()
-    @StateObject private var calendarManager = CalendarManager()
+    @ObservedObject private var healthKitManager = HealthKitManager.shared
+    @ObservedObject private var calendarManager = CalendarManager.shared
     @StateObject private var focusBlockManager = FocusBlockManager()
     @StateObject private var notificationManager = NotificationManager.shared
     @StateObject private var permissionManager = PermissionManager.shared
@@ -120,13 +120,8 @@ struct MainAppView: View {
 
             // Check all permission statuses
             permissionManager.checkAllPermissionStatuses()
-            
-            // Request calendar permission if needed and enabled
-            if permissionManager.calendarEnabled && calendarManager.authorizationStatus == .notDetermined {
-                calendarManager.requestCalendarAccess()
-            }
 
-            // Request HealthKit permission and load sleep data if enabled
+            // Load data if HealthKit is enabled and authorized
             if permissionManager.healthKitEnabled {
                 if healthKitManager.authorizationStatus == .notDetermined {
                     // Don't auto-request - let onboarding handle it

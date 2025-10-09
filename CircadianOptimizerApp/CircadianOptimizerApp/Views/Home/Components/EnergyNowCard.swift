@@ -1,6 +1,12 @@
 import Foundation
 import SwiftUI
 
+// MARK: - Learn More View Type
+enum LearnMoreViewType: String, CaseIterable {
+    case energyClock = "Energy Clock"
+    case sleepQuality = "Sleep Quality Impact"
+}
+
 // MARK: - Energy Now Card
 /// Displays current energy status, TCM phase information, and active focus block countdown
 /// Provides navigation to detailed energy clock and sleep analysis views
@@ -23,6 +29,8 @@ struct EnergyNowCard: View {
     @State private var modalSelectedHour: Int? = nil
     @State private var showingSleepDetailsSheet = false
     @State private var showExtendOptions = false
+    @State private var showingUnifiedLearnMore = false
+    @State private var selectedLearnMoreView: LearnMoreViewType = .energyClock
 
     // Timer for active focus block countdown
     let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
@@ -42,9 +50,9 @@ struct EnergyNowCard: View {
     var body: some View {
         CardView {
             VStack(spacing: 20) {
-                // Header: Energy Status
+                // Header: Energy Status Now
                 HStack {
-                    Text("Energy Status")
+                    Text("Energy Status Now")
                         .font(.title2)
                         .fontWeight(.bold)
                         .foregroundColor(.primary)
@@ -80,9 +88,37 @@ struct EnergyNowCard: View {
                     Spacer()
                 }
                 
+                // Unified Learn More Banner (moved above active session)
+                Button(action: {
+                    showingUnifiedLearnMore = true
+                    HapticManager.shared.impact(style: .light)
+                }) {
+                    HStack {
+                        Image(systemName: "info.circle.fill")
+                            .font(.title3)
+                            .foregroundColor(.white)
+
+                        Text("Learn more about your energy clock")
+                            .font(.subheadline)
+                            .fontWeight(.medium)
+                            .foregroundColor(.white)
+
+                        Spacer()
+
+                        Image(systemName: "chevron.right")
+                            .font(.caption)
+                            .foregroundColor(.white)
+                    }
+                    .padding(.vertical, 12)
+                    .padding(.horizontal, 16)
+                    .background(getCurrentEnergyColor().opacity(0.8))
+                    .cornerRadius(12)
+                }
+                .buttonStyle(PlainButtonStyle())
+
                 Divider()
 
-                // Active Focus Block (moved below current status)
+                // Active Focus Block (moved below learn more banner)
                 if let activeBlock = activeBlock {
                     // Active Focus Block Section with background and subtitle
                     VStack(spacing: 16) {
@@ -132,23 +168,27 @@ struct EnergyNowCard: View {
                                 .progressViewStyle(LinearProgressViewStyle(tint: .primaryRed))
                                 .scaleEffect(x: 1, y: 2, anchor: .center)
 
-                            // Action Buttons with increased spacing and size
-                            HStack(spacing: 20) {
+                            // Action Buttons aligned to progress bar edges
+                            HStack {
                                 Button("Complete") {
                                     focusBlockManager.stopFocusBlock(withId: activeBlock.id)
                                     HapticManager.shared.impact(style: .medium)
                                 }
                                 .buttonStyle(.borderedProminent)
-                                .controlSize(.regular)
+                                .controlSize(.large)
                                 .tint(.green)
+                                .frame(maxWidth: .infinity)
+
+                                Spacer()
 
                                 Button("Extend") {
                                     showExtendOptions = true
                                     HapticManager.shared.impact(style: .light)
                                 }
                                 .buttonStyle(.bordered)
-                                .controlSize(.regular)
+                                .controlSize(.large)
                                 .foregroundColor(.primaryRed)
+                                .frame(maxWidth: .infinity)
                                 .confirmationDialog(
                                     "Extend session by:",
                                     isPresented: $showExtendOptions,
@@ -198,75 +238,6 @@ struct EnergyNowCard: View {
                     .background(Color(.systemGray6).opacity(0.5))
                     .cornerRadius(12)
                 }
-                
-
-                // Sleep Quality Section
-                Button(action: {
-                    showingSleepDetailsSheet = true
-                    HapticManager.shared.impact(style: .light)
-                }) {
-                    HStack {
-                        Image(systemName: "moon.zzz")
-                            .font(.title3)
-                            .foregroundColor(.primaryRed)
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Sleep Quality Impact")
-                                .font(.subheadline)
-                                .fontWeight(.medium)
-                                .foregroundColor(.primary)
-
-                            Text("Learn how sleep quality influences your energy clock")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-
-                        Spacer()
-
-                        Image(systemName: "chevron.right")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                    .padding(.vertical, 12)
-                    .padding(.horizontal, 16)
-                    .background(Color(.systemGray6))
-                    .cornerRadius(12)
-                }
-                .buttonStyle(PlainButtonStyle())
-
-                // Bottom: Learn More About Energy Clock button (moved to bottom)
-                Button(action: {
-                    showingFullClock = true
-                    HapticManager.shared.impact(style: .light)
-                }) {
-                    HStack {
-                        Image(systemName: "clock.arrow.circlepath")
-                            .font(.title3)
-                            .foregroundColor(.white)
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Learn more about your energy clock")
-                                .font(.subheadline)
-                                .fontWeight(.medium)
-                                .foregroundColor(.white)
-
-                            Text("Discover your optimal times for different activities")
-                                .font(.caption)
-                                .foregroundColor(.white.opacity(0.8))
-                        }
-
-                        Spacer()
-
-                        Image(systemName: "chevron.right")
-                            .font(.caption)
-                            .foregroundColor(.white)
-                    }
-                    .padding(.vertical, 12)
-                    .padding(.horizontal, 16)
-                    .background(getCurrentEnergyColor().opacity(0.8))
-                    .cornerRadius(12)
-                }
-                .buttonStyle(PlainButtonStyle())
             }
             .padding(20)
         }
@@ -275,27 +246,15 @@ struct EnergyNowCard: View {
                 timeRemaining = max(0, activeBlock.actualEndTime.timeIntervalSince(Date()))
             }
         }
-        .sheet(isPresented: $showingFullClock) {
-            TCMEnergyClock(
+        .sheet(isPresented: $showingUnifiedLearnMore) {
+            UnifiedLearnMoreView(
+                selectedView: $selectedLearnMoreView,
                 currentTime: currentTime,
                 locationManager: locationManager,
                 focusBlockManager: focusBlockManager,
-                energyDisplayMode: energyDisplayMode,
-                autoSelectCurrentHour: true
+                healthKitManager: healthKitManager,
+                energyDisplayMode: energyDisplayMode
             )
-        }
-        .sheet(isPresented: $showingSleepDetailsSheet) {
-            NavigationView {
-                SleepView(healthKitManager: healthKitManager)
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .navigationBarTrailing) {
-                            Button("Done") {
-                                showingSleepDetailsSheet = false
-                            }
-                        }
-                    }
-            }
         }
     }
 
@@ -349,6 +308,58 @@ struct EnergyNowCard: View {
             return String(format: "%dm %02ds left", minutes, seconds)
         } else {
             return String(format: "%02ds left", seconds)
+        }
+    }
+}
+
+// MARK: - Unified Learn More View
+struct UnifiedLearnMoreView: View {
+    @Binding var selectedView: LearnMoreViewType
+    let currentTime: Date
+    let locationManager: LocationManager
+    let focusBlockManager: FocusBlockManager
+    let healthKitManager: HealthKitManager
+    let energyDisplayMode: Bool
+    @Environment(\.dismiss) private var dismiss
+    
+    var body: some View {
+        NavigationView {
+            VStack(spacing: 0) {
+                // Toggle Segmented Control
+                Picker("View Type", selection: $selectedView) {
+                    ForEach(LearnMoreViewType.allCases, id: \.self) { viewType in
+                        Text(viewType.rawValue).tag(viewType)
+                    }
+                }
+                .pickerStyle(SegmentedPickerStyle())
+                .padding()
+                
+                // Content based on selection
+                Group {
+                    switch selectedView {
+                    case .energyClock:
+                        TCMEnergyClock(
+                            currentTime: currentTime,
+                            locationManager: locationManager,
+                            focusBlockManager: focusBlockManager,
+                            energyDisplayMode: energyDisplayMode,
+                            autoSelectCurrentHour: true
+                        )
+                    case .sleepQuality:
+                        SleepView(healthKitManager: healthKitManager)
+                    }
+                }
+            }
+            .navigationTitle("Learn More")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Done") {
+                        dismiss()
+                    }
+                    .foregroundColor(.primaryRed)
+                }
+            }
         }
     }
 }

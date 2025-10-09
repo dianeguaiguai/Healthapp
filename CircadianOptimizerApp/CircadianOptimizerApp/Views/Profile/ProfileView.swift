@@ -19,24 +19,23 @@ struct ProfileView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 24) {
+            VStack(spacing: Spacing.lg) {
                 // Header
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: Spacing.sm) {
                     Text("Profile")
-                        .font(.largeTitle)
-                        .fontWeight(.bold)
+                        .font(.h1)
 
                     Text("Your personal dashboard and progress")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
+                        .font(.bodySecondary)
+                        .foregroundColor(.textSecondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 24)
+                .screenPadding()
                 .padding(.top, 20)
 
                 // User Info
                 CardView {
-                    VStack(spacing: 16) {
+                    VStack(spacing: Spacing.md) {
                         HStack {
                             ZStack {
                                 Circle()
@@ -44,23 +43,22 @@ struct ProfileView: View {
                                     .frame(width: 60, height: 60)
 
                                 Text(getUserInitials())
-                                    .font(.title2)
-                                    .fontWeight(.semibold)
+                                    .font(.h3)
                                     .foregroundColor(.primaryRed)
                             }
 
-                            VStack(alignment: .leading, spacing: 4) {
+                            VStack(alignment: .leading, spacing: Spacing.xs) {
                                 Text(getUserName())
-                                    .font(.headline)
+                                    .font(.h4)
 
                                 Text("Member since September 2025")
                                     .font(.caption)
-                                    .foregroundColor(.secondary)
+                                    .foregroundColor(.textSecondary)
                             }
 
                             Spacer()
 
-                            HStack(spacing: 12) {
+                            HStack(spacing: Spacing.md) {
                                 Button("Edit") {
                                     HapticManager.shared.impact(style: .light)
                                     showingEditProfile = true
@@ -82,15 +80,15 @@ struct ProfileView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 24)
+                .screenPadding()
 
                 // Goal Management Section
                 GoalManagementCard()
-                    .padding(.horizontal, 24)
+                    .screenPadding()
 
                 // Learning Journey Section
                 SimplifiedLearningJourneyCard()
-                    .padding(.horizontal, 24)
+                    .screenPadding()
 
             }
             .padding(.bottom, 100)

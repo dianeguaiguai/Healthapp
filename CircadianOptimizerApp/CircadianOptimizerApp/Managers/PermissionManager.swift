@@ -10,16 +10,33 @@ class PermissionManager: NSObject, ObservableObject {
     static let shared = PermissionManager()
     
     // MARK: - Published Properties
-    
-    @Published var notificationStatus: UNAuthorizationStatus = .notDetermined
-    @Published var locationStatus: CLAuthorizationStatus = .notDetermined
-    @Published var calendarStatus: EKAuthorizationStatus = .notDetermined
-    @Published var healthKitStatus: HKAuthorizationStatus = .notDetermined
+
+    @Published var notificationStatus: UNAuthorizationStatus = .notDetermined {
+        didSet {
+            AppLogger.debug("[PERMISSION_STATUS] notificationStatus changed: \(oldValue.rawValue) → \(notificationStatus.rawValue)", category: .general)
+        }
+    }
+    @Published var locationStatus: CLAuthorizationStatus = .notDetermined {
+        didSet {
+            AppLogger.debug("[PERMISSION_STATUS] locationStatus changed: \(oldValue.rawValue) → \(locationStatus.rawValue)", category: .general)
+        }
+    }
+    @Published var calendarStatus: EKAuthorizationStatus = .notDetermined {
+        didSet {
+            AppLogger.debug("[PERMISSION_STATUS] calendarStatus changed: \(oldValue.rawValue) → \(calendarStatus.rawValue)", category: .general)
+        }
+    }
+    @Published var healthKitStatus: HKAuthorizationStatus = .notDetermined {
+        didSet {
+            AppLogger.debug("[PERMISSION_STATUS] healthKitStatus changed: \(oldValue.rawValue) → \(healthKitStatus.rawValue)", category: .general)
+        }
+    }
     
     // MARK: - Permission Preferences (User's choice to enable/disable)
     
     @Published var notificationsEnabled: Bool {
-        didSet { 
+        didSet {
+            AppLogger.debug("[PERMISSION_STATE] notificationsEnabled changed: \(oldValue) → \(notificationsEnabled) [Thread: \(Thread.isMainThread ? "main" : "background")]", category: .general)
             UserDefaults.standard.set(notificationsEnabled, forKey: UserPreferencesManager.Keys.notificationsEnabled)
             if notificationsEnabled && notificationStatus == .notDetermined {
                 requestNotificationPermission()
@@ -28,7 +45,8 @@ class PermissionManager: NSObject, ObservableObject {
     }
     
     @Published var locationEnabled: Bool {
-        didSet { 
+        didSet {
+            AppLogger.debug("[PERMISSION_STATE] locationEnabled changed: \(oldValue) → \(locationEnabled) [Thread: \(Thread.isMainThread ? "main" : "background")]", category: .general)
             UserDefaults.standard.set(locationEnabled, forKey: UserPreferencesManager.Keys.locationEnabled)
             // Only request permission if user explicitly enables it
             if locationEnabled && locationStatus == .notDetermined {
@@ -38,7 +56,8 @@ class PermissionManager: NSObject, ObservableObject {
     }
     
     @Published var calendarEnabled: Bool {
-        didSet { 
+        didSet {
+            AppLogger.debug("[PERMISSION_STATE] calendarEnabled changed: \(oldValue) → \(calendarEnabled) [Thread: \(Thread.isMainThread ? "main" : "background")]", category: .general)
             UserDefaults.standard.set(calendarEnabled, forKey: UserPreferencesManager.Keys.calendarEnabled)
             if calendarEnabled && calendarStatus == .notDetermined {
                 requestCalendarPermission()
@@ -47,7 +66,8 @@ class PermissionManager: NSObject, ObservableObject {
     }
     
     @Published var healthKitEnabled: Bool {
-        didSet { 
+        didSet {
+            AppLogger.debug("[PERMISSION_STATE] healthKitEnabled changed: \(oldValue) → \(healthKitEnabled) [Thread: \(Thread.isMainThread ? "main" : "background")]", category: .general)
             UserDefaults.standard.set(healthKitEnabled, forKey: UserPreferencesManager.Keys.healthKitEnabled)
             if healthKitEnabled && healthKitStatus == .notDetermined {
                 requestHealthKitPermission()
@@ -78,11 +98,24 @@ class PermissionManager: NSObject, ObservableObject {
     }
     
     // MARK: - Private Properties
-    
+
     private let notificationCenter = UNUserNotificationCenter.current()
     private let locationManager = CLLocationManager()
     private let eventStore = EKEventStore()
     private let healthStore = HKHealthStore()
+
+    // Track if we're running in Simulator (EventKit/HealthKit have known issues)
+    private var isSimulator: Bool {
+        #if targetEnvironment(simulator)
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    // Defensive tracking to prevent spurious reverts in Simulator
+    private var calendarWasGranted = false
+    private var healthKitWasGranted = false
     
     // MARK: - Initialization
     
@@ -159,17 +192,53 @@ class PermissionManager: NSObject, ObservableObject {
     
     private func checkCalendarStatus() {
         DispatchQueue.main.async { [weak self] in
-            self?.calendarStatus = EKEventStore.authorizationStatus(for: .event)
+            guard let self = self else { return }
+            let currentStatus = EKEventStore.authorizationStatus(for: .event)
+
+            // DEFENSIVE: In Simulator, EventKit has a bug where status reverts to .notDetermined
+            // even after being granted. Once we've seen .authorized or .fullAccess, don't revert.
+            if self.isSimulator && self.calendarWasGranted {
+                if currentStatus == .notDetermined || currentStatus == .denied {
+                    AppLogger.warning("[SIMULATOR_BUG] Calendar status attempted to revert from granted to \(currentStatus.rawValue) - BLOCKED", category: .general)
+                    return // Don't update status - keep the granted one
+                }
+            }
+
+            // Track if calendar was ever granted
+            if currentStatus == .fullAccess || currentStatus == .authorized || currentStatus == .writeOnly {
+                self.calendarWasGranted = true
+            }
+
+            self.calendarStatus = currentStatus
         }
     }
     
     private func checkHealthKitStatus() {
         DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
             guard let sleepType = HKObjectType.categoryType(forIdentifier: .sleepAnalysis) else {
-                self?.healthKitStatus = .notDetermined
+                self.healthKitStatus = .notDetermined
                 return
             }
-            self?.healthKitStatus = self?.healthStore.authorizationStatus(for: sleepType) ?? .notDetermined
+
+            let currentStatus = self.healthStore.authorizationStatus(for: sleepType)
+
+            // DEFENSIVE: In Simulator, HealthKit has a bug where it returns .sharingDenied
+            // even when permissions are granted in Settings. Once we've seen .sharingAuthorized,
+            // don't revert to denied.
+            if self.isSimulator && self.healthKitWasGranted {
+                if currentStatus == .sharingDenied || currentStatus == .notDetermined {
+                    AppLogger.warning("[SIMULATOR_BUG] HealthKit status attempted to revert from granted to \(currentStatus.rawValue) - BLOCKED", category: .general)
+                    return // Don't update status - keep the granted one
+                }
+            }
+
+            // Track if HealthKit was ever granted
+            if currentStatus == .sharingAuthorized {
+                self.healthKitWasGranted = true
+            }
+
+            self.healthKitStatus = currentStatus
         }
     }
     
@@ -180,18 +249,17 @@ class PermissionManager: NSObject, ObservableObject {
             DispatchQueue.main.async {
                 if granted {
                     self?.notificationStatus = .authorized
-                    // Auto-enable notifications when permission is granted
                     self?.notificationsEnabled = true
-                    UserDefaults.standard.synchronize() // Force immediate save
-                    
+                    AppLogger.info("[PERMISSION] Notification permission granted and enabled", category: .general)
+
                     // Force UI update
                     self?.objectWillChange.send()
-                    
-                    // Trigger immediate notification scheduling
+
+                    // Schedule notifications since feature is now enabled
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                         NotificationManager.shared.scheduleSmartNotifications()
                     }
-                    
+
                     AppLogger.success("Notification permission granted", category: .general)
                 } else {
                     self?.notificationStatus = .denied
@@ -210,13 +278,13 @@ class PermissionManager: NSObject, ObservableObject {
     }
     
     // MARK: - Location Permission Delegate
-    
+
     func locationManager(_ manager: CLLocationManager, didChangeAuthorization status: CLAuthorizationStatus) {
         DispatchQueue.main.async { [weak self] in
             self?.locationStatus = status
-            // Auto-enable location services when permission is granted
             if status == .authorizedWhenInUse || status == .authorizedAlways {
                 self?.locationEnabled = true
+                AppLogger.info("[PERMISSION] Location permission granted and enabled", category: .general)
                 // Force UI update
                 self?.objectWillChange.send()
             }
@@ -226,16 +294,22 @@ class PermissionManager: NSObject, ObservableObject {
     func requestCalendarPermission() {
         eventStore.requestFullAccessToEvents { [weak self] granted, error in
             DispatchQueue.main.async {
+                guard let self = self else { return }
                 if granted {
-                    self?.calendarStatus = .fullAccess
-                    // Auto-enable calendar sync when permission is granted
-                    self?.calendarEnabled = true
-                    UserDefaults.standard.synchronize() // Force immediate save
+                    self.calendarWasGranted = true  // Track that permission was granted
+                    self.calendarStatus = .fullAccess
+                    self.calendarEnabled = true
+
+                    if self.isSimulator {
+                        AppLogger.warning("[SIMULATOR] Calendar permission granted - Note: Simulator has EventKit bugs that may cause permission to appear revoked. Test on real device for accurate behavior.", category: .general)
+                    }
+
+                    AppLogger.info("[PERMISSION] Calendar permission granted and sync enabled", category: .general)
                     // Force UI update
-                    self?.objectWillChange.send()
+                    self.objectWillChange.send()
                     AppLogger.success("Calendar permission granted", category: .general)
                 } else {
-                    self?.calendarStatus = .denied
+                    self.calendarStatus = .denied
                     // Gracefully handle denial - focus blocks still work without calendar sync
                     ErrorHandler.handleSilently(.calendarPermissionDenied, category: .general) {
                         // User can still create focus blocks without calendar sync
@@ -254,22 +328,44 @@ class PermissionManager: NSObject, ObservableObject {
             }
             return
         }
-        
-        guard let sleepType = HKObjectType.categoryType(forIdentifier: .sleepAnalysis) else {
-            AppLogger.error("Failed to create sleep analysis type", category: .health)
+
+        // Request all health data types that the app uses
+        guard let sleepType = HKObjectType.categoryType(forIdentifier: .sleepAnalysis),
+              let hrvType = HKObjectType.quantityType(forIdentifier: .heartRateVariabilitySDNN),
+              let restingHRType = HKObjectType.quantityType(forIdentifier: .restingHeartRate),
+              let activeEnergyType = HKObjectType.quantityType(forIdentifier: .activeEnergyBurned) else {
+            AppLogger.error("Failed to create HealthKit object types", category: .health)
             return
         }
-        healthStore.requestAuthorization(toShare: nil, read: [sleepType]) { [weak self] success, error in
+
+        let typesToRead: Set<HKObjectType> = [sleepType, hrvType, restingHRType, activeEnergyType]
+
+        healthStore.requestAuthorization(toShare: nil, read: typesToRead) { [weak self] success, error in
             DispatchQueue.main.async {
+                guard let self = self else { return }
                 if success {
-                    self?.healthKitStatus = .sharingAuthorized
-                    // Auto-enable HealthKit when permission is granted
-                    self?.healthKitEnabled = true
+                    self.healthKitWasGranted = true  // Track that permission was granted
+                    self.healthKitStatus = .sharingAuthorized
+                    self.healthKitEnabled = true
+
+                    // Sync with HealthKitManager singleton and trigger data load
+                    HealthKitManager.shared.authorizationStatus = .sharingAuthorized
+                    HealthKitManager.shared.loadHealthData()
+
+                    if self.isSimulator {
+                        AppLogger.warning("[SIMULATOR] HealthKit permission granted - Note: Simulator has HealthKit bugs. Authorization status may show as 'denied' even when granted. Test on real device for accurate behavior.", category: .health)
+                    }
+
+                    AppLogger.info("[PERMISSION] HealthKit permission granted and enabled", category: .health)
                     // Force UI update
-                    self?.objectWillChange.send()
+                    self.objectWillChange.send()
                     AppLogger.success("HealthKit permission granted", category: .health)
                 } else {
-                    self?.healthKitStatus = .sharingDenied
+                    self.healthKitStatus = .sharingDenied
+
+                    // Sync with HealthKitManager singleton
+                    HealthKitManager.shared.authorizationStatus = .sharingDenied
+
                     // Gracefully handle denial with fallback option
                     ErrorHandler.handleSilently(.healthKitPermissionDenied, category: .health) {
                         // User can still use manual sleep entry
@@ -281,19 +377,19 @@ class PermissionManager: NSObject, ObservableObject {
     }
     
     // MARK: - Computed Properties for UI
-    
+
     var isNotificationAuthorized: Bool {
         return notificationStatus == .authorized && notificationsEnabled
     }
-    
+
     var isLocationAuthorized: Bool {
         return (locationStatus == .authorizedWhenInUse || locationStatus == .authorizedAlways) && locationEnabled
     }
-    
+
     var isCalendarAuthorized: Bool {
         return (calendarStatus == .fullAccess || calendarStatus == .writeOnly) && calendarEnabled
     }
-    
+
     var isHealthKitAuthorized: Bool {
         return healthKitStatus == .sharingAuthorized && healthKitEnabled
     }

@@ -9,21 +9,20 @@ struct GoalManagementCard: View {
 
     var body: some View {
         CardView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: Spacing.md) {
                 // Header
                 HStack {
                     Image(systemName: "target")
                         .foregroundColor(.primaryRed)
-                        .font(.title3)
+                        .font(.h4)
 
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: Spacing.xs) {
                         Text("Your Goals")
-                            .font(.headline)
-                            .fontWeight(.semibold)
+                            .font(.h4)
 
                         Text(goalManager.selectedGoals.isEmpty ? "Set your objectives" : "\(goalManager.selectedGoals.count) active goal\(goalManager.selectedGoals.count == 1 ? "" : "s")")
                             .font(.caption)
-                            .foregroundColor(.secondary)
+                            .foregroundColor(.textSecondary)
                     }
 
                     Spacer()
@@ -34,31 +33,17 @@ struct GoalManagementCard: View {
                         showingGoalSelection = true
                     }) {
                         Image(systemName: "chevron.right")
-                            .foregroundColor(.secondary)
+                            .foregroundColor(.textSecondary)
                             .font(.caption)
                     }
                 }
 
                 // Current Goals Display
                 if goalManager.selectedGoals.isEmpty {
-                    // No goals set
-                    VStack(spacing: 12) {
-                        Image(systemName: "target")
-                            .font(.system(size: 40))
-                            .foregroundColor(.gray.opacity(0.5))
-
-                        Text("No Goals Set")
-                            .font(.subheadline)
-                            .fontWeight(.semibold)
-                            .foregroundColor(.secondary)
-
-                        Text("Tap to select goals and track your progress")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                            .multilineTextAlignment(.center)
+                    // No goals set - use EmptyStateView
+                    EmptyStateView.noGoals {
+                        showingGoalSelection = true
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
                 } else {
                     // Show goals with progress
                     VStack(alignment: .leading, spacing: 12) {

@@ -11,10 +11,10 @@ struct SmartActionsSection: View {
 
     var body: some View {
         CardView {
-            VStack(spacing: 16) {
+            VStack(spacing: Spacing.md) {
                 HStack {
                     Label("Today's Suggestions", systemImage: "lightbulb.fill")
-                        .font(.headline)
+                        .font(.h4)
                         .foregroundColor(.primaryRed)
                     
                     Spacer()
@@ -35,21 +35,20 @@ struct SmartActionsSection: View {
                     HapticManager.shared.impact(style: .medium)
                     onCreateBlock()
                 }) {
-                    HStack(spacing: 12) {
+                    HStack(spacing: Spacing.md) {
                         Image(systemName: "calendar.badge.plus")
-                            .font(.title3)
+                            .font(.h4)
                             .foregroundColor(.primaryRed)
 
-                        VStack(alignment: .leading, spacing: 4) {
+                        VStack(alignment: .leading, spacing: Spacing.xs) {
                             Text("Create Focus Block")
-                                .font(.headline)
-                                .fontWeight(.semibold)
-                                .foregroundColor(.primary)
+                                .font(.h4)
+                                .foregroundColor(.textPrimary)
                                 .fixedSize(horizontal: false, vertical: true)
 
                             Text("Schedule your next focus session")
                                 .font(.caption)
-                                .foregroundColor(.secondary)
+                                .foregroundColor(.textSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
 
@@ -57,17 +56,17 @@ struct SmartActionsSection: View {
 
                         Image(systemName: "chevron.right")
                             .font(.caption)
-                            .foregroundColor(.secondary)
+                            .foregroundColor(.textSecondary)
                     }
-                    .foregroundColor(.primary)
-                    .padding(.vertical, 12)
-                    .padding(.horizontal, 16)
-                    .background(Color.primaryRed.opacity(0.1))
+                    .foregroundColor(.textPrimary)
+                    .padding(.vertical, Spacing.md)
+                    .padding(.horizontal, Spacing.md)
+                    .background(Color.primaryRedLight)
                     .cornerRadius(12)
                 }
                 .buttonStyle(PlainButtonStyle())
 
-                VStack(spacing: 12) {
+                VStack(spacing: Spacing.md) {
                     ForEach(getSmartSuggestions(), id: \.id) { suggestion in
                         SmartSuggestionRow(
                             suggestion: suggestion,
@@ -78,26 +77,23 @@ struct SmartActionsSection: View {
                     }
 
                     if getSmartSuggestions().isEmpty {
-                        VStack(spacing: 8) {
+                        VStack(spacing: Spacing.sm) {
                             Image(systemName: "moon.stars.fill")
-                                .font(.title2)
-                                .foregroundColor(.secondary)
+                                .font(.h3)
+                                .foregroundColor(.textTertiary)
                             Text("Great day! No more optimal times today.")
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
+                                .font(.bodySecondary)
+                                .foregroundColor(.textSecondary)
                             Text("Check back tomorrow for new suggestions.")
                                 .font(.caption)
-                                .foregroundColor(.secondary)
+                                .foregroundColor(.textSecondary)
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 20)
+                        .padding(.vertical, Spacing.lg)
                     }
                 }
-                
-                // Energy Alignment Banner - Moved to bottom
-                EnergyAlignmentBanner()
             }
-            .padding(20)
+            .cardPadding()
         }
     }
 
@@ -120,7 +116,7 @@ struct SmartActionsSection: View {
     private func getSmartSuggestions() -> [SuggestedFocusBlock] {
         // Use centralized ScheduleManager for consistent suggestion logic
         // This ensures Home and Schedule pages show the same suggestions
-        let calendarManager = CalendarManager()
+        let calendarManager = CalendarManager.shared
 
         // Get all suggestions from ScheduleManager (includes sleep time filtering)
         let allSuggestions = ScheduleManager.getSuggestedFocusBlocks(
@@ -141,51 +137,6 @@ struct SmartActionsSection: View {
     
 }
 
-// MARK: - Energy Alignment Banner
-struct EnergyAlignmentBanner: View {
-    @EnvironmentObject var focusBlockManager: FocusBlockManager
-    @State private var showingDetailedSchedule = false
-    
-    var body: some View {
-        Button(action: {
-            showingDetailedSchedule = true
-            HapticManager.shared.impact(style: .light)
-        }) {
-            HStack(spacing: 12) {
-                Image(systemName: "target")
-                    .font(.title3)
-                    .foregroundColor(.emeraldGreen)
-                
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Learn more about your Energy alignment")
-                        .font(.subheadline)
-                        .fontWeight(.semibold)
-                        .foregroundColor(.primary)
-                        .multilineTextAlignment(.leading)
-                    
-                    Text("See how your activities match your energy levels")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                        .multilineTextAlignment(.leading)
-                }
-                
-                Spacer()
-                
-                Image(systemName: "chevron.right")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .background(Color.emeraldGreen.opacity(0.1))
-            .cornerRadius(12)
-        }
-        .buttonStyle(PlainButtonStyle())
-        .sheet(isPresented: $showingDetailedSchedule) {
-            EnergyActivityOptimizationModal()
-        }
-    }
-}
 
 
 // MARK: - Energy Activity Optimization Modal

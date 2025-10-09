@@ -380,8 +380,8 @@ struct TCMRealTimeClockPointer: View {
             ZStack {
                 // Hour hand (时针) - color matches current hour's energy level
                 TCMClockHandPath(radius: radius, lengthRatio: 0.40, width: 6, color: getCurrentHourEnergyColor(hour: hour), angle: angleForHour(hour: hour, minute: minute))
-                // Minute hand (分针) - black color
-                TCMClockHandPath(radius: radius, lengthRatio: 0.65, width: 4, color: .black, angle: angleForMinute(minute: minute, second: second))
+                // Minute hand (分针) - grey color, shorter length
+                TCMClockHandPath(radius: radius, lengthRatio: 0.55, width: 4, color: .gray, angle: angleForMinute(minute: minute, second: second))
                 // Second hand (秒针) - REMOVED for cleaner display
                 /*
                 TCMSecondHandPath(radius: radius, lengthRatio: 0.85, color: .gray.opacity(0.6), angle: angleForSecond(second: second))
@@ -1024,14 +1024,13 @@ struct TCMEnergyLegend: View {
                 Spacer()
             }
 
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 2), spacing: 6) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3), spacing: 6) {
                 TCMEnergyLegendItem(color: .red, label: "Very High")
                 TCMEnergyLegendItem(color: .orange, label: "High")
                 TCMEnergyLegendItem(color: .yellow, label: "Medium-High")
                 TCMEnergyLegendItem(color: .green, label: "Medium")
                 TCMEnergyLegendItem(color: .cyan, label: "Medium-Low")
                 TCMEnergyLegendItem(color: .blue, label: "Low")
-                TCMEnergyLegendItem(color: .blue.opacity(0.6), label: "Very Low")
             }
         }
         .font(.caption2)
@@ -1051,6 +1050,7 @@ struct TCMEnergyLegendItem: View {
                 .font(.caption2)
                 .fontWeight(.medium)
                 .foregroundColor(.primary)
+            Spacer()
         }
     }
 }

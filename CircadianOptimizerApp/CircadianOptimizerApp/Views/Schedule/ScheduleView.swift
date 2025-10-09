@@ -89,167 +89,84 @@ struct ScheduleView: View {
                         .font(.headline)
                         .padding(.horizontal, 24)
 
-                    if selectedDay == 0 && !PermissionManager.shared.calendarEnabled && calendarManager.authorizationStatus != .fullAccess && calendarManager.authorizationStatus != .writeOnly {
-                        CardView {
-                            VStack(spacing: 12) {
-                                Image(systemName: "calendar.badge.minus")
-                                    .font(.title)
-                                    .foregroundColor(.secondary)
-                                Text("Calendar Sync Disabled")
-                                    .font(.headline)
-                                    .foregroundColor(.primary)
-                                Text("Focus blocks won't sync to your calendar. Enable in Profile > Preferences > Calendar Sync")
+                    // Info banner: Calendar sync status (non-blocking)
+                    if selectedDay == 0 && !PermissionManager.shared.calendarEnabled {
+                        HStack(spacing: 12) {
+                            Image(systemName: "info.circle.fill")
+                                .foregroundColor(.blue)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Calendar Sync Off")
                                     .font(.caption)
+                                    .fontWeight(.medium)
+                                Text("Focus blocks won't appear in Calendar.app")
+                                    .font(.caption2)
                                     .foregroundColor(.secondary)
-                                    .multilineTextAlignment(.center)
                             }
-                            .padding()
+                            Spacer()
                         }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .background(Color.blue.opacity(0.1))
+                        .cornerRadius(8)
                         .padding(.horizontal, 24)
                     } else if selectedDay == 0 && calendarManager.authorizationStatus == .denied {
+                        HStack(spacing: 12) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundColor(.orange)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Calendar Access Denied")
+                                    .font(.caption)
+                                    .fontWeight(.medium)
+                                Text("Can't show calendar events. Focus blocks still work!")
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary)
+                            }
+                            Spacer()
+                            Button("Settings") {
+                                if let settingsUrl = URL(string: UIApplication.openSettingsURLString) {
+                                    UIApplication.shared.open(settingsUrl)
+                                }
+                            }
+                            .font(.caption)
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .background(Color.orange.opacity(0.1))
+                        .cornerRadius(8)
+                        .padding(.horizontal, 24)
+                    }
+
+                    // Always show schedule (focus blocks + calendar events if available)
+                    let schedule = selectedDay == 0 ? getUnifiedSchedule() : getTomorrowSchedule()
+                    if schedule.isEmpty {
                         CardView {
                             VStack(spacing: 12) {
-                                Image(systemName: "calendar.badge.exclamationmark")
+                                Image(systemName: selectedDay == 0 ? "calendar" : "calendar.badge.plus")
                                     .font(.title)
-                                    .foregroundColor(.orange)
-                                Text("Calendar Access Denied")
+                                    .foregroundColor(.secondary)
+                                Text(selectedDay == 0 ? "No events today" : "Plan your tomorrow")
                                     .font(.headline)
-                                Text("Enable calendar access in Settings to view events and sync focus blocks")
+                                Text(selectedDay == 0 ? "Your schedule is clear!" : "Add focus blocks for better preparation")
                                     .font(.caption)
                                     .foregroundColor(.secondary)
                                     .multilineTextAlignment(.center)
-
-                                Button("Open Settings") {
-                                    if let settingsUrl = URL(string: UIApplication.openSettingsURLString) {
-                                        UIApplication.shared.open(settingsUrl)
-                                    }
-                                }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 20)
                         }
                         .padding(.horizontal, 24)
                     } else {
-                        let schedule = selectedDay == 0 ? getUnifiedSchedule() : getTomorrowSchedule()
-                        if schedule.isEmpty {
-                            CardView {
-                                VStack(spacing: 12) {
-                                    Image(systemName: selectedDay == 0 ? "calendar" : "calendar.badge.plus")
-                                        .font(.title)
-                                        .foregroundColor(.secondary)
-                                    Text(selectedDay == 0 ? "No events today" : "Plan your tomorrow")
-                                        .font(.headline)
-                                    Text(selectedDay == 0 ? "Your schedule is clear!" : "Add focus blocks for better preparation")
-                                        .font(.caption)
-                                        .foregroundColor(.secondary)
-                                        .multilineTextAlignment(.center)
-                                }
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 20)
-                            }
-                            .padding(.horizontal, 24)
-                        } else {
-                            LazyVStack(spacing: 8) {
-                                ForEach(schedule, id: \.id) { item in
-                                    // Phase 4: Uses @EnvironmentObject for focusBlockManager
-                                    ScheduleItemView(
-                                        item: item,
-                                        currentTime: currentTime,
-                                        energyDisplayMode: energyDisplayMode
-                                    )
-                                }
-                            }
-                            .padding(.horizontal, 24)
-                        }
-                    }
-                }
-
-                // Available Suggestions Section
-                VStack(alignment: .leading, spacing: 16) {
-                    Text("Available Suggestions")
-                        .font(.headline)
-                        .padding(.horizontal, 24)
-
-                    let availableSuggestions = getAvailableSuggestions(for: selectedDay)
-
-                    if availableSuggestions.isEmpty {
-                        // Empty state
-                        VStack(spacing: 12) {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.title2)
-                                .foregroundColor(.emeraldGreen)
-
-                            Text("No Available Suggestions")
-                                .font(.headline)
-                                .foregroundColor(.primary)
-
-                            Text("All optimal time slots are either occupied or have passed. Check back later or view tomorrow's suggestions.")
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
-                                .multilineTextAlignment(.center)
-                        }
-                        .padding(.vertical, 32)
-                        .padding(.horizontal, 24)
-                        .frame(maxWidth: .infinity)
-                    } else {
                         LazyVStack(spacing: 8) {
-                            ForEach(availableSuggestions, id: \.id) { block in
+                            ForEach(schedule, id: \.id) { item in
                                 // Phase 4: Uses @EnvironmentObject for focusBlockManager
-                                FocusBlockSuggestionCard(
-                                    block: block,
+                                ScheduleItemView(
+                                    item: item,
                                     currentTime: currentTime,
-                                    energyDisplayMode: energyDisplayMode,
-                                    onAdd: { suggestion in
-                                        HapticManager.shared.impact(style: .medium)
-                                        let config = SmartFocusBlockCreatorConfig(
-                                            preselectedType: ActivityTypeMapper.focusType(for: suggestion.activityType),
-                                            preferredStartTime: suggestion.startTime,
-                                            source: .suggestion(suggestion),
-                                            context: .quickCreate
-                                        )
-                                        pendingCreatorConfig = config
-                                        creatorConfig = config
-                                        showingSmartCreator = true
-                                    }
+                                    energyDisplayMode: energyDisplayMode
                                 )
                             }
-                        }
-                        .padding(.horizontal, 24)
-                    }
-                }
-
-
-
-
-                // Caffeine Timing Alert
-                if let caffeineWarning = getCaffeineTimingWarning() {
-                    VStack(alignment: .leading, spacing: 16) {
-                        Text("Caffeine Timing")
-                            .font(.headline)
-                            .padding(.horizontal, 24)
-
-                        CardView {
-                            HStack(spacing: 16) {
-                                Image(systemName: "cup.and.saucer.fill")
-                                    .font(.title2)
-                                    .foregroundColor(.orange)
-                                    .frame(width: 32)
-
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(caffeineWarning)
-                                        .font(.subheadline)
-                                        .foregroundColor(.primary)
-
-                                    Text(getOptimalCaffeineWindow())
-                                        .font(.caption)
-                                        .foregroundColor(.secondary)
-                                }
-
-                                Spacer()
-                            }
-                            .padding()
                         }
                         .padding(.horizontal, 24)
                     }
@@ -267,7 +184,6 @@ struct ScheduleView: View {
             currentTime = Date()
         }
         .onAppear {
-            calendarManager.requestCalendarAccess()
             loadDismissedConflicts()
         }
         .sheet(isPresented: $showingSmartCreator) {
@@ -1593,7 +1509,7 @@ struct ScheduleView: View {
     
     private func createContextAwareConfig() -> SmartFocusBlockCreatorConfig {
         let activeBlock = focusBlockManager.getActiveBlock()
-        let calendarManager = CalendarManager()
+        let calendarManager = CalendarManager.shared
         let targetDate = selectedDay == 0 ? currentTime : Calendar.current.date(byAdding: .day, value: 1, to: currentTime) ?? currentTime
         let targetEvents = selectedDay == 0 ? calendarManager.todayEvents.filter { !$0.isAllDay } : []
         

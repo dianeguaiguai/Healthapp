@@ -17,7 +17,7 @@ struct FocusBlockSuggestionCard: View {
     }
 
     private var conflict: ConflictEvaluation {
-        let calendarManager = focusBlockManager.calendarManager ?? CalendarManager()
+        let calendarManager = focusBlockManager.calendarManager ?? CalendarManager.shared
         return ConflictEvaluator.evaluate(
             start: block.startTime,
             duration: block.duration,

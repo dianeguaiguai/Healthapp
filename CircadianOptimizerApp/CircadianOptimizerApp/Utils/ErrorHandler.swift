@@ -256,39 +256,47 @@ struct EmptyStateView: View {
     }
 
     var body: some View {
-        VStack(spacing: 24) {
+        VStack(spacing: Spacing.lg) {
+            // Icon
             Image(systemName: icon)
                 .font(.system(size: 60))
-                .foregroundColor(.gray.opacity(0.5))
-
-            VStack(spacing: 12) {
+                .foregroundColor(.textTertiary)
+            
+            // Content
+            VStack(spacing: Spacing.sm) {
                 Text(title)
-                    .font(.title2)
-                    .fontWeight(.semibold)
-
-                Text(message)
-                    .font(.body)
-                    .foregroundColor(.secondary)
+                    .font(.h3)
+                    .foregroundColor(.textPrimary)
                     .multilineTextAlignment(.center)
-                    .padding(.horizontal, 32)
+                
+                Text(message)
+                    .font(.bodySecondary)
+                    .foregroundColor(.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(nil)
             }
-
+            
+            // Action Button (if provided)
             if let actionTitle = actionTitle, let action = action {
-                Button(action: action) {
+                Button(action: {
+                    HapticManager.shared.impact(style: .light)
+                    action()
+                }) {
                     Text(actionTitle)
-                        .font(.headline)
+                        .font(.button)
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                        .background(Color.primaryRed)
-                        .cornerRadius(12)
+                        .padding(.vertical, Spacing.md)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12)
+                                .fill(Color.primaryRed)
+                        )
                 }
-                .padding(.horizontal, 32)
-                .padding(.top, 8)
+                .padding(.horizontal, Spacing.xl)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(.systemBackground))
+        .padding(Spacing.xl)
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -336,6 +344,50 @@ extension EmptyStateView {
             message: "Enable HealthKit access to automatically track sleep, or enter your sleep schedule manually.",
             actionTitle: "Enter Sleep Schedule",
             action: onManualEntry
+        )
+    }
+    
+    /// Empty state for insufficient data in coach tab
+    static func insufficientData(blocksCompleted: Int, requiredBlocks: Int = 5) -> EmptyStateView {
+        EmptyStateView(
+            icon: "chart.line.uptrend.xyaxis",
+            title: "Building Your Insights",
+            message: "Complete \(requiredBlocks) focus blocks with feedback to see personalized insights and recommendations",
+            actionTitle: nil,
+            action: nil
+        )
+    }
+    
+    /// Empty state for no energy data
+    static func noEnergyData(onAdd: @escaping () -> Void) -> EmptyStateView {
+        EmptyStateView(
+            icon: "battery.25",
+            title: "No Energy Data",
+            message: "Start tracking your energy levels to see patterns and get personalized recommendations",
+            actionTitle: "Start Tracking",
+            action: onAdd
+        )
+    }
+    
+    /// Empty state for no notifications
+    static func noNotifications(onEnable: @escaping () -> Void) -> EmptyStateView {
+        EmptyStateView(
+            icon: "bell.slash",
+            title: "Notifications Disabled",
+            message: "Enable notifications to get reminders for optimal focus times and energy dips",
+            actionTitle: "Enable Notifications",
+            action: onEnable
+        )
+    }
+    
+    /// Empty state for no calendar events
+    static func noCalendarEvents(onSync: @escaping () -> Void) -> EmptyStateView {
+        EmptyStateView(
+            icon: "calendar",
+            title: "No Calendar Events",
+            message: "Sync your calendar to get smart scheduling recommendations and avoid conflicts",
+            actionTitle: "Sync Calendar",
+            action: onSync
         )
     }
 }

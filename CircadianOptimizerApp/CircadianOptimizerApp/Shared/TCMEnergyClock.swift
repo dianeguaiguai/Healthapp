@@ -37,16 +37,6 @@ struct TCMEnergyClock: View {
                 .padding(.top, 20)
 
                 ZStack {
-                // Sun-based background circle with day/night coloring
-                SunBasedBackgroundCircle(
-                    sunrise: locationManager.sunrise,
-                    sunset: locationManager.sunset,
-                    currentTime: currentTime,
-                    clockRadius: 120
-                )
-                .frame(width: 260, height: 260)
-                .padding(.top, 16)
-
                 TCMClockTickMarksView(radius: 120)
                 TCMClockMinuteTickMarksView(radius: 100)
                 TCMClockMinuteLabelsView(radius: 90)
@@ -70,15 +60,6 @@ struct TCMEnergyClock: View {
                     .onTapGesture {
                         selectedHour = selectedHour == hour ? nil : hour
                     }
-                }
-
-                // Sunrise and Sunset markers
-                if let sunrise = locationManager.sunrise, let sunset = locationManager.sunset {
-                    SunriseSunsetMarkers(
-                        sunrise: sunrise,
-                        sunset: sunset,
-                        clockRadius: 120
-                    )
                 }
 
                 // Current time indicator with enhanced styling

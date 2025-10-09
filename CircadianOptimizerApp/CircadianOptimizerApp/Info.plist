@@ -10,5 +10,9 @@
 	<string>Circadian Optimizer needs full calendar access to create, read, and manage focus block events in your calendar.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Circadian Optimizer needs location access to calculate sunrise and sunset times for your location, which helps optimize your daily energy schedule.</string>
+	<key>NSHealthShareUsageDescription</key>
+	<string>Circadian Optimizer needs access to your sleep data from Apple Health to provide personalized energy recommendations based on your actual sleep patterns.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>Circadian Optimizer would like to update your health data with focus session information.</string>
 </dict>
 </plist>

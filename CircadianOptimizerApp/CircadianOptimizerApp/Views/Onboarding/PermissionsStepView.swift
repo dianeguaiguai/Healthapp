@@ -32,7 +32,27 @@ struct PermissionsStepView: View {
                         .padding(.horizontal, 16)
                 }
                 .padding(.top, 60)
-                
+
+                // Simulator Warning
+                #if targetEnvironment(simulator)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundColor(.orange)
+                        Text("Running in Simulator")
+                            .font(.headline)
+                            .foregroundColor(.orange)
+                    }
+                    Text("Calendar and HealthKit permissions have known issues in iOS Simulator. For accurate permission testing, please use a real device.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                .padding()
+                .background(Color.orange.opacity(0.1))
+                .cornerRadius(12)
+                .padding(.horizontal, 24)
+                #endif
+
                 // Permission Cards
                 VStack(spacing: 16) {
                     // Notifications Permission
@@ -50,7 +70,7 @@ struct PermissionsStepView: View {
                             }
                         }
                     )
-                    
+
                     // HealthKit Permission
                     PermissionCard(
                         icon: "heart.fill",
@@ -66,7 +86,7 @@ struct PermissionsStepView: View {
                             }
                         }
                     )
-                    
+
                     // Calendar Permission
                     PermissionCard(
                         icon: "calendar",
@@ -82,7 +102,7 @@ struct PermissionsStepView: View {
                             }
                         }
                     )
-                    
+
                     // Location Permission
                     PermissionCard(
                         icon: "location.fill",

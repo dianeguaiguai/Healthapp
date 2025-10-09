@@ -7,32 +7,40 @@ import Combine
 // Handles EventKit integration, calendar permissions, and focus block synchronization
 
 class CalendarManager: ObservableObject {
+    static let shared = CalendarManager()
+
     private let eventStore = EKEventStore()
     private let permissionManager = PermissionManager.shared
 
     @Published var todayEvents: [EKEvent] = []
 
-    init() {
+    private init() {
         // Use PermissionManager as the single source of truth for calendar status
         // No need to maintain separate authorizationStatus
-        
-        // Load events if permission is already granted
-        if authorizationStatus == .fullAccess || authorizationStatus == .authorized {
-            loadTodayEvents()
-        }
-        
+
+        // Don't load on init - wait for permission status to be confirmed
+        // This prevents race conditions and unnecessary loads
+
         // Observe permission changes to reload events when permission is granted
+        // Debounce aggressively to prevent spam (1 second)
         permissionManager.$calendarStatus
+            .debounce(for: .seconds(1), scheduler: DispatchQueue.main)
+            .removeDuplicates()
             .sink { [weak self] status in
+                AppLogger.debug("[CALENDAR_LOAD] Permission status changed to: \(status.rawValue)", category: .calendar)
                 if status == .fullAccess || status == .authorized {
+                    AppLogger.info("[CALENDAR_LOAD] Loading events due to permission grant", category: .calendar)
                     self?.loadTodayEvents()
                 } else {
-                    self?.todayEvents = []
+                    AppLogger.debug("[CALENDAR_LOAD] Clearing events due to permission revoked", category: .calendar)
+                    DispatchQueue.main.async {
+                        self?.todayEvents = []
+                    }
                 }
             }
             .store(in: &cancellables)
     }
-    
+
     private var cancellables = Set<AnyCancellable>()
     
     // Computed property that gets status from PermissionManager
@@ -54,9 +62,11 @@ class CalendarManager: ObservableObject {
     }
 
     private func loadTodayEvents() {
+        AppLogger.debug("[CALENDAR_LOAD] loadTodayEvents() called", category: .calendar)
+
         // Verify we have permission before attempting to fetch
         guard authorizationStatus == .fullAccess || authorizationStatus == .authorized else {
-            AppLogger.warning("Cannot load calendar events - permission not granted (status: \(authorizationStatus.rawValue))", category: .calendar)
+            AppLogger.warning("[CALENDAR_LOAD] Skipping load - permission not granted (status: \(authorizationStatus.rawValue))", category: .calendar)
             DispatchQueue.main.async {
                 self.todayEvents = []
             }
@@ -66,15 +76,17 @@ class CalendarManager: ObservableObject {
         let calendar = Calendar.current
         let startOfDay = calendar.startOfDay(for: Date())
         guard let endOfDay = calendar.date(byAdding: .day, value: 1, to: startOfDay) else {
-            AppLogger.error("Failed to calculate end of day", category: .calendar)
+            AppLogger.error("[CALENDAR_LOAD] Failed to calculate end of day", category: .calendar)
             return
         }
+
+        AppLogger.debug("[CALENDAR_LOAD] Fetching events from \(startOfDay) to \(endOfDay)", category: .calendar)
 
         // Fetch events (permission already verified above)
         let predicate = eventStore.predicateForEvents(withStart: startOfDay, end: endOfDay, calendars: nil)
         let events = eventStore.events(matching: predicate)
 
-        AppLogger.info("Loaded \(events.count) calendar events for today", category: .calendar)
+        AppLogger.info("[CALENDAR_LOAD] Successfully loaded \(events.count) calendar events", category: .calendar)
 
         DispatchQueue.main.async {
             self.todayEvents = events

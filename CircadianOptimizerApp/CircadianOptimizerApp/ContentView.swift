@@ -13,7 +13,7 @@ struct ContentView: View {
     @State private var isFirstTime = UserDefaults.standard.bool(forKey: "hasCompletedOnboarding") == false
     @StateObject private var locationManager = LocationManager()
     @StateObject private var focusBlockManager = FocusBlockManager()
-    @StateObject private var calendarManager = CalendarManager()
+    @ObservedObject private var calendarManager = CalendarManager.shared
 
     var body: some View {
         Group {
