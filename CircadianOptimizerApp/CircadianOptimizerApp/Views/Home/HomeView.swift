@@ -120,10 +120,11 @@ struct HomeView: View {
             // Phase 4: Uses @EnvironmentObject for focusBlockManager
             SmartFocusBlockCreator(
                 calendarManager: CalendarManager.shared,
-                config: pendingCreatorConfig ?? creatorConfig
+                config: pendingCreatorConfig ?? createContextAwareConfig()
             )
             .onAppear {
-                print("🔍 [HomeView] Sheet appeared with config context: \(pendingCreatorConfig?.context ?? creatorConfig.context)")
+                let finalConfig = pendingCreatorConfig ?? createContextAwareConfig()
+                print("🔍 [HomeView] Sheet appeared with config context: \(finalConfig.context)")
                 // Clear pending config after use
                 pendingCreatorConfig = nil
             }

@@ -23,6 +23,7 @@ enum LogCategory: String {
     case performance = "Performance"
     case preferences = "Preferences"
     case insights = "Insights"
+    case goals = "Goals"
     case general = "General"
 }
 

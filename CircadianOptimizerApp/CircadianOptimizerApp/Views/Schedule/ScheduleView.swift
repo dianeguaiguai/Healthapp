@@ -56,6 +56,10 @@ struct ScheduleView: View {
                     }
                     .pickerStyle(SegmentedPickerStyle())
                     .padding(.horizontal, 24)
+                    .onChange(of: selectedDay) {
+                        // Update creatorConfig when day changes to ensure correct context
+                        creatorConfig = createContextAwareConfig()
+                    }
 
                     Text(formatDate(selectedDay == 0 ? currentTime : Calendar.current.date(byAdding: .day, value: 1, to: currentTime) ?? currentTime))
                         .font(.subheadline)
@@ -178,7 +182,7 @@ struct ScheduleView: View {
             currentTime = Date()
             loadDismissedConflicts() // Check for day changes
         }
-        .onChange(of: focusBlockManager.feedbackTrigger) { _ in
+        .onChange(of: focusBlockManager.feedbackTrigger) {
             // Update currentTime immediately when focus blocks change
             // This ensures completed blocks are greyed out immediately
             currentTime = Date()
@@ -190,12 +194,13 @@ struct ScheduleView: View {
             // Phase 4: Uses @EnvironmentObject for focusBlockManager
             SmartFocusBlockCreator(
                 calendarManager: calendarManager,
-                config: pendingCreatorConfig ?? creatorConfig,
+                config: pendingCreatorConfig ?? createContextAwareConfig(),
                 energyDisplayMode: energyDisplayMode,
                 now: currentTime
             )
             .onAppear {
-                print("🔍 [ScheduleView] Sheet appeared with config context: \(pendingCreatorConfig?.context ?? creatorConfig.context)")
+                let finalConfig = pendingCreatorConfig ?? createContextAwareConfig()
+                print("🔍 [ScheduleView] Sheet appeared with config context: \(finalConfig.context)")
                 // Clear pending config after use
                 pendingCreatorConfig = nil
             }
@@ -1510,7 +1515,7 @@ struct ScheduleView: View {
     private func createContextAwareConfig() -> SmartFocusBlockCreatorConfig {
         let activeBlock = focusBlockManager.getActiveBlock()
         let calendarManager = CalendarManager.shared
-        let targetDate = selectedDay == 0 ? currentTime : Calendar.current.date(byAdding: .day, value: 1, to: currentTime) ?? currentTime
+        _ = selectedDay == 0 ? currentTime : Calendar.current.date(byAdding: .day, value: 1, to: currentTime) ?? currentTime
         let targetEvents = selectedDay == 0 ? calendarManager.todayEvents.filter { !$0.isAllDay } : []
         
         // Debug logging

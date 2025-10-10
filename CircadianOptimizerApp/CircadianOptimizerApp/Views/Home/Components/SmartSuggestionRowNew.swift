@@ -95,8 +95,14 @@ struct SmartSuggestionRowNew: View {
                 } else if suggestion.isQuickAction {
                     Button(action: onQuickAction) {
                         HStack {
-                            Image(systemName: "play.fill")
-                            Text("Start Now")
+                            // Check if this is an extension action
+                            if case .extendCurrent = suggestion.action {
+                                Image(systemName: "arrow.right.circle.fill")
+                                Text("Extend")
+                            } else {
+                                Image(systemName: "play.fill")
+                                Text("Start Now")
+                            }
                         }
                         .font(.subheadline)
                         .fontWeight(.semibold)
@@ -139,11 +145,12 @@ struct SmartSuggestionRowNew: View {
     }
     
     private var energyScoreColor: Color {
+        // Match PerformanceBadge color system for consistency
         switch suggestion.energyScore {
-        case 90...100: return .green
-        case 80..<90: return .blue
-        case 70..<80: return .orange
-        default: return .red
+        case 80...100: return .emeraldGreen    // Excellent match
+        case 60..<80: return .orange           // Good/Fair match
+        case 40..<60: return .orange           // Fair match
+        default: return .red                   // Poor match
         }
     }
     

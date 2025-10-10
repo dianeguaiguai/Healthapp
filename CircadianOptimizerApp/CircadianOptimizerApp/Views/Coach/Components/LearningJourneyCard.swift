@@ -5,6 +5,7 @@ import SwiftUI
 /// Bridges the gap between Profile learning stage and Coach insights
 struct LearningJourneyCard: View {
     @EnvironmentObject var focusBlockManager: FocusBlockManager
+    @State private var lastUpdateTime = Date()
     @EnvironmentObject var energyProfileManager: EnergyProfileManager
     
     var body: some View {
@@ -91,7 +92,7 @@ struct LearningJourneyCard: View {
                             .fontWeight(.semibold)
                             .foregroundColor(.primary)
                         
-                        Text(journeyData.nextMilestone.description)
+                        Text(journeyData.nextMilestone.displayDescription)
                             .font(.caption)
                             .foregroundColor(.secondary)
                             .lineLimit(2)
@@ -163,6 +164,10 @@ struct LearningJourneyCard: View {
             }
             .padding(20)
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("FocusBlocksChanged"))) { _ in
+            // Force refresh when focus blocks change
+            lastUpdateTime = Date()
+        }
     }
     
     // MARK: - Helper Functions
@@ -172,7 +177,7 @@ struct LearningJourneyCard: View {
             $0.status == .completed && $0.reportedEnergyLevel != nil 
         }
         
-        // Use quality assessment for better baseline establishment
+        // Use quality assessment with error handling
         let qualityAssessment = QualityAssessmentEngine.assessQuality(blocks: completedBlocks)
         
         // Determine current stage based on quality assessment
@@ -185,7 +190,7 @@ struct LearningJourneyCard: View {
         )
         
         // Determine next milestone based on quality requirements
-        let nextMilestone = QualityAssessmentEngine.getDetailedMilestone(
+        let nextMilestone = QualityAssessmentEngine.getNextMilestone(
             stage: currentStage,
             assessment: qualityAssessment
         )
@@ -197,6 +202,10 @@ struct LearningJourneyCard: View {
             activeHours: qualityAssessment.timeDistribution
         )
         
+        // Log cache statistics for monitoring
+        let cacheStats = QualityAssessmentEngine.getCacheStatistics()
+        AppLogger.debug("Learning Journey Cache Stats: \(cacheStats.description)", category: .goals)
+        
         return LearningJourneyData(
             currentStage: currentStage,
             progressPercentage: progressPercentage,
@@ -205,54 +214,11 @@ struct LearningJourneyCard: View {
         )
     }
     
-    private func calculateStageProgress(stage: LearningJourneyStage, totalFeedback: Int, activeHours: Int) -> Int {
-        switch stage {
-        case .newcomer:
-            return min(100, (totalFeedback * 20)) // 5 feedback = 100%
-        case .beginner:
-            let baseProgress = 20 + ((totalFeedback - 3) * 4) // 3-10 feedback range
-            return min(100, baseProgress)
-        case .intermediate:
-            let baseProgress = 40 + ((totalFeedback - 10) * 2) // 10-20 feedback range
-            return min(100, baseProgress)
-        case .advanced:
-            let baseProgress = 60.0 + (Double(totalFeedback - 20) * 1.5) // 20-50 feedback range
-            return min(100, Int(baseProgress))
-        case .expert:
-            let baseProgress = 80.0 + (Double(totalFeedback - 50) * 0.5) // 50+ feedback
-            return min(100, Int(baseProgress))
-        }
-    }
+    // Old method removed - now using QualityAssessmentEngine for consistent calculations
     
-    private func getNextMilestone(currentStage: LearningJourneyStage, totalFeedback: Int) -> Milestone {
-        switch currentStage {
-        case .newcomer:
-            return Milestone(
-                title: "Complete 3 Focus Blocks",
-                description: "Submit feedback for 3 completed focus blocks to unlock personalized recommendations"
-            )
-        case .beginner:
-            return Milestone(
-                title: "Track 5 Different Hours",
-                description: "Complete focus blocks across 5 different hours to improve time-based predictions"
-            )
-        case .intermediate:
-            return Milestone(
-                title: "Reach 20 Feedback Submissions",
-                description: "Submit 20 feedback entries to unlock advanced performance insights"
-            )
-        case .advanced:
-            return Milestone(
-                title: "Master 12 Hour Periods",
-                description: "Complete focus blocks across 12 different hours to become an expert"
-            )
-        case .expert:
-            return Milestone(
-                title: "Maintain Excellence",
-                description: "Continue providing feedback to refine recommendations for other users"
-            )
-        }
-    }
+    // Old getNextMilestone method removed - now using QualityAssessmentEngine.getNextMilestone
+    
+    // Old method removed - now using QualityAssessmentEngine.getDetailedMilestone for consistent calculations
     
     private func calculateRecommendationImpacts(stage: LearningJourneyStage, totalFeedback: Int, activeHours: Int) -> [RecommendationImpact] {
         var impacts: [RecommendationImpact] = []
@@ -293,7 +259,7 @@ struct LearningJourneyCard: View {
 struct LearningJourneyData {
     let currentStage: LearningJourneyStage
     let progressPercentage: Int
-    let nextMilestone: Milestone
+    let nextMilestone: UnifiedMilestone
     let recommendationImpacts: [RecommendationImpact]
 }
 
@@ -337,10 +303,7 @@ enum LearningJourneyStage: String, CaseIterable, Equatable {
     }
 }
 
-struct Milestone {
-    let title: String
-    let description: String
-}
+// Milestone struct removed - now using UnifiedMilestone from Models/UnifiedMilestone.swift
 
 struct RecommendationImpact {
     let title: String

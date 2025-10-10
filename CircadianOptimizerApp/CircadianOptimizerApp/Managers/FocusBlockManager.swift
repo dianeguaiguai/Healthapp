@@ -12,6 +12,7 @@ class FocusBlockManager: ObservableObject {
     var calendarManager: CalendarManager?
     var healthKitManager: HealthKitManager? // For sleep-adjusted energy predictions
     var feedbackManager: FeedbackManager? // For triggering feedback checks
+    var energyScoringEngine: EnergyScoringEngine? // For minute-level energy precision
 
     // Energy profile management
     @Published var energyProfiles: [Int: EnergyProfile] = [:]
@@ -712,6 +713,7 @@ class FocusBlockManager: ObservableObject {
             }
             
             // Post notification for GoalManager to check baseline establishment
+            AppLogger.debug("Posting FocusBlocksChanged notification after stopping focus block", category: .goals)
             NotificationCenter.default.post(name: NSNotification.Name("FocusBlocksChanged"), object: nil)
         }
 
@@ -1187,6 +1189,7 @@ class FocusBlockManager: ObservableObject {
             saveFocusBlocks()
             
             // Post notification for GoalManager to check baseline establishment
+            AppLogger.debug("Posting FocusBlocksChanged notification after submitting energy feedback", category: .goals)
             NotificationCenter.default.post(name: NSNotification.Name("FocusBlocksChanged"), object: nil)
 
             // Create comprehensive FeedbackDataPoint with all metadata
@@ -1395,6 +1398,19 @@ class FocusBlockManager: ObservableObject {
         activityEnergyScoreCache[cacheKey] = (finalScore, Date())
 
         return finalScore
+    }
+
+    /// Get activity-specific energy score at exact time (minute-level precision)
+    /// This provides smoother energy transitions throughout the hour
+    func getUserActivityEnergyScore(for activityType: FocusBlockType, at time: Date) -> Double {
+        if let engine = energyScoringEngine {
+            // Use EnergyScoringEngine for minute-level interpolation
+            return engine.getUserActivityEnergyScore(for: activityType, at: time)
+        } else {
+            // Fallback to hour-level if engine not available
+            let hour = Calendar.current.component(.hour, from: time)
+            return getUserActivityEnergyScore(for: activityType, hour: hour)
+        }
     }
 
     // MARK: - Onboarding Data Integration

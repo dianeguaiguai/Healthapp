@@ -22,13 +22,18 @@ class GoalManager: ObservableObject {
         static let lastWeeklyUpdate = "lastWeeklyGoalUpdate"
     }
 
-    private let minimumBlocksForBaseline = 5
+    // Removed hard-coded minimumBlocksForBaseline - now using QualityConfiguration
 
     // MARK: - Initialization
 
     private init() {
         loadGoals()
         loadProgresses()
+        
+        // Validate and fix any data integrity issues on startup
+        DispatchQueue.main.async {
+            self.validateAndFixGoalData()
+        }
     }
 
     // MARK: - Setup
@@ -76,21 +81,36 @@ class GoalManager: ObservableObject {
 
     /// Check if baseline can be established for a goal (requires quality focus blocks)
     func canEstablishBaseline(for goal: UserGoal) -> Bool {
-        guard let focusBlockManager = focusBlockManager else { return false }
+        guard let focusBlockManager = focusBlockManager else { 
+            AppLogger.warning("No focus block manager available for baseline check", category: .goals)
+            return false 
+        }
+        
         let completedBlocks = focusBlockManager.focusBlocks.filter {
             $0.status == .completed && $0.reportedEnergyLevel != nil
         }
         
         // Use quality assessment to ensure meaningful baseline
         let qualityAssessment = QualityAssessmentEngine.assessQuality(blocks: completedBlocks)
-        return qualityAssessment.tier1Eligible // Requires 3+ quality blocks with 2+ hours
+        
+        AppLogger.debug("Baseline eligibility check for \(goal.rawValue): tier1Eligible=\(qualityAssessment.tier1Eligible)", category: .goals)
+        return qualityAssessment.tier1Eligible // Uses QualityConfiguration.tier1Requirements
     }
 
     /// Establish baseline metrics for a goal
     func checkAndEstablishBaseline(for goal: UserGoal) {
-        guard var progress = goalProgresses[goal], !progress.baselineEstablished else { return }
-        guard canEstablishBaseline(for: goal) else { return }
+        guard var progress = goalProgresses[goal], !progress.baselineEstablished else { 
+            AppLogger.debug("Baseline already established or no progress found for goal: \(goal.rawValue)", category: .goals)
+            return 
+        }
+        
+        guard canEstablishBaseline(for: goal) else { 
+            AppLogger.debug("Cannot establish baseline yet for goal: \(goal.rawValue)", category: .goals)
+            return 
+        }
 
+        AppLogger.info("Establishing baseline for goal: \(goal.rawValue)", category: .goals)
+        
         let baseline = calculateBaselineMetrics()
         progress.baselineEstablished = true
         progress.baselineDate = Date()
@@ -99,24 +119,41 @@ class GoalManager: ObservableObject {
 
         goalProgresses[goal] = progress
         saveProgresses()
+        
+        // Force UI update
+        DispatchQueue.main.async {
+            self.objectWillChange.send()
+        }
 
-        AppLogger.success("Baseline established for goal: \(goal.rawValue)", category: .general)
+        AppLogger.success("Baseline established for goal: \(goal.rawValue)", category: .goals)
     }
 
     /// Get baseline progress for display
     func getBaselineProgress(for goal: UserGoal) -> (current: Int, required: Int) {
         guard let focusBlockManager = focusBlockManager else {
-            return (current: 0, required: 3) // Minimum 3 quality blocks
+            AppLogger.warning("No focus block manager available for baseline progress", category: .goals)
+            return (current: 0, required: QualityConfiguration.shared.tier1Requirements.blocks)
         }
+        
         let completedBlocks = focusBlockManager.focusBlocks.filter {
             $0.status == .completed && $0.reportedEnergyLevel != nil
         }
         
-        // Use quality assessment for progress tracking
-        let qualityAssessment = QualityAssessmentEngine.assessQuality(blocks: completedBlocks)
-        let required = qualityAssessment.tier1Eligible ? 3 : 3 // Always require 3 quality blocks minimum
+        AppLogger.debug("Baseline Progress Calculation for \(goal.rawValue):", category: .goals)
+        AppLogger.debug("  Total completed blocks with feedback: \(completedBlocks.count)", category: .goals)
         
-        return (current: min(qualityAssessment.qualityBlocks, required), required: required)
+        // Use quality assessment for progress tracking with error handling
+        let qualityAssessment = QualityAssessmentEngine.assessQuality(blocks: completedBlocks)
+        let config = QualityConfiguration.shared
+        let required = config.tier1Requirements.blocks // Use configuration for required blocks
+        let current = min(qualityAssessment.qualityBlocks, required)
+        
+        AppLogger.debug("  Quality blocks: \(qualityAssessment.qualityBlocks)", category: .goals)
+        AppLogger.debug("  Required: \(required) (from config)", category: .goals)
+        AppLogger.debug("  Current progress: \(current)/\(required)", category: .goals)
+        AppLogger.debug("  Tier 1 eligible: \(qualityAssessment.tier1Eligible)", category: .goals)
+        
+        return (current: current, required: required)
     }
 
     // MARK: - Metrics Calculation
@@ -499,6 +536,7 @@ class GoalManager: ObservableObject {
         // Update progress when focus blocks change
         NotificationCenter.default.publisher(for: NSNotification.Name("FocusBlocksChanged"))
             .sink { [weak self] _ in
+                AppLogger.debug("GoalManager received FocusBlocksChanged notification", category: .goals)
                 self?.updateAllGoalProgress()
                 self?.checkAndEstablishBaselinesForAllGoals()
             }
@@ -506,8 +544,47 @@ class GoalManager: ObservableObject {
     }
 
     private func checkAndEstablishBaselinesForAllGoals() {
+        AppLogger.debug("Checking baseline establishment for \(selectedGoals.count) selected goals", category: .goals)
         for goal in selectedGoals {
+            AppLogger.debug("Checking baseline for goal: \(goal.rawValue)", category: .goals)
             checkAndEstablishBaseline(for: goal)
+        }
+    }
+
+    // MARK: - Data Validation
+
+    /// Validates and fixes goal progress data integrity
+    func validateAndFixGoalData() {
+        AppLogger.info("Validating goal progress data integrity", category: .goals)
+        
+        for (goal, progress) in goalProgresses {
+            var needsUpdate = false
+            var updatedProgress = progress
+            
+            // Check for inconsistent baseline state
+            if progress.baselineEstablished && progress.baselineMetrics == nil {
+                AppLogger.warning("Baseline marked as established but no baseline metrics found for \(goal.rawValue). Fixing...", category: .goals)
+                updatedProgress.baselineEstablished = false
+                updatedProgress.baselineDate = nil
+                needsUpdate = true
+            }
+            
+            // Check if baseline should be established but isn't
+            if !progress.baselineEstablished && canEstablishBaseline(for: goal) {
+                AppLogger.info("Found goal that should have baseline established: \(goal.rawValue). Establishing now...", category: .goals)
+                checkAndEstablishBaseline(for: goal)
+                continue // Skip the rest of the validation for this goal since it was just established
+            }
+            
+            if needsUpdate {
+                goalProgresses[goal] = updatedProgress
+                AppLogger.info("Fixed data integrity issue for goal: \(goal.rawValue)", category: .goals)
+            }
+        }
+        
+        if goalProgresses.values.contains(where: { $0.baselineEstablished && $0.baselineMetrics == nil }) {
+            saveProgresses()
+            AppLogger.info("Saved corrected goal progress data", category: .goals)
         }
     }
 
@@ -518,5 +595,37 @@ class GoalManager: ObservableObject {
         goalProgresses.removeAll()
         saveGoals()
         saveProgresses()
+        
+        // Clear quality assessment cache when resetting goals
+        QualityAssessmentEngine.clearCache()
+        AppLogger.info("Goals reset and quality assessment cache cleared", category: .goals)
+    }
+    
+    // MARK: - Cache Management
+    
+    /// Get quality assessment cache statistics
+    func getCacheStatistics() -> CacheStatistics {
+        return QualityAssessmentEngine.getCacheStatistics()
+    }
+    
+    /// Clear quality assessment cache
+    func clearQualityCache() {
+        QualityAssessmentEngine.clearCache()
+        AppLogger.info("Quality assessment cache cleared from GoalManager", category: .goals)
+    }
+    
+    /// Refresh quality assessment cache for current focus blocks
+    func refreshQualityCache() {
+        guard let focusBlockManager = focusBlockManager else {
+            AppLogger.warning("Cannot refresh cache: no focus block manager available", category: .goals)
+            return
+        }
+        
+        let completedBlocks = focusBlockManager.focusBlocks.filter {
+            $0.status == .completed && $0.reportedEnergyLevel != nil
+        }
+        
+        QualityAssessmentEngine.refreshCache(for: completedBlocks)
+        AppLogger.info("Quality assessment cache refreshed for \(completedBlocks.count) blocks", category: .goals)
     }
 }

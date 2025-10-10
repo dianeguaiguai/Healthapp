@@ -70,6 +70,9 @@ struct AchievementStatsCard: View {
                     )
                 }
                 .frame(height: 70)
+                
+                // Quality Requirements Info
+                QualityRequirementsBanner()
             }
             .padding(20)
         }
@@ -82,21 +85,31 @@ struct AchievementStatsCard: View {
     // MARK: - Helper Functions
 
     private func getCompletedBlocksCount() -> Int {
-        return focusBlockManager.focusBlocks.filter { $0.status == .completed }.count
+        let completedBlocks = focusBlockManager.focusBlocks.filter {
+            $0.status == .completed && $0.reportedEnergyLevel != nil
+        }
+        let qualityAssessment = QualityAssessmentEngine.assessQuality(blocks: completedBlocks)
+        return qualityAssessment.qualityBlocks
     }
 
     private func getEnergyOptimizationScore() -> Int {
         let completedBlocks = focusBlockManager.focusBlocks.filter {
             $0.status == .completed && $0.reportedEnergyLevel != nil
         }
+        
+        // Use quality assessment to get only quality blocks for energy score
+        let qualityBlocks = completedBlocks.filter { block in
+            let duration = block.actualDuration ?? block.duration
+            return Int(duration / 60) >= QualityConfiguration.shared.minimumDurationMinutes
+        }
 
-        guard !completedBlocks.isEmpty else { return 0 }
+        guard !qualityBlocks.isEmpty else { return 0 }
 
         // Calculate alignment score: how well activities match energy levels
         var totalAlignmentScore = 0.0
         var scoredBlocks = 0
 
-        for block in completedBlocks {
+        for block in qualityBlocks {
             let hour = Calendar.current.component(.hour, from: block.startTime)
             let tcmEnergy = focusBlockManager.getTCMEnergyScore(for: hour)
             let reportedEnergy = Double(block.reportedEnergyLevel ?? 0)
@@ -343,7 +356,11 @@ struct AchievementStatsDetailModal: View {
     // MARK: - Helper Functions
 
     private func getCompletedBlocksCount() -> Int {
-        return focusBlockManager.focusBlocks.filter { $0.status == .completed }.count
+        let completedBlocks = focusBlockManager.focusBlocks.filter {
+            $0.status == .completed && $0.reportedEnergyLevel != nil
+        }
+        let qualityAssessment = QualityAssessmentEngine.assessQuality(blocks: completedBlocks)
+        return qualityAssessment.qualityBlocks
     }
 
     private func getInProgressBlocksCount() -> Int {

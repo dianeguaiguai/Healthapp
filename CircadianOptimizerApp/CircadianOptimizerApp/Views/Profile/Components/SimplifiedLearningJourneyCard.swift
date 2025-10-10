@@ -5,6 +5,7 @@ import SwiftUI
 struct SimplifiedLearningJourneyCard: View {
     @EnvironmentObject var focusBlockManager: FocusBlockManager
     @State private var showingDetailModal = false
+    @State private var lastUpdateTime = Date()
 
     var body: some View {
         let journeyData = calculateLearningJourney()
@@ -94,6 +95,10 @@ struct SimplifiedLearningJourneyCard: View {
             LearningJourneyDetailModal()
                 .environmentObject(focusBlockManager)
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("FocusBlocksChanged"))) { _ in
+            // Force refresh when focus blocks change
+            lastUpdateTime = Date()
+        }
     }
 
     // MARK: - Helper Functions
@@ -103,7 +108,7 @@ struct SimplifiedLearningJourneyCard: View {
             $0.status == .completed && $0.reportedEnergyLevel != nil
         }
 
-        // Use quality assessment for better baseline establishment
+        // Use quality assessment with error handling
         let qualityAssessment = QualityAssessmentEngine.assessQuality(blocks: completedBlocks)
         
         // Determine current stage based on quality assessment
@@ -121,6 +126,10 @@ struct SimplifiedLearningJourneyCard: View {
             assessment: qualityAssessment
         )
 
+        // Log cache statistics for monitoring
+        let cacheStats = QualityAssessmentEngine.getCacheStatistics()
+        AppLogger.debug("Learning Journey Cache Stats: \(cacheStats.description)", category: .goals)
+
         return SimplifiedLearningJourneyData(
             currentStage: currentStage,
             progressPercentage: progressPercentage,
@@ -130,39 +139,7 @@ struct SimplifiedLearningJourneyCard: View {
         )
     }
 
-    private func calculateStageProgress(stage: LearningJourneyStage, totalFeedback: Int, activeHours: Int) -> Int {
-        switch stage {
-        case .newcomer:
-            return min(100, (totalFeedback * 33)) // 3 feedback = 100%
-        case .beginner:
-            let baseProgress = ((totalFeedback - 3) * 14) // 3-10 feedback range
-            return min(100, baseProgress)
-        case .intermediate:
-            let baseProgress = ((totalFeedback - 10) * 10) // 10-20 feedback range
-            return min(100, baseProgress)
-        case .advanced:
-            let baseProgress = Int((Double(totalFeedback - 20) / 30.0) * 100) // 20-50 feedback range
-            return min(100, baseProgress)
-        case .expert:
-            let baseProgress = min(100, ((totalFeedback - 50) * 2)) // 50+ feedback
-            return min(100, baseProgress)
-        }
-    }
-
-    private func getNextMilestone(currentStage: LearningJourneyStage, totalFeedback: Int) -> SimplifiedMilestone {
-        switch currentStage {
-        case .newcomer:
-            return SimplifiedMilestone(title: "Complete 3 Focus Blocks")
-        case .beginner:
-            return SimplifiedMilestone(title: "Reach 10 Feedback Submissions")
-        case .intermediate:
-            return SimplifiedMilestone(title: "Reach 20 Feedback Submissions")
-        case .advanced:
-            return SimplifiedMilestone(title: "Reach 50 Feedback Submissions")
-        case .expert:
-            return SimplifiedMilestone(title: "Maintain Excellence")
-        }
-    }
+    // Old methods removed - now using QualityAssessmentEngine for consistent calculations
 }
 
 // MARK: - Simplified Models
@@ -170,14 +147,12 @@ struct SimplifiedLearningJourneyCard: View {
 struct SimplifiedLearningJourneyData {
     let currentStage: LearningJourneyStage
     let progressPercentage: Int
-    let nextMilestone: SimplifiedMilestone
+    let nextMilestone: UnifiedMilestone
     let totalFeedback: Int
     let activeHours: Int
 }
 
-struct SimplifiedMilestone {
-    let title: String
-}
+// SimplifiedMilestone removed - now using UnifiedMilestone
 
 // MARK: - Learning Journey Detail Modal
 /// Full detailed view accessed from simplified card
@@ -341,10 +316,11 @@ struct LearningJourneyDetailModal: View {
             currentStage = .newcomer
         }
 
-        let progressPercentage = calculateStageProgress(
+        // Use QualityAssessmentEngine for consistent calculations
+        let qualityAssessment = QualityAssessmentEngine.assessQuality(blocks: completedBlocks)
+        let progressPercentage = QualityAssessmentEngine.calculateStageProgress(
             stage: currentStage,
-            totalFeedback: totalFeedback,
-            activeHours: activeHours
+            assessment: qualityAssessment
         )
 
         let nextMilestone = getDetailedMilestone(currentStage: currentStage)
@@ -358,20 +334,7 @@ struct LearningJourneyDetailModal: View {
         )
     }
 
-    private func calculateStageProgress(stage: LearningJourneyStage, totalFeedback: Int, activeHours: Int) -> Int {
-        switch stage {
-        case .newcomer:
-            return min(100, (totalFeedback * 33))
-        case .beginner:
-            return min(100, ((totalFeedback - 3) * 14))
-        case .intermediate:
-            return min(100, ((totalFeedback - 10) * 10))
-        case .advanced:
-            return min(100, Int((Double(totalFeedback - 20) / 30.0) * 100))
-        case .expert:
-            return min(100, ((totalFeedback - 50) * 2))
-        }
-    }
+    // Old method removed - now using QualityAssessmentEngine for consistent calculations
 
     private func getDetailedMilestone(currentStage: LearningJourneyStage) -> DetailedMilestone {
         switch currentStage {

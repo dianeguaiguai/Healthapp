@@ -5,16 +5,9 @@ import Foundation
 
 struct QualityAssessmentEngine {
     
-    // MARK: - Quality Thresholds
+    // MARK: - Configuration
     
-    /// Minimum duration for a focus block to be considered quality (in minutes)
-    static let minimumDurationMinutes = 15
-    
-    /// Minimum duration for high-quality focus blocks (in minutes)
-    static let highQualityDurationMinutes = 25
-    
-    /// Minimum duration for expert-level focus blocks (in minutes)
-    static let expertDurationMinutes = 30
+    private static let config = QualityConfiguration.shared
     
     // MARK: - Quality Assessment
     
@@ -22,6 +15,53 @@ struct QualityAssessmentEngine {
     /// - Parameter blocks: Array of completed focus blocks with energy feedback
     /// - Returns: Quality assessment with tier information
     static func assessQuality(blocks: [FocusBlockManager.FocusBlock]) -> QualityAssessment {
+        // Try to get from cache first
+        if let cachedAssessment = QualityAssessmentCache.shared.getCachedAssessment(for: blocks) {
+            return cachedAssessment
+        }
+        
+        // Perform assessment with error handling
+        let result = performQualityAssessment(blocks: blocks)
+        let assessment = result.getAssessmentOrFallback()
+        
+        // Cache the result
+        QualityAssessmentCache.shared.storeAssessment(assessment, for: blocks)
+        
+        return assessment
+    }
+    
+    /// Internal method that performs the actual quality assessment with error handling
+    /// - Parameter blocks: Array of completed focus blocks with energy feedback
+    /// - Returns: Result containing QualityAssessment or error
+    private static func performQualityAssessment(blocks: [FocusBlockManager.FocusBlock]) -> Result<QualityAssessment, QualityAssessmentError> {
+        do {
+            // Validate configuration first
+            try QualityAssessmentErrorHandler.validateConfiguration()
+            
+            // Validate input data
+            try QualityAssessmentErrorHandler.validateFocusBlocks(blocks)
+            
+            // Perform assessment
+            let assessment = try calculateQualityAssessment(blocks: blocks)
+            
+            AppLogger.debug("Quality assessment completed successfully for \(blocks.count) blocks", category: .goals)
+            return .success(assessment)
+            
+        } catch let error as QualityAssessmentError {
+            QualityAssessmentErrorHandler.handleError(error, context: "QualityAssessmentEngine.assessQuality")
+            return .failure(error)
+        } catch {
+            let wrappedError = QualityAssessmentError.calculationError("Unexpected error: \(error.localizedDescription)")
+            QualityAssessmentErrorHandler.handleError(wrappedError, context: "QualityAssessmentEngine.assessQuality")
+            return .failure(wrappedError)
+        }
+    }
+    
+    /// Internal method that performs the actual quality calculations
+    /// - Parameter blocks: Array of validated focus blocks
+    /// - Returns: QualityAssessment
+    /// - Throws: QualityAssessmentError if calculation fails
+    private static func calculateQualityAssessment(blocks: [FocusBlockManager.FocusBlock]) throws -> QualityAssessment {
         let qualityBlocks = filterQualityBlocks(blocks)
         let highQualityBlocks = filterHighQualityBlocks(blocks)
         let expertQualityBlocks = filterExpertQualityBlocks(blocks)
@@ -30,7 +70,12 @@ struct QualityAssessmentEngine {
         let activityVariety = calculateActivityVariety(blocks)
         let temporalSpread = calculateTemporalSpread(blocks)
         
-        return QualityAssessment(
+        // Validate calculated values
+        guard timeDistribution >= 0 && activityVariety >= 0 && temporalSpread >= 0 else {
+            throw QualityAssessmentError.calculationError("Invalid calculated metrics: timeDistribution=\(timeDistribution), activityVariety=\(activityVariety), temporalSpread=\(temporalSpread)")
+        }
+        
+        let assessment = QualityAssessment(
             totalBlocks: blocks.count,
             qualityBlocks: qualityBlocks.count,
             highQualityBlocks: highQualityBlocks.count,
@@ -38,10 +83,25 @@ struct QualityAssessmentEngine {
             timeDistribution: timeDistribution,
             activityVariety: activityVariety,
             temporalSpread: temporalSpread,
-            tier1Eligible: qualityBlocks.count >= 3 && timeDistribution >= 2,
-            tier2Eligible: highQualityBlocks.count >= 5 && timeDistribution >= 3 && activityVariety >= 2 && temporalSpread >= 2,
-            tier3Eligible: expertQualityBlocks.count >= 8 && timeDistribution >= 4 && activityVariety >= 3 && temporalSpread >= 3
+            tier1Eligible: qualityBlocks.count >= config.tier1Requirements.blocks && timeDistribution >= config.tier1Requirements.hours,
+            tier2Eligible: highQualityBlocks.count >= config.tier2Requirements.blocks && timeDistribution >= config.tier2Requirements.hours && activityVariety >= config.tier2Requirements.variety && temporalSpread >= config.tier2Requirements.spread,
+            tier3Eligible: expertQualityBlocks.count >= config.tier3Requirements.blocks && timeDistribution >= config.tier3Requirements.hours && activityVariety >= config.tier3Requirements.variety && temporalSpread >= config.tier3Requirements.spread
         )
+        
+        // Debug logging
+        AppLogger.debug("Quality Assessment Results:", category: .goals)
+        AppLogger.debug("  Total Blocks: \(assessment.totalBlocks)", category: .goals)
+        AppLogger.debug("  Quality Blocks (15+ min): \(assessment.qualityBlocks)", category: .goals)
+        AppLogger.debug("  High Quality Blocks (25+ min): \(assessment.highQualityBlocks)", category: .goals)
+        AppLogger.debug("  Expert Quality Blocks (30+ min): \(assessment.expertQualityBlocks)", category: .goals)
+        AppLogger.debug("  Time Distribution (hours): \(assessment.timeDistribution)", category: .goals)
+        AppLogger.debug("  Activity Variety: \(assessment.activityVariety)", category: .goals)
+        AppLogger.debug("  Temporal Spread (days): \(assessment.temporalSpread)", category: .goals)
+        AppLogger.debug("  Tier 1 Eligible: \(assessment.tier1Eligible)", category: .goals)
+        AppLogger.debug("  Tier 2 Eligible: \(assessment.tier2Eligible)", category: .goals)
+        AppLogger.debug("  Tier 3 Eligible: \(assessment.tier3Eligible)", category: .goals)
+        
+        return assessment
     }
     
     // MARK: - Quality Filters
@@ -50,7 +110,7 @@ struct QualityAssessmentEngine {
     private static func filterQualityBlocks(_ blocks: [FocusBlockManager.FocusBlock]) -> [FocusBlockManager.FocusBlock] {
         return blocks.filter { block in
             let duration = block.actualDuration ?? block.duration
-            return duration >= TimeInterval(minimumDurationMinutes * 60)
+            return duration >= TimeInterval(config.minimumDurationMinutes * 60)
         }
     }
     
@@ -58,7 +118,7 @@ struct QualityAssessmentEngine {
     private static func filterHighQualityBlocks(_ blocks: [FocusBlockManager.FocusBlock]) -> [FocusBlockManager.FocusBlock] {
         return blocks.filter { block in
             let duration = block.actualDuration ?? block.duration
-            return duration >= TimeInterval(highQualityDurationMinutes * 60)
+            return duration >= TimeInterval(config.highQualityDurationMinutes * 60)
         }
     }
     
@@ -66,7 +126,7 @@ struct QualityAssessmentEngine {
     private static func filterExpertQualityBlocks(_ blocks: [FocusBlockManager.FocusBlock]) -> [FocusBlockManager.FocusBlock] {
         return blocks.filter { block in
             let duration = block.actualDuration ?? block.duration
-            return duration >= TimeInterval(expertDurationMinutes * 60)
+            return duration >= TimeInterval(config.expertDurationMinutes * 60)
         }
     }
     
@@ -94,168 +154,193 @@ struct QualityAssessmentEngine {
     
     /// Determines learning journey stage based on quality assessment
     static func determineLearningStage(assessment: QualityAssessment) -> LearningJourneyStage {
-        if assessment.tier3Eligible {
-            return .expert
-        } else if assessment.tier2Eligible {
-            return .advanced
-        } else if assessment.qualityBlocks >= 10 && assessment.timeDistribution >= 5 {
-            return .intermediate
-        } else if assessment.tier1Eligible {
-            return .beginner
-        } else {
-            return .newcomer
+        do {
+            return try calculateLearningStage(assessment: assessment)
+        } catch let error as QualityAssessmentError {
+            QualityAssessmentErrorHandler.handleError(error, context: "determineLearningStage")
+            return .newcomer // Safe fallback
+        } catch {
+            let wrappedError = QualityAssessmentError.calculationError("Unexpected error in stage determination: \(error.localizedDescription)")
+            QualityAssessmentErrorHandler.handleError(wrappedError, context: "determineLearningStage")
+            return .newcomer // Safe fallback
         }
+    }
+    
+    /// Internal method that calculates learning stage with error handling
+    private static func calculateLearningStage(assessment: QualityAssessment) throws -> LearningJourneyStage {
+        let stage: LearningJourneyStage
+        
+        // Validate assessment data
+        guard assessment.qualityBlocks >= 0 && assessment.timeDistribution >= 0 else {
+            throw QualityAssessmentError.calculationError("Invalid assessment data: qualityBlocks=\(assessment.qualityBlocks), timeDistribution=\(assessment.timeDistribution)")
+        }
+        
+        if assessment.tier3Eligible {
+            stage = .expert
+        } else if assessment.tier2Eligible {
+            stage = .advanced
+        } else if assessment.qualityBlocks >= config.stageRequirements.intermediate.minBlocks && assessment.timeDistribution >= config.stageRequirements.intermediate.minHours {
+            stage = .intermediate
+        } else if assessment.tier1Eligible {
+            stage = .beginner
+        } else {
+            stage = .newcomer
+        }
+        
+        AppLogger.debug("Learning Stage Determination:", category: .goals)
+        AppLogger.debug("  Determined Stage: \(stage.rawValue)", category: .goals)
+        AppLogger.debug("  Quality Blocks: \(assessment.qualityBlocks) (need \(config.tier1Requirements.blocks)+ for beginner, \(config.stageRequirements.intermediate.minBlocks)+ for intermediate)", category: .goals)
+        AppLogger.debug("  Time Distribution: \(assessment.timeDistribution) (need \(config.tier1Requirements.hours)+ for beginner, \(config.stageRequirements.intermediate.minHours)+ for intermediate)", category: .goals)
+        
+        return stage
     }
     
     /// Calculates progress percentage for current stage
     static func calculateStageProgress(stage: LearningJourneyStage, assessment: QualityAssessment) -> Int {
-        switch stage {
-        case .newcomer:
-            return min(100, (assessment.qualityBlocks * 33)) // 3 quality blocks = 100%
-        case .beginner:
-            let baseProgress = ((assessment.qualityBlocks - 3) * 14) // 3-10 quality blocks range
-            let timeBonus = min(20, assessment.timeDistribution * 4) // Bonus for time distribution
-            return min(100, baseProgress + timeBonus)
-        case .intermediate:
-            let baseProgress = ((assessment.qualityBlocks - 10) * 10) // 10-20 quality blocks range
-            let timeBonus = min(30, assessment.timeDistribution * 3) // Bonus for time distribution
-            let varietyBonus = min(20, assessment.activityVariety * 5) // Bonus for activity variety
-            return min(100, baseProgress + timeBonus + varietyBonus)
-        case .advanced:
-            let baseProgress = Int((Double(assessment.qualityBlocks - 20) / 30.0) * 100) // 20-50 quality blocks
-            let timeBonus = min(25, assessment.timeDistribution * 2) // Bonus for time distribution
-            let varietyBonus = min(25, assessment.activityVariety * 4) // Bonus for activity variety
-            let spreadBonus = min(25, assessment.temporalSpread * 3) // Bonus for temporal spread
-            return min(100, baseProgress + timeBonus + varietyBonus + spreadBonus)
-        case .expert:
-            return min(100, ((assessment.qualityBlocks - 50) * 2)) // 50+ quality blocks
+        do {
+            return try calculateProgressPercentage(stage: stage, assessment: assessment)
+        } catch let error as QualityAssessmentError {
+            QualityAssessmentErrorHandler.handleError(error, context: "calculateStageProgress")
+            return 0 // Safe fallback
+        } catch {
+            let wrappedError = QualityAssessmentError.calculationError("Unexpected error in progress calculation: \(error.localizedDescription)")
+            QualityAssessmentErrorHandler.handleError(wrappedError, context: "calculateStageProgress")
+            return 0 // Safe fallback
         }
     }
     
-    /// Gets next milestone based on quality assessment (for simplified view)
-    static func getNextMilestone(stage: LearningJourneyStage, assessment: QualityAssessment) -> SimplifiedMilestone {
+    /// Internal method that calculates progress percentage with error handling
+    private static func calculateProgressPercentage(stage: LearningJourneyStage, assessment: QualityAssessment) throws -> Int {
+        // Validate assessment data
+        guard assessment.qualityBlocks >= 0 && assessment.timeDistribution >= 0 && assessment.activityVariety >= 0 && assessment.temporalSpread >= 0 else {
+            throw QualityAssessmentError.calculationError("Invalid assessment data for progress calculation")
+        }
+        
+        let progress: Int
+        
         switch stage {
         case .newcomer:
-            let remaining = max(0, 3 - assessment.qualityBlocks)
-            if remaining > 0 {
-                return SimplifiedMilestone(
-                    title: "Complete \(remaining) More Quality Blocks"
-                )
-            } else {
-                return SimplifiedMilestone(
-                    title: "Track Different Hours"
-                )
-            }
+            progress = min(100, (assessment.qualityBlocks * config.progressMultipliers.newcomer.blocksPerPercent))
         case .beginner:
-            let remaining = max(0, 5 - assessment.qualityBlocks)
-            if remaining > 0 {
-                return SimplifiedMilestone(
-                    title: "Complete \(remaining) More Quality Blocks"
-                )
-            } else if assessment.timeDistribution < 3 {
-                return SimplifiedMilestone(
-                    title: "Track 3 Different Hours"
-                )
-            } else {
-                return SimplifiedMilestone(
-                    title: "Add Activity Variety"
-                )
-            }
+            let baseProgress = max(0, ((assessment.qualityBlocks - config.tier1Requirements.blocks) * config.progressMultipliers.beginner.baseBlocksPerPercent))
+            let timeBonus = min(config.progressMultipliers.beginner.maxTimeBonus, assessment.timeDistribution * config.progressMultipliers.beginner.timeBonusPerHour)
+            progress = min(100, baseProgress + timeBonus)
         case .intermediate:
-            let remaining = max(0, 10 - assessment.qualityBlocks)
-            if remaining > 0 {
-                return SimplifiedMilestone(
-                    title: "Complete \(remaining) More Quality Blocks"
-                )
-            } else {
-                return SimplifiedMilestone(
-                    title: "Reach Advanced Stage"
-                )
-            }
+            let baseProgress = max(0, ((assessment.qualityBlocks - config.stageRequirements.intermediate.minBlocks) * config.progressMultipliers.intermediate.baseBlocksPerPercent))
+            let timeBonus = min(config.progressMultipliers.intermediate.maxTimeBonus, assessment.timeDistribution * config.progressMultipliers.intermediate.timeBonusPerHour)
+            let varietyBonus = min(config.progressMultipliers.intermediate.maxVarietyBonus, assessment.activityVariety * config.progressMultipliers.intermediate.varietyBonusPerType)
+            progress = min(100, baseProgress + timeBonus + varietyBonus)
         case .advanced:
-            let remaining = max(0, 20 - assessment.qualityBlocks)
-            if remaining > 0 {
-                return SimplifiedMilestone(
-                    title: "Complete \(remaining) More Quality Blocks"
-                )
-            } else {
-                return SimplifiedMilestone(
-                    title: "Maintain Excellence"
-                )
-            }
+            let baseProgress = max(0, Int((Double(assessment.qualityBlocks - config.progressMultipliers.advanced.baseBlocksRange.lowerBound) / Double(config.progressMultipliers.advanced.baseBlocksRange.upperBound - config.progressMultipliers.advanced.baseBlocksRange.lowerBound)) * 100))
+            let timeBonus = min(config.progressMultipliers.advanced.maxTimeBonus, assessment.timeDistribution * config.progressMultipliers.advanced.timeBonusPerHour)
+            let varietyBonus = min(config.progressMultipliers.advanced.maxVarietyBonus, assessment.activityVariety * config.progressMultipliers.advanced.varietyBonusPerType)
+            let spreadBonus = min(config.progressMultipliers.advanced.maxSpreadBonus, assessment.temporalSpread * config.progressMultipliers.advanced.spreadBonusPerDay)
+            progress = min(100, baseProgress + timeBonus + varietyBonus + spreadBonus)
         case .expert:
-            return SimplifiedMilestone(
-                title: "Maintain Excellence"
-            )
+            progress = min(100, max(0, ((assessment.qualityBlocks - config.progressMultipliers.advanced.baseBlocksRange.upperBound) * config.progressMultipliers.expert.blocksPerPercent)))
         }
+        
+        AppLogger.debug("Progress Calculation for \(stage.rawValue):", category: .goals)
+        AppLogger.debug("  Calculated Progress: \(progress)%", category: .goals)
+        AppLogger.debug("  Quality Blocks: \(assessment.qualityBlocks)", category: .goals)
+        AppLogger.debug("  Time Distribution: \(assessment.timeDistribution)", category: .goals)
+        AppLogger.debug("  Activity Variety: \(assessment.activityVariety)", category: .goals)
+        AppLogger.debug("  Temporal Spread: \(assessment.temporalSpread)", category: .goals)
+        
+        return progress
     }
     
-    /// Gets next milestone based on quality assessment (for detailed view)
-    static func getDetailedMilestone(stage: LearningJourneyStage, assessment: QualityAssessment) -> Milestone {
+    /// Gets next milestone based on quality assessment (unified model)
+    static func getNextMilestone(stage: LearningJourneyStage, assessment: QualityAssessment) -> UnifiedMilestone {
         switch stage {
         case .newcomer:
-            let remaining = max(0, 3 - assessment.qualityBlocks)
+            let remaining = max(0, config.tier1Requirements.blocks - assessment.qualityBlocks)
             if remaining > 0 {
-                return Milestone(
+                return UnifiedMilestone(
                     title: "Complete \(remaining) More Quality Blocks",
-                    description: "Complete \(remaining) more focus blocks of 15+ minutes with energy feedback to unlock personalized insights"
+                    description: "Complete \(remaining) more focus blocks of \(config.minimumDurationMinutes)+ minutes with energy feedback to unlock personalized insights"
                 )
             } else {
-                return Milestone(
+                return UnifiedMilestone(
                     title: "Track Different Hours",
-                    description: "Complete focus blocks across 2+ different hours to improve time-based predictions"
+                    description: "Complete focus blocks across \(config.tier1Requirements.hours)+ different hours to improve time-based predictions"
                 )
             }
         case .beginner:
-            let remaining = max(0, 5 - assessment.qualityBlocks)
+            let remaining = max(0, config.tier2Requirements.blocks - assessment.qualityBlocks)
             if remaining > 0 {
-                return Milestone(
+                return UnifiedMilestone(
                     title: "Complete \(remaining) More Quality Blocks",
-                    description: "Complete \(remaining) more focus blocks of 25+ minutes to establish meaningful baseline"
+                    description: "Complete \(remaining) more focus blocks of \(config.highQualityDurationMinutes)+ minutes to establish meaningful baseline"
                 )
-            } else if assessment.timeDistribution < 3 {
-                return Milestone(
-                    title: "Track 3 Different Hours",
-                    description: "Complete focus blocks across 3+ different hours to improve time-based predictions"
+            } else if assessment.timeDistribution < config.tier2Requirements.hours {
+                return UnifiedMilestone(
+                    title: "Track \(config.tier2Requirements.hours) Different Hours",
+                    description: "Complete focus blocks across \(config.tier2Requirements.hours)+ different hours to improve time-based predictions"
                 )
             } else {
-                return Milestone(
+                return UnifiedMilestone(
                     title: "Add Activity Variety",
                     description: "Try different types of focus blocks to improve personalization"
                 )
             }
         case .intermediate:
-            let remaining = max(0, 10 - assessment.qualityBlocks)
+            let remaining = max(0, config.stageRequirements.intermediate.minBlocks - assessment.qualityBlocks)
             if remaining > 0 {
-                return Milestone(
+                return UnifiedMilestone(
                     title: "Complete \(remaining) More Quality Blocks",
                     description: "Complete \(remaining) more focus blocks to unlock advanced insights"
                 )
             } else {
-                return Milestone(
+                return UnifiedMilestone(
                     title: "Reach Advanced Stage",
-                    description: "Complete 20+ quality focus blocks across 8+ hours to become an expert"
+                    description: "Complete \(config.tier3Requirements.blocks)+ quality focus blocks across \(config.tier3Requirements.hours)+ hours to become an expert"
                 )
             }
         case .advanced:
-            let remaining = max(0, 20 - assessment.qualityBlocks)
+            let remaining = max(0, config.progressMultipliers.advanced.baseBlocksRange.lowerBound - assessment.qualityBlocks)
             if remaining > 0 {
-                return Milestone(
+                return UnifiedMilestone(
                     title: "Complete \(remaining) More Quality Blocks",
                     description: "Complete \(remaining) more focus blocks to reach expert level"
                 )
             } else {
-                return Milestone(
+                return UnifiedMilestone(
                     title: "Maintain Excellence",
                     description: "Continue providing quality feedback to refine recommendations"
                 )
             }
         case .expert:
-            return Milestone(
+            return UnifiedMilestone(
                 title: "Maintain Excellence",
                 description: "Continue providing quality feedback to refine recommendations for yourself and other users"
             )
         }
+    }
+    
+    /// Gets next milestone based on quality assessment (for detailed view) - Legacy compatibility
+    static func getDetailedMilestone(stage: LearningJourneyStage, assessment: QualityAssessment) -> LegacyMilestone {
+        return getNextMilestone(stage: stage, assessment: assessment).detailed
+    }
+    
+    // MARK: - Cache Management
+    
+    /// Clear the quality assessment cache
+    static func clearCache() {
+        QualityAssessmentCache.shared.clearCache()
+        AppLogger.info("Quality assessment cache cleared", category: .goals)
+    }
+    
+    /// Get cache statistics for monitoring
+    static func getCacheStatistics() -> CacheStatistics {
+        return QualityAssessmentCache.shared.getCacheStatistics()
+    }
+    
+    /// Force cache refresh for specific blocks
+    static func refreshCache(for blocks: [FocusBlockManager.FocusBlock]) {
+        // For now, we'll just clear the entire cache as a simple solution
+        clearCache()
+        AppLogger.debug("Cache refreshed for blocks", category: .goals)
     }
 }
 
@@ -301,17 +386,19 @@ struct QualityAssessment {
 extension LearningJourneyStage {
     /// Quality requirements for this stage
     var qualityRequirements: String {
+        let config = QualityConfiguration.shared
+        
         switch self {
         case .newcomer:
-            return "3+ blocks, 15+ min each"
+            return "\(config.tier1Requirements.blocks)+ blocks, \(config.minimumDurationMinutes)+ min each"
         case .beginner:
-            return "5+ blocks, 25+ min each, 2+ hours"
+            return "\(config.tier2Requirements.blocks)+ blocks, \(config.highQualityDurationMinutes)+ min each, \(config.tier1Requirements.hours)+ hours"
         case .intermediate:
-            return "10+ blocks, 25+ min each, 5+ hours"
+            return "\(config.stageRequirements.intermediate.minBlocks)+ blocks, \(config.highQualityDurationMinutes)+ min each, \(config.stageRequirements.intermediate.minHours)+ hours"
         case .advanced:
-            return "20+ blocks, 25+ min each, 8+ hours, 2+ types"
+            return "\(config.progressMultipliers.advanced.baseBlocksRange.lowerBound)+ blocks, \(config.highQualityDurationMinutes)+ min each, \(config.tier3Requirements.hours)+ hours, \(config.tier2Requirements.variety)+ types"
         case .expert:
-            return "50+ blocks, 30+ min each, 12+ hours, 3+ types"
+            return "\(config.progressMultipliers.advanced.baseBlocksRange.upperBound)+ blocks, \(config.expertDurationMinutes)+ min each, \(config.tier3Requirements.hours)+ hours, \(config.tier3Requirements.variety)+ types"
         }
     }
 }

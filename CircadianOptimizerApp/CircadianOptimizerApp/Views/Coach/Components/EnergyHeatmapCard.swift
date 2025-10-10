@@ -66,6 +66,9 @@ struct EnergyHeatmapCard: View {
                 
                 // Learning Stage Context Banner
                 LearningStageContextBanner()
+                
+                // Quality Requirements Info
+                QualityRequirementsBanner()
 
                 // Heatmap Grid
                 VStack(spacing: 8) {
@@ -207,12 +210,31 @@ struct EnergyHeatmapCard: View {
         let endDate = Date()
         guard let startDate = calendar.date(byAdding: .day, value: -timeRange.days, to: endDate) else { return }
 
-        // Get blocks in time range
-        let blocks = focusBlockManager.focusBlocks.filter { block in
+        // Get all blocks in time range with energy feedback
+        let allBlocks = focusBlockManager.focusBlocks.filter { block in
             block.startTime >= startDate &&
             block.startTime <= endDate &&
+            block.status == .completed &&
             block.reportedEnergyLevel != nil
         }
+        
+        // Apply quality assessment to filter for meaningful data
+        let qualityAssessment = QualityAssessmentEngine.assessQuality(blocks: allBlocks)
+        
+        // Use only quality blocks for heatmap visualization
+        // This ensures consistency with goal system baseline requirements
+        let qualityBlocks = allBlocks.filter { block in
+            let duration = block.actualDuration ?? block.duration
+            return Int(duration / 60) >= QualityConfiguration.shared.minimumDurationMinutes
+        }
+        
+        AppLogger.debug("Energy Heatmap Data Generation:", category: .goals)
+        AppLogger.debug("  Time range: \(timeRange.rawValue) (\(timeRange.days) days)", category: .goals)
+        AppLogger.debug("  Total blocks with energy: \(allBlocks.count)", category: .goals)
+        AppLogger.debug("  Quality blocks (≥\(QualityConfiguration.shared.minimumDurationMinutes) min): \(qualityBlocks.count)", category: .goals)
+        AppLogger.debug("  Quality assessment - tier1Eligible: \(qualityAssessment.tier1Eligible)", category: .goals)
+        
+        let blocks = qualityBlocks
 
         // Initialize 7x15 grid
         var grid: [[HeatmapCell]] = []
@@ -224,7 +246,7 @@ struct EnergyHeatmapCard: View {
             grid.append(row)
         }
 
-        // Populate grid with block data
+        // Populate grid with quality block data
         for block in blocks {
             let weekday = calendar.component(.weekday, from: block.startTime) // 1 = Sunday
             let hour = calendar.component(.hour, from: block.startTime)
@@ -245,12 +267,18 @@ struct EnergyHeatmapCard: View {
                 let currentEnergy = grid[dayIndex][hourIndex].energyLevel ?? 0
                 let currentCount = grid[dayIndex][hourIndex].blockCount
                 let newCount = currentCount + 1
-                let newAverage = (currentEnergy * Double(currentCount) + energyLevel) / Double(newCount)
+                
+                // Break down complex expression for compiler
+                let currentTotal = currentEnergy * Double(currentCount)
+                let newTotal = currentTotal + energyLevel
+                let newAverage = newTotal / Double(newCount)
 
                 grid[dayIndex][hourIndex].energyLevel = newAverage
                 grid[dayIndex][hourIndex].blockCount = newCount
             }
         }
+        
+        AppLogger.debug("Heatmap populated with \(blocks.count) quality blocks", category: .goals)
 
         heatmapData = grid
     }
@@ -366,5 +394,47 @@ struct EnergyHeatmapCard_Previews: PreviewProvider {
                 .environmentObject(FocusBlockManager())
         }
         .background(Color(.systemGroupedBackground))
+    }
+}
+
+// MARK: - Quality Requirements Banner
+struct QualityRequirementsBanner: View {
+    @EnvironmentObject var focusBlockManager: FocusBlockManager
+    
+    var body: some View {
+        let completedBlocks = focusBlockManager.focusBlocks.filter {
+            $0.status == .completed && $0.reportedEnergyLevel != nil
+        }
+        
+        let qualityAssessment = QualityAssessmentEngine.assessQuality(blocks: completedBlocks)
+        let config = QualityConfiguration.shared
+        
+        HStack(spacing: 12) {
+            Image(systemName: "checkmark.shield.fill")
+                .font(.caption)
+                .foregroundColor(qualityAssessment.tier1Eligible ? .emeraldGreen : .orange)
+            
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Quality Data Requirements")
+                    .font(.caption)
+                    .fontWeight(.medium)
+                
+                Text(qualityAssessment.tier1Eligible ? 
+                     "✅ Showing quality data only (≥\(config.minimumDurationMinutes) min blocks)" : 
+                     "📊 Need \(config.tier1Requirements.blocks - qualityAssessment.qualityBlocks) more quality blocks (≥\(config.minimumDurationMinutes) min each)")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+            }
+            
+            Spacer()
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 8)
+                .fill(qualityAssessment.tier1Eligible ? 
+                      Color.emeraldGreen.opacity(0.1) : 
+                      Color.orange.opacity(0.1))
+        )
     }
 }

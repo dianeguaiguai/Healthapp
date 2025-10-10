@@ -71,6 +71,7 @@ class FeedbackManager: ObservableObject {
             focusBlockManager.objectWillChange.send()
             
             // Post notification for GoalManager to check baseline establishment
+            AppLogger.debug("Posting FocusBlocksChanged notification from FeedbackManager", category: .goals)
             NotificationCenter.default.post(name: NSNotification.Name("FocusBlocksChanged"), object: nil)
         }
 

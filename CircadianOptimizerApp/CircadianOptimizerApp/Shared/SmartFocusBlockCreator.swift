@@ -39,6 +39,7 @@ struct TimeRecommendation: Identifiable, Equatable {
     let reason: RecommendationReason
     let conflict: ConflictEvaluation
     let alternativeSlots: [AlternativeSlot]
+    let contextLabel: String? // NEW: "Extend Current Session", "After Session Ends", "Tomorrow Morning", etc.
 
     struct RecommendationReason {
         let summary: String
@@ -183,9 +184,67 @@ struct SmartSuggestionEngine {
             )
         }
 
-        return suggestions.sorted { $0.overallScore > $1.overallScore }
+        // Filter out suggestions that conflict with already scheduled focus blocks
+        let filteredSuggestions = suggestions.filter { suggestion in
+            // Skip if this suggestion conflicts with an existing focus block
+            let conflict = ConflictEvaluator.evaluate(
+                start: suggestion.startTime,
+                duration: suggestion.duration,
+                focusBlockManager: focusBlockManager,
+                calendarManager: calendarManager
+            )
+            return !conflict.hasFocusBlockConflict
+        }
+        
+        return filteredSuggestions.sorted { lhs, rhs in
+            // Priority 1: Active blocks first (highest priority)
+            if lhs.isActiveBlock != rhs.isActiveBlock {
+                return lhs.isActiveBlock
+            }
+            
+            // Priority 2: Quick actions (immediate actions)
+            if lhs.isQuickAction != rhs.isQuickAction {
+                return lhs.isQuickAction
+            }
+            
+            // Priority 3: Most recent start times first (latest time = highest priority)
+            let timeComparison = lhs.startTime.compare(rhs.startTime)
+            if timeComparison != .orderedSame {
+                return timeComparison == .orderedDescending // Latest time first
+            }
+            
+            // Priority 4: Higher overall score
+            return lhs.overallScore > rhs.overallScore
+        }
     }
-    
+
+    // MARK: - Shared Helper for Consistent Time Recommendations
+
+    /// Get top N time recommendations for a specific activity using the same logic as Custom mode
+    /// This ensures Smart Suggestions and Custom mode show identical times and percentages
+    private static func getTopCandidatesForActivity(
+        activity: FocusBlockManager.FocusBlockType,
+        durationMinutes: Int,
+        config: SmartFocusBlockCreatorConfig,
+        focusBlockManager: FocusBlockManager,
+        calendarManager: CalendarManager,
+        now: Date,
+        count: Int = 1
+    ) -> [TimeRecommendation] {
+        let engine = SmartRecommendationEngine(
+            focusBlockManager: focusBlockManager,
+            calendarManager: calendarManager,
+            now: now
+        )
+        let recommendations = engine.getSmartTimeRecommendations(
+            for: activity,
+            expectedDurationMinutes: durationMinutes,
+            config: config
+        )
+        // Return top N candidates sorted by score
+        return Array(recommendations.prefix(count))
+    }
+
     private static func generateNoActiveBlockSuggestions(
         currentTime: Date,
         focusBlockManager: FocusBlockManager,
@@ -193,68 +252,69 @@ struct SmartSuggestionEngine {
         energyDisplayMode: Bool
     ) -> [SmartSuggestion] {
 
-        // Check for active block first - if one exists, adjust start times accordingly
-        let activeBlock = focusBlockManager.getActiveBlock()
-        let effectiveStartTime: Date
-        let hasActiveConflict: Bool
+        // ✅ NEW: Use same candidate time logic as Custom mode for consistency
 
+        // 1. Determine context
+        let activeBlock = focusBlockManager.getActiveBlock()
+        let context: SmartFocusBlockCreatorConfig.CreationContext
         if let active = activeBlock {
-            // Active block exists - start suggestions AFTER it ends
-            effectiveStartTime = active.actualEndTime
-            hasActiveConflict = true
+            context = .hasActiveBlock(active)
         } else {
-            // No active block - can start now
-            effectiveStartTime = currentTime
-            hasActiveConflict = false
+            context = .noActiveBlock
         }
 
-        let hour = Calendar.current.component(.hour, from: effectiveStartTime)
-        let optimalActivity = getOptimalActivityForHour(hour, energyDisplayMode: energyDisplayMode, focusBlockManager: focusBlockManager)
+        // 2. Create config with context
+        let config = SmartFocusBlockCreatorConfig(
+            preselectedType: nil,
+            preferredStartTime: nil,
+            source: .user,
+            context: context
+        )
 
-        return [
-            SmartSuggestion(
-                activity: optimalActivity.type,
-                energyScore: optimalActivity.energyScore,
-                timeScore: hasActiveConflict ? 70.0 : 95.0, // Lower score if waiting for active to end
-                confidence: 90.0,
-                startTime: effectiveStartTime,
-                duration: optimalActivity.duration,
-                reason: hasActiveConflict
-                    ? "Start \(optimalActivity.type.rawValue.lowercased()) after current session ends"
-                    : "Perfect time for \(optimalActivity.type.rawValue.lowercased())",
-                action: hasActiveConflict ? .scheduleAfter(effectiveStartTime) : .startNow,
-                isQuickAction: !hasActiveConflict,
-                isActiveBlock: false
-            ),
-            SmartSuggestion(
-                activity: .deepWork,
-                energyScore: calculateEnergyScore(for: .deepWork, at: hour, energyDisplayMode: energyDisplayMode, focusBlockManager: focusBlockManager),
-                timeScore: 85.0,
-                confidence: 80.0,
-                startTime: Calendar.current.date(byAdding: .minute, value: hasActiveConflict ? 0 : 15, to: effectiveStartTime) ?? effectiveStartTime,
-                duration: 60 * 60, // 1 hour
-                reason: hasActiveConflict
-                    ? "Deep work after current session"
-                    : "Great for focused work sessions",
-                action: .startAtTime(Calendar.current.date(byAdding: .minute, value: hasActiveConflict ? 0 : 15, to: effectiveStartTime) ?? effectiveStartTime),
-                isQuickAction: false,
-                isActiveBlock: false
-            ),
-            SmartSuggestion(
-                activity: .learning,
-                energyScore: calculateEnergyScore(for: .learning, at: hour, energyDisplayMode: energyDisplayMode, focusBlockManager: focusBlockManager),
-                timeScore: 80.0,
-                confidence: 75.0,
-                startTime: Calendar.current.date(byAdding: .minute, value: hasActiveConflict ? 15 : 30, to: effectiveStartTime) ?? effectiveStartTime,
-                duration: 45 * 60, // 45 minutes
-                reason: hasActiveConflict
-                    ? "Learning session after break"
-                    : "Optimal for learning and skill development",
-                action: .startAtTime(Calendar.current.date(byAdding: .minute, value: hasActiveConflict ? 15 : 30, to: effectiveStartTime) ?? effectiveStartTime),
-                isQuickAction: false,
-                isActiveBlock: false
-            )
+        // 3. Define activities to suggest (in priority order)
+        let activitiesToSuggest: [(activity: FocusBlockManager.FocusBlockType, duration: Int, priority: Int)] = [
+            (.deepWork, 60, 1),      // High priority: Deep Work
+            (.learning, 45, 2),      // Medium priority: Learning
+            (.creative, 60, 3)       // Lower priority: Creative
         ]
+
+        // 4. Get top candidate for each activity using same logic as Custom mode
+        var suggestions: [SmartSuggestion] = []
+
+        for (activity, durationMinutes, _) in activitiesToSuggest {
+            let topCandidates = getTopCandidatesForActivity(
+                activity: activity,
+                durationMinutes: durationMinutes,
+                config: config,
+                focusBlockManager: focusBlockManager,
+                calendarManager: calendarManager,
+                now: currentTime,
+                count: 1
+            )
+
+            guard let topCandidate = topCandidates.first else { continue }
+
+            // 5. Convert TimeRecommendation to SmartSuggestion
+            let isImmediate = abs(topCandidate.startTime.timeIntervalSince(currentTime)) < 5 * 60 // Within 5 minutes
+            let hasActiveConflict = activeBlock != nil
+
+            suggestions.append(SmartSuggestion(
+                activity: activity,
+                energyScore: topCandidate.score,
+                timeScore: topCandidate.score,
+                confidence: topCandidate.score >= 60 ? 90.0 : 70.0,
+                startTime: topCandidate.startTime,
+                duration: TimeInterval(durationMinutes * 60),
+                reason: topCandidate.contextLabel ?? (hasActiveConflict
+                    ? "Start \(activity.rawValue.lowercased()) after current session"
+                    : topCandidate.reason.details.first ?? "Good time for \(activity.rawValue.lowercased())"),
+                action: isImmediate ? .startNow : .startAtTime(topCandidate.startTime),
+                isQuickAction: isImmediate,
+                isActiveBlock: false
+            ))
+        }
+
+        return suggestions
     }
     
     private static func generateActiveBlockSuggestions(
@@ -272,7 +332,7 @@ struct SmartSuggestionEngine {
             // First: Show the active block with Complete button
             SmartSuggestion(
                 activity: activeBlock.type,
-                energyScore: 100.0,
+                energyScore: calculateRealEnergyScore(for: activeBlock.type, at: activeBlock.startTime, energyDisplayMode: energyDisplayMode, focusBlockManager: focusBlockManager),
                 timeScore: 100.0,
                 confidence: 100.0,
                 startTime: activeBlock.startTime,
@@ -284,19 +344,19 @@ struct SmartSuggestionEngine {
             ),
             SmartSuggestion(
                 activity: activeBlock.type,
-                energyScore: 90.0,
+                energyScore: calculateRealEnergyScore(for: activeBlock.type, at: timeAfterEnd, energyDisplayMode: energyDisplayMode, focusBlockManager: focusBlockManager),
                 timeScore: 95.0,
                 confidence: 95.0,
-                startTime: currentTime,
+                startTime: timeAfterEnd, // FIXED: Start 15 minutes after session ends to avoid conflict
                 duration: 15 * 60, // 15 minutes
                 reason: "Continue your current \(activeBlock.type.rawValue.lowercased()) session",
-                action: .extendCurrent(15 * 60),
+                action: .extendCurrent(15 * 60), // This should show "Extend" button, not "Start Now"
                 isQuickAction: true,
                 isActiveBlock: false
             ),
             SmartSuggestion(
                 activity: .deepWork,
-                energyScore: calculateEnergyScore(for: .deepWork, at: Calendar.current.component(.hour, from: timeAfterEnd), energyDisplayMode: energyDisplayMode, focusBlockManager: focusBlockManager),
+                energyScore: calculateActivityMatchPercentage(for: .deepWork, at: timeAfterEnd, energyDisplayMode: energyDisplayMode, focusBlockManager: focusBlockManager),
                 timeScore: 85.0,
                 confidence: 80.0,
                 startTime: timeAfterEnd,
@@ -337,11 +397,10 @@ struct SmartSuggestionEngine {
         
         if let nextConflict = nextConflict,
            let timeBeforeConflict = Calendar.current.date(byAdding: .minute, value: -30, to: nextConflict.startDate) {
-            let hour = Calendar.current.component(.hour, from: timeBeforeConflict)
 
             suggestions.append(SmartSuggestion(
                 activity: .deepWork,
-                energyScore: calculateEnergyScore(for: .deepWork, at: hour, energyDisplayMode: energyDisplayMode, focusBlockManager: focusBlockManager),
+                energyScore: calculateActivityMatchPercentage(for: .deepWork, at: timeBeforeConflict, energyDisplayMode: energyDisplayMode, focusBlockManager: focusBlockManager),
                 timeScore: 85.0,
                 confidence: 80.0,
                 startTime: timeBeforeConflict,
@@ -352,14 +411,13 @@ struct SmartSuggestionEngine {
                 isActiveBlock: false
             ))
         }
-        
+
         if let previousConflict = previousConflict,
            let timeAfterConflict = Calendar.current.date(byAdding: .minute, value: 15, to: previousConflict.endDate) {
-            let hour = Calendar.current.component(.hour, from: timeAfterConflict)
 
             suggestions.append(SmartSuggestion(
                 activity: .learning,
-                energyScore: calculateEnergyScore(for: .learning, at: hour, energyDisplayMode: energyDisplayMode, focusBlockManager: focusBlockManager),
+                energyScore: calculateActivityMatchPercentage(for: .learning, at: timeAfterConflict, energyDisplayMode: energyDisplayMode, focusBlockManager: focusBlockManager),
                 timeScore: 80.0,
                 confidence: 75.0,
                 startTime: timeAfterConflict,
@@ -396,7 +454,7 @@ struct SmartSuggestionEngine {
                 let calendar = Calendar.current
                 guard let futureTime = calendar.date(bySettingHour: targetHour, minute: 0, second: 0, of: currentTime) else { continue }
 
-                let optimalActivity = getOptimalActivityForHour(targetHour, energyDisplayMode: energyDisplayMode, focusBlockManager: focusBlockManager)
+                let optimalActivity = getOptimalActivityForHour(at: futureTime, energyDisplayMode: energyDisplayMode, focusBlockManager: focusBlockManager)
 
                 let timeDescription: String
                 switch targetHour {
@@ -409,7 +467,7 @@ struct SmartSuggestionEngine {
 
                 suggestions.append(SmartSuggestion(
                     activity: optimalActivity.type,
-                    energyScore: optimalActivity.energyScore,
+                    energyScore: optimalActivity.matchPercentage,
                     timeScore: 85.0,
                     confidence: 80.0,
                     startTime: futureTime,
@@ -424,12 +482,11 @@ struct SmartSuggestionEngine {
             // Today planning: Suggest blocks for the next few hours
             for i in 1...3 {
                 let futureTime = Calendar.current.date(byAdding: .hour, value: i, to: currentTime) ?? currentTime
-                let hour = Calendar.current.component(.hour, from: futureTime)
-                let optimalActivity = getOptimalActivityForHour(hour, energyDisplayMode: energyDisplayMode, focusBlockManager: focusBlockManager)
+                let optimalActivity = getOptimalActivityForHour(at: futureTime, energyDisplayMode: energyDisplayMode, focusBlockManager: focusBlockManager)
 
                 suggestions.append(SmartSuggestion(
                     activity: optimalActivity.type,
-                    energyScore: optimalActivity.energyScore,
+                    energyScore: optimalActivity.matchPercentage,
                     timeScore: 80.0,
                     confidence: 75.0,
                     startTime: futureTime,
@@ -451,14 +508,13 @@ struct SmartSuggestionEngine {
         calendarManager: CalendarManager,
         energyDisplayMode: Bool
     ) -> [SmartSuggestion] {
-        
-        let hour = Calendar.current.component(.hour, from: currentTime)
-        let optimalActivity = getOptimalActivityForHour(hour, energyDisplayMode: energyDisplayMode, focusBlockManager: focusBlockManager)
-        
+
+        let optimalActivity = getOptimalActivityForHour(at: currentTime, energyDisplayMode: energyDisplayMode, focusBlockManager: focusBlockManager)
+
         return [
             SmartSuggestion(
                 activity: optimalActivity.type,
-                energyScore: optimalActivity.energyScore,
+                energyScore: optimalActivity.matchPercentage,
                 timeScore: 95.0,
                 confidence: 90.0,
                 startTime: currentTime,
@@ -474,17 +530,18 @@ struct SmartSuggestionEngine {
     // MARK: - Helper Functions
     
     private static func getOptimalActivityForHour(
-        _ hour: Int,
+        at time: Date,
         energyDisplayMode: Bool,
         focusBlockManager: FocusBlockManager
-    ) -> (type: FocusBlockManager.FocusBlockType, energyScore: Double, duration: TimeInterval) {
-        
-        let energyScore = calculateEnergyScore(for: .deepWork, at: hour, energyDisplayMode: energyDisplayMode, focusBlockManager: focusBlockManager)
-        
-        // Determine optimal activity based on time and energy
+    ) -> (type: FocusBlockManager.FocusBlockType, matchPercentage: Double, duration: TimeInterval) {
+
+        // 1. Extract hour from time for activity selection
+        let hour = Calendar.current.component(.hour, from: time)
+
+        // 2. Determine optimal activity based on time of day
         let activity: FocusBlockManager.FocusBlockType
         let duration: TimeInterval
-        
+
         switch hour {
         case 6...8:
             activity = .admin
@@ -505,32 +562,327 @@ struct SmartSuggestionEngine {
             activity = .recovery
             duration = 30 * 60 // 30 minutes
         }
-        
-        return (activity, energyScore, duration)
+
+        // 3. Calculate match percentage with minute-level precision
+        let matchPercentage = calculateActivityMatchPercentage(
+            for: activity,
+            at: time,
+            energyDisplayMode: energyDisplayMode,
+            focusBlockManager: focusBlockManager
+        )
+
+        return (activity, matchPercentage, duration)
     }
-    
-    private static func calculateEnergyScore(
+
+    /// Calculates activity match percentage (0-100) for display with minute-level precision
+    /// This ensures Smart Suggestions and Custom mode show identical percentages
+    /// Uses the full learning system (onboarding + sleep + feedback) then converts to match %
+    private static func calculateActivityMatchPercentage(
         for activity: FocusBlockManager.FocusBlockType,
-        at hour: Int,
+        at time: Date,
         energyDisplayMode: Bool,
         focusBlockManager: FocusBlockManager
     ) -> Double {
-        
+        // Get raw energy score (0-6 scale) with all learning/adjustments
+        let rawEnergyScore: Double
         if energyDisplayMode {
-            return focusBlockManager.getUserEnergyScore(for: hour)
+            // Smart mode: Use minute-level personalized energy score (includes all learning + interpolation)
+            rawEnergyScore = focusBlockManager.getUserActivityEnergyScore(for: activity, at: time)
         } else {
-            // Convert TCM energy level to score (0-100)
-            let level = SmartRecommendationEngine.getTCMEnergyLevel(for: hour)
-            switch level {
-            case "Very High": return 95.0
-            case "High": return 85.0
-            case "Medium-High": return 75.0
-            case "Medium": return 65.0
-            case "Medium-Low": return 55.0
-            case "Low": return 45.0
-            case "Very Low": return 35.0
-            default: return 50.0
+            // TCM mode: Extract hour and use hour-level
+            let hour = Calendar.current.component(.hour, from: time)
+            let tcmLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour, focusBlockManager: focusBlockManager)
+            rawEnergyScore = SmartRecommendationEngine.convertEnergyLevelToScore(tcmLevel)
+        }
+
+        // Convert to activity match percentage (0-100)
+        let activityType = ActivityTypeMapper.activityType(for: activity)
+        return SmartRecommendationEngine.calculateActivityMatch(energyScore: rawEnergyScore, activityType: activityType)
+    }
+
+    /// Calculate real energy score using the same method as ScheduleView for consistency
+    private static func calculateRealEnergyScore(for activity: FocusBlockManager.FocusBlockType, at time: Date, energyDisplayMode: Bool, focusBlockManager: FocusBlockManager) -> Double {
+        let hour = Calendar.current.component(.hour, from: time)
+        let activityType = ActivityTypeMapper.activityType(for: activity)
+
+        // ✅ FIXED: Use minute-level API for consistency across all views
+        let energyScore = energyDisplayMode ?
+            focusBlockManager.getUserActivityEnergyScore(for: activity, at: time) :
+            SmartRecommendationEngine.convertEnergyLevelToScore(SmartRecommendationEngine.getTCMEnergyLevel(for: hour, focusBlockManager: focusBlockManager))
+
+        return SmartRecommendationEngine.calculateActivityMatch(energyScore: energyScore, activityType: activityType)
+    }
+
+    // MARK: - Helper Functions for Smart Suggestions
+
+    /// Get default duration for each activity type (in minutes)
+    private static func getDefaultDuration(for activity: FocusBlockManager.FocusBlockType) -> Int {
+        switch activity {
+        case .deepWork: return 60
+        case .creative: return 60
+        case .learning: return 45
+        case .meeting: return 45
+        case .admin: return 30
+        case .exercise: return 30
+        case .recovery: return 30
+        case .meal: return 45
+        }
+    }
+
+    /// Format time remaining for active blocks
+    private static func formatTimeRemaining(_ timeInterval: TimeInterval) -> String {
+        let minutes = Int(timeInterval / 60)
+        let hours = minutes / 60
+        let remainingMinutes = minutes % 60
+
+        if hours > 0 {
+            return "\(hours)h \(remainingMinutes)m"
+        } else {
+            return "\(remainingMinutes)m"
+        }
+    }
+
+    /// Build reason struct for time recommendations
+    private static func buildReasons(
+        energyLevel: String,
+        type: FocusBlockManager.FocusBlockType,
+        tcm: String,
+        compatibility: Double,
+        conflict: ConflictEvaluation
+    ) -> TimeRecommendation.RecommendationReason {
+        var details: [String] = []
+        details.append("Energy level is \(energyLevel), matching \(type.rawValue.lowercased()).")
+        details.append(tcm)
+        details.append("Performance forecast around \(Int(compatibility))% based on your energy data.")
+
+        if conflict.hasFocusBlockConflict {
+            details.append("This slot overlaps an existing focus block.")
+        }
+
+        if conflict.hasCalendarConflict {
+            details.append("Calendar event overlap detected — consider alternative times.")
+        }
+
+        let summary = conflict.isBlocking ? "Needs adjustment due to conflict" : "Aligned with your energy rhythm"
+
+        return TimeRecommendation.RecommendationReason(summary: summary, details: details)
+    }
+
+    // MARK: - Phase 1: Unified Smart Suggestions Generator
+
+    /// Generate TimeRecommendation objects for Smart Suggestions tab
+    /// Returns recommendations for ALL 8 activities ranked by energy score
+    static func generateSmartTimeRecommendations(
+        context: SmartFocusBlockCreatorConfig.CreationContext,
+        currentTime: Date,
+        focusBlockManager: FocusBlockManager,
+        calendarManager: CalendarManager,
+        energyDisplayMode: Bool
+    ) -> [TimeRecommendation] {
+
+        var recommendations: [TimeRecommendation] = []
+
+        switch context {
+        case .noActiveBlock:
+            // Generate recommendations for ALL 8 activities at current time
+            for activityType in FocusBlockManager.FocusBlockType.allCases {
+                let energyScore = calculateActivityMatchPercentage(
+                    for: activityType,
+                    at: currentTime,
+                    energyDisplayMode: energyDisplayMode,
+                    focusBlockManager: focusBlockManager
+                )
+
+                let duration = getDefaultDuration(for: activityType)
+                let conflict = ConflictEvaluator.evaluate(
+                    start: currentTime,
+                    duration: TimeInterval(duration * 60),
+                    focusBlockManager: focusBlockManager,
+                    calendarManager: calendarManager
+                )
+
+                let hour = Calendar.current.component(.hour, from: currentTime)
+                let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(
+                    for: hour,
+                    focusBlockManager: focusBlockManager
+                )
+
+                let reasons = buildReasons(
+                    energyLevel: energyLevel,
+                    type: activityType,
+                    tcm: focusBlockManager.getTCMRecommendation(for: currentTime),
+                    compatibility: energyScore,
+                    conflict: conflict
+                )
+
+                recommendations.append(TimeRecommendation(
+                    startTime: currentTime,
+                    score: energyScore,
+                    energyLevel: energyLevel,
+                    reason: reasons,
+                    conflict: conflict,
+                    alternativeSlots: [],
+                    contextLabel: nil
+                ))
             }
+
+            // Sort by energy score (highest first)
+            return recommendations.sorted { $0.score > $1.score }
+
+        case .hasActiveBlock(let activeBlock):
+            let endTime = activeBlock.actualEndTime
+            let timeRemaining = endTime.timeIntervalSince(currentTime)
+
+            // 1. Active block card (shown first)
+            let activeEnergyScore = calculateActivityMatchPercentage(
+                for: activeBlock.type,
+                at: activeBlock.startTime,
+                energyDisplayMode: energyDisplayMode,
+                focusBlockManager: focusBlockManager
+            )
+
+            let activeReasons = TimeRecommendation.RecommendationReason(
+                summary: "Current \(activeBlock.type.rawValue) session",
+                details: [
+                    "\(formatTimeRemaining(timeRemaining)) remaining",
+                    "Started at \(DateFormatterCache.shortTime.string(from: activeBlock.startTime))"
+                ]
+            )
+
+            recommendations.append(TimeRecommendation(
+                startTime: activeBlock.startTime,
+                score: activeEnergyScore,
+                energyLevel: "Active",
+                reason: activeReasons,
+                conflict: ConflictEvaluation(hasFocusBlockConflict: false, hasCalendarConflict: false),
+                alternativeSlots: [],
+                contextLabel: "Current Session"
+            ))
+
+            // 2. ALL activities ranked by energy at end time
+            for activityType in FocusBlockManager.FocusBlockType.allCases {
+                let energyScore = calculateActivityMatchPercentage(
+                    for: activityType,
+                    at: endTime,
+                    energyDisplayMode: energyDisplayMode,
+                    focusBlockManager: focusBlockManager
+                )
+
+                let duration = getDefaultDuration(for: activityType)
+                let conflict = ConflictEvaluator.evaluate(
+                    start: endTime,
+                    duration: TimeInterval(duration * 60),
+                    focusBlockManager: focusBlockManager,
+                    calendarManager: calendarManager
+                )
+
+                let hour = Calendar.current.component(.hour, from: endTime)
+                let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(
+                    for: hour,
+                    focusBlockManager: focusBlockManager
+                )
+
+                let reasons = buildReasons(
+                    energyLevel: energyLevel,
+                    type: activityType,
+                    tcm: focusBlockManager.getTCMRecommendation(for: endTime),
+                    compatibility: energyScore,
+                    conflict: conflict
+                )
+
+                recommendations.append(TimeRecommendation(
+                    startTime: endTime,
+                    score: energyScore,
+                    energyLevel: energyLevel,
+                    reason: reasons,
+                    conflict: conflict,
+                    alternativeSlots: [],
+                    contextLabel: nil
+                ))
+            }
+
+            // Active block first, rest sorted by energy
+            return recommendations
+
+        default:
+            // For other contexts, return empty (use existing generators)
+            return []
+        }
+    }
+
+    /// Generate optimal schedule for tomorrow
+    /// Groups consecutive hours with same best activity
+    static func generateTomorrowOptimalSchedule(
+        focusBlockManager: FocusBlockManager,
+        energyDisplayMode: Bool
+    ) -> [TimeRecommendation] {
+
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date())!
+        let calendar = Calendar.current
+
+        var schedule: [(activity: FocusBlockManager.FocusBlockType, startHour: Int, endHour: Int, score: Double)] = []
+        var currentBlock: (activity: FocusBlockManager.FocusBlockType, startHour: Int, endHour: Int, score: Double)?
+
+        // Scan 6am - 11pm (awake hours)
+        for hour in 6..<23 {
+            let timeAt = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: tomorrow)!
+
+            // Find best activity for this hour
+            var bestActivity: FocusBlockManager.FocusBlockType = .recovery
+            var bestScore: Double = 0
+
+            for activity in FocusBlockManager.FocusBlockType.allCases {
+                let score = calculateActivityMatchPercentage(
+                    for: activity,
+                    at: timeAt,
+                    energyDisplayMode: energyDisplayMode,
+                    focusBlockManager: focusBlockManager
+                )
+
+                if score > bestScore {
+                    bestScore = score
+                    bestActivity = activity
+                }
+            }
+
+            // Group consecutive hours with same activity
+            if let current = currentBlock, current.activity == bestActivity {
+                currentBlock = (bestActivity, current.startHour, hour + 1, max(current.score, bestScore))
+            } else {
+                if let block = currentBlock {
+                    schedule.append(block)
+                }
+                currentBlock = (bestActivity, hour, hour + 1, bestScore)
+            }
+        }
+
+        if let block = currentBlock {
+            schedule.append(block)
+        }
+
+        // Convert to TimeRecommendations
+        return schedule.map { block in
+            let startTime = calendar.date(bySettingHour: block.startHour, minute: 0, second: 0, of: tomorrow)!
+            let duration = TimeInterval((block.endHour - block.startHour) * 3600)
+            let hourCount = block.endHour - block.startHour
+
+            let reasons = TimeRecommendation.RecommendationReason(
+                summary: "Optimal \(block.activity.rawValue.lowercased()) window",
+                details: [
+                    "\(hourCount) hour\(hourCount > 1 ? "s" : "") of peak energy",
+                    "Energy match: \(Int(block.score))%"
+                ]
+            )
+
+            return TimeRecommendation(
+                startTime: startTime,
+                score: block.score,
+                energyLevel: "Peak",
+                reason: reasons,
+                conflict: ConflictEvaluation(hasFocusBlockConflict: false, hasCalendarConflict: false),
+                alternativeSlots: [],
+                contextLabel: "Tomorrow"
+            )
         }
     }
 }
@@ -593,9 +945,9 @@ struct ContextualHeader: View {
         switch context {
         case .noActiveBlock:
             return getDynamicFocusMessage()
-        case .hasActiveBlock(let activeBlock):
+        case .hasActiveBlock(_):
             return "Continue or start something new?"
-        case .hasConflicts(let conflicts):
+        case .hasConflicts(_):
             return "Schedule around your commitments"
         case .planningMode:
             return "Plan your focus sessions"
@@ -1356,6 +1708,25 @@ private struct RecommendationCard: View {
     var body: some View {
         Button(action: onSelect) {
             VStack(alignment: .leading, spacing: 10) {
+                // ══════════════════════════════════════════════════════════════
+                // NEW: Show context label if present
+                // ══════════════════════════════════════════════════════════════
+                if let contextLabel = recommendation.contextLabel {
+                    HStack(spacing: 6) {
+                        Image(systemName: contextIconName(for: contextLabel))
+                            .font(.caption)
+                            .foregroundColor(.blue)
+                        Text(contextLabel)
+                            .font(.caption)
+                            .fontWeight(.semibold)
+                            .foregroundColor(.blue)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Color.blue.opacity(0.1))
+                    .cornerRadius(8)
+                }
+
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(recommendation.startTime, style: .time)
@@ -1441,6 +1812,26 @@ private struct RecommendationCard: View {
             .cornerRadius(12)
         }
         .buttonStyle(.plain)
+    }
+
+    // ══════════════════════════════════════════════════════════════
+    // NEW: Helper to get icon for context label
+    // ══════════════════════════════════════════════════════════════
+    private func contextIconName(for label: String) -> String {
+        switch label {
+        case "Extend Current Session":
+            return "arrow.right.circle.fill"
+        case "After Session Ends":
+            return "clock.arrow.circlepath"
+        case let str where str.contains("Tomorrow"):
+            return "sun.horizon.fill"
+        case let str where str.contains("After"):
+            return "calendar.badge.clock"
+        case "Next Available":
+            return "clock.fill"
+        default:
+            return "star.fill"
+        }
     }
 }
 
@@ -1789,8 +2180,8 @@ struct SmartRecommendationEngine {
         let recommendations: [TimeRecommendation] = candidateTimes.compactMap { candidate in
             let hour = Calendar.current.component(.hour, from: candidate)
             let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour, focusBlockManager: focusBlockManager)
-            // Use personalized energy score but convert to static energy level for display consistency
-            let personalizedEnergyScore = focusBlockManager.getUserActivityEnergyScore(for: type, hour: hour)
+            // Use minute-level personalized energy score for accurate calculations
+            let personalizedEnergyScore = focusBlockManager.getUserActivityEnergyScore(for: type, at: candidate)
             let performancePercent = SmartRecommendationEngine.calculateActivityMatch(energyScore: personalizedEnergyScore, activityType: activityType)
 
             let conflict = ConflictEvaluator.evaluate(
@@ -1808,18 +2199,82 @@ struct SmartRecommendationEngine {
                 conflict: conflict
             )
 
+            // ══════════════════════════════════════════════════════════════
+            // NEW: Detect and assign context label
+            // ══════════════════════════════════════════════════════════════
+
+            var contextLabel: String? = nil
+
+            switch config.context {
+            case .hasActiveBlock(let activeBlock):
+                let timeDiff = abs(candidate.timeIntervalSince(activeBlock.actualEndTime))
+
+                if timeDiff < 60 {
+                    // Within 1 minute of session end time
+                    contextLabel = "Extend Current Session"
+                } else if timeDiff < 16 * 60 && timeDiff > 14 * 60 {
+                    // Between 14-16 minutes after session (15 min target)
+                    contextLabel = "After Session Ends"
+                }
+
+            case .planningMode:
+                let calendar = Calendar.current
+                let candidateHour = calendar.component(.hour, from: candidate)
+
+                // Label optimal planning times
+                switch candidateHour {
+                case 9:
+                    contextLabel = "Tomorrow Morning"
+                case 11:
+                    contextLabel = "Tomorrow Late Morning"
+                case 14:
+                    contextLabel = "Tomorrow Early Afternoon"
+                case 16:
+                    contextLabel = "Tomorrow Afternoon"
+                default:
+                    // Check if it's tomorrow
+                    if let preferred = config.preferredStartTime,
+                       calendar.isDate(candidate, inSameDayAs: preferred) {
+                        contextLabel = "Tomorrow"
+                    }
+                }
+
+            case .hasConflicts(let conflicts):
+                // Check if this time is right after a calendar event
+                let calendar = Calendar.current
+                for event in conflicts {
+                    if let afterConflict = calendar.date(byAdding: .minute, value: 15, to: event.endDate),
+                       abs(candidate.timeIntervalSince(afterConflict)) < 60 {
+                        contextLabel = "After \(event.title ?? "Event")"
+                        break
+                    }
+                }
+
+            case .noActiveBlock, .quickCreate:
+                // Check if this is the next available slot
+                let timeDiff = candidate.timeIntervalSince(now)
+                if timeDiff > 0 && timeDiff < 30 * 60 {
+                    contextLabel = "Next Available"
+                }
+            }
+
             return TimeRecommendation(
                 startTime: candidate,
                 score: performancePercent,
                 energyLevel: energyLevel,
                 reason: reasons,
                 conflict: conflict,
-                alternativeSlots: alternativeSlots(for: candidate, type: type, expectedDuration: expectedDuration)
+                alternativeSlots: alternativeSlots(for: candidate, type: type, expectedDuration: expectedDuration),
+                contextLabel: contextLabel // ← NEW FIELD
             )
         }
 
         return recommendations
             .sorted { lhs, rhs in
+                // Sort by: context label presence (first), then conflict, then score
+                if (lhs.contextLabel != nil) != (rhs.contextLabel != nil) {
+                    return lhs.contextLabel != nil
+                }
                 if lhs.conflict.isBlocking == rhs.conflict.isBlocking {
                     return lhs.score > rhs.score
                 }
@@ -1831,27 +2286,106 @@ struct SmartRecommendationEngine {
 
     private func generateCandidateTimes(config: SmartFocusBlockCreatorConfig) -> [Date] {
         let calendar = Calendar.current
-        var times: Set<Date> = []
+        var times: [Date] = []
 
-        let baseStart = calendar.date(bySettingHour: calendar.component(.hour, from: now), minute: 0, second: 0, of: now) ?? now
+        // ══════════════════════════════════════════════════════════════
+        // STEP 1: Add context-aware candidates FIRST (highest priority)
+        // ══════════════════════════════════════════════════════════════
 
-        for offset in 0..<24 {
-            if let candidate = calendar.date(byAdding: .hour, value: offset, to: baseStart) {
-                times.insert(candidate)
+        switch config.context {
+        case .hasActiveBlock(let activeBlock):
+            // Candidate 1: "Extend Current Session" - Use session END time
+            // This makes it clear the extension starts when current session ends
+            times.append(activeBlock.actualEndTime)
+
+            // Candidate 2: "After Session Ends" - 15 minutes after session
+            // Natural break time before next focus block
+            if let afterTime = calendar.date(byAdding: .minute, value: 15, to: activeBlock.actualEndTime) {
+                times.append(afterTime)
+            }
+
+            // Candidate 3: Current time (rounded to next 15-min interval)
+            // For immediate scheduling during active session
+            let currentMinute = calendar.component(.minute, from: now)
+            let roundedMinute = ((currentMinute + 14) / 15) * 15
+            if let roundedNow = calendar.date(bySettingHour: calendar.component(.hour, from: now), minute: roundedMinute % 60, second: 0, of: now) {
+                times.append(roundedNow)
+            }
+
+        case .planningMode:
+            // Add optimal planning times throughout the day
+            // These match the times shown in Smart suggestions for consistency
+            let optimalHours = [9, 11, 14, 16]
+
+            if let preferred = config.preferredStartTime {
+                let baseDate = calendar.startOfDay(for: preferred)
+                for hour in optimalHours {
+                    if let optimalTime = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: baseDate) {
+                        times.append(optimalTime)
+                    }
+                }
+            }
+
+        case .hasConflicts(let conflicts):
+            // Add times AFTER each calendar conflict
+            for event in conflicts {
+                if let afterConflict = calendar.date(byAdding: .minute, value: 15, to: event.endDate) {
+                    times.append(afterConflict)
+                }
+            }
+
+        case .noActiveBlock, .quickCreate:
+            // Add next available time slot (rounded to next 15-min interval)
+            let currentMinute = calendar.component(.minute, from: now)
+            let roundedMinute = ((currentMinute + 14) / 15) * 15
+            if let roundedNow = calendar.date(bySettingHour: calendar.component(.hour, from: now), minute: roundedMinute % 60, second: 0, of: now) {
+                times.append(roundedNow)
             }
         }
 
+        // ══════════════════════════════════════════════════════════════
+        // STEP 2: Use preferredStartTime's DATE as base (not TODAY)
+        // ══════════════════════════════════════════════════════════════
+
+        let baseDate: Date
         if let preferred = config.preferredStartTime {
-            let roundedPreferred = calendar.date(
-                bySettingHour: calendar.component(.hour, from: preferred),
-                minute: calendar.component(.minute, from: preferred),
-                second: 0,
-                of: preferred
-            ) ?? preferred
-            times.insert(roundedPreferred)
+            // Use the DATE from preferredStartTime
+            baseDate = calendar.startOfDay(for: preferred)
+        } else {
+            // Fallback to today
+            baseDate = calendar.startOfDay(for: now)
         }
 
-        return Array(times)
+        // ══════════════════════════════════════════════════════════════
+        // STEP 3: Generate 24 hourly slots for the TARGET day
+        // ══════════════════════════════════════════════════════════════
+
+        for hour in 0..<24 {
+            if let candidate = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: baseDate) {
+                times.append(candidate)
+            }
+        }
+
+        // ══════════════════════════════════════════════════════════════
+        // STEP 4: Add preferred time if specified (exact time)
+        // ══════════════════════════════════════════════════════════════
+
+        if let preferred = config.preferredStartTime {
+            times.append(preferred)
+        }
+
+        // ══════════════════════════════════════════════════════════════
+        // STEP 5: Filter out past times (keep if within 5 min buffer)
+        // ══════════════════════════════════════════════════════════════
+
+        let cutoffTime = now.addingTimeInterval(-5 * 60) // 5 min ago
+        times = times.filter { $0 >= cutoffTime }
+
+        // ══════════════════════════════════════════════════════════════
+        // STEP 6: Remove duplicates and sort chronologically
+        // ══════════════════════════════════════════════════════════════
+
+        return Array(Set(times)).sorted()
     }
 
     private func buildReasons(
@@ -1959,6 +2493,13 @@ struct SmartRecommendationEngine {
         // Convert score to level string
         return EnergyHelpers.convertEnergyScoreToLevel(energyScore)
     }
+    
+    /// Date-aware version of getTCMEnergyLevel for tomorrow planning
+    static func getTCMEnergyLevel(for hour: Int, focusBlockManager: FocusBlockManager, targetDate: Date) -> String {
+        // Calculate energy score for the specific target date
+        let energyScore = calculateTCMEnergyScore(for: hour, targetDate: targetDate)
+        return EnergyHelpers.convertEnergyScoreToLevel(energyScore)
+    }
 
     // Direct calculation without FocusBlockManager (for components that don't have it)
     private static func calculateTCMEnergyScore(for hour: Int) -> Double {
@@ -1966,6 +2507,31 @@ struct SmartRecommendationEngine {
         let wakeHour = calendar.component(.hour, from: UserPreferencesManager.shared.wakeTime)
 
         // Calculate hours since waking
+        var hoursAfterWake = hour - wakeHour
+        if hoursAfterWake < 0 { hoursAfterWake += 24 }
+
+        // Energy pattern follows circadian rhythm relative to wake time
+        switch hoursAfterWake {
+        case 0..<1: return 1.5   // Sleep inertia (just woke up)
+        case 1..<2: return 2.5   // Cortisol surge begins, warming up
+        case 2..<4: return 4.5   // Peak alertness (cortisol peak + rising body temp)
+        case 4..<6: return 4.0   // Still high (optimal for analytical work)
+        case 6..<8: return 3.0   // Afternoon dip (adenosine accumulation)
+        case 8..<10: return 4.0  // Second peak (optimal for creative work)
+        case 10..<12: return 3.5 // Evening decline
+        case 12..<14: return 2.5 // Pre-sleep wind down
+        case 14..<16: return 1.5 // Sleep window (14-15 hours awake)
+        default: return 1.5      // Deep sleep period
+        }
+    }
+    
+    /// Date-aware version for tomorrow planning - calculates energy based on target date's wake time
+    private static func calculateTCMEnergyScore(for hour: Int, targetDate: Date) -> Double {
+        let calendar = Calendar.current
+        let wakeHour = calendar.component(.hour, from: UserPreferencesManager.shared.wakeTime)
+
+        // Calculate hours since waking for the target date
+        // For tomorrow planning, we assume the same wake time pattern
         var hoursAfterWake = hour - wakeHour
         if hoursAfterWake < 0 { hoursAfterWake += 24 }
 

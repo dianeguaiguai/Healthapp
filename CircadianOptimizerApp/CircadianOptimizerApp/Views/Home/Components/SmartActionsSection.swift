@@ -114,25 +114,105 @@ struct SmartActionsSection: View {
     }
 
     private func getSmartSuggestions() -> [SuggestedFocusBlock] {
-        // Use centralized ScheduleManager for consistent suggestion logic
-        // This ensures Home and Schedule pages show the same suggestions
-        let calendarManager = CalendarManager.shared
-
-        // Get all suggestions from ScheduleManager (includes sleep time filtering)
-        let allSuggestions = ScheduleManager.getSuggestedFocusBlocks(
+        // ✅ NEW: Use optimal schedule algorithm with conflict awareness
+        let optimalSchedule = generateTodayOptimalSchedule(
             currentTime: currentTime,
             focusBlockManager: focusBlockManager,
-            calendarEvents: calendarManager.todayEvents.filter { !$0.isAllDay }
+            calendarManager: CalendarManager.shared,
+            energyDisplayMode: true
         )
 
-        // Filter to only available suggestions for today, limit to 3
-        let availableSuggestions = ScheduleManager.getAvailableSuggestions(
-            allSuggestions: allSuggestions,
-            for: 0, // Today only
-            currentTime: currentTime
-        )
+        return Array(optimalSchedule.prefix(3))
+    }
 
-        return Array(availableSuggestions.prefix(3))
+    /// Generate optimal schedule for today with conflict awareness
+    /// Same algorithm as tomorrow's schedule, but filters out existing blocks and calendar conflicts
+    private func generateTodayOptimalSchedule(
+        currentTime: Date,
+        focusBlockManager: FocusBlockManager,
+        calendarManager: CalendarManager,
+        energyDisplayMode: Bool
+    ) -> [SuggestedFocusBlock] {
+
+        let calendar = Calendar.current
+        let currentHour = calendar.component(.hour, from: currentTime)
+        let sleepTime = UserPreferencesManager.shared.sleepTime
+        let sleepHour = calendar.component(.hour, from: sleepTime)
+
+        // Scan from current hour to sleep time
+        let endHour = sleepHour > currentHour ? sleepHour : sleepHour + 24
+
+        var schedule: [(activity: FocusBlockManager.FocusBlockType, startHour: Int, endHour: Int, score: Double)] = []
+        var currentBlock: (activity: FocusBlockManager.FocusBlockType, startHour: Int, endHour: Int, score: Double)?
+
+        for hour in currentHour..<endHour {
+            let normalizedHour = hour % 24
+            let timeAt = calendar.date(bySettingHour: normalizedHour, minute: 0, second: 0, of: currentTime)!
+            let hourEnd = calendar.date(byAdding: .hour, value: 1, to: timeAt)!
+
+            // ✅ Skip if conflicts with existing focus block
+            let hasExistingBlock = focusBlockManager.focusBlocks.contains { block in
+                let blockStart = calendar.component(.hour, from: block.startTime)
+                let blockEnd = calendar.component(.hour, from: block.endTime)
+                return normalizedHour >= blockStart && normalizedHour < blockEnd
+            }
+
+            if hasExistingBlock { continue }
+
+            // ✅ Skip if conflicts with calendar event
+            let hasCalendarConflict = calendarManager.todayEvents.contains { event in
+                !event.isAllDay && event.startDate < hourEnd && event.endDate > timeAt
+            }
+
+            if hasCalendarConflict { continue }
+
+            // Find best activity for this hour
+            var bestActivity: FocusBlockManager.FocusBlockType = .recovery
+            var bestScore: Double = 0
+
+            for activity in FocusBlockManager.FocusBlockType.allCases {
+                let score = SmartRecommendationEngine.calculateActivityMatch(
+                    energyScore: focusBlockManager.getUserActivityEnergyScore(for: activity, at: timeAt),
+                    activityType: ActivityTypeMapper.activityType(for: activity)
+                )
+
+                if score > bestScore {
+                    bestScore = score
+                    bestActivity = activity
+                }
+            }
+
+            // Group consecutive hours with same activity
+            if let current = currentBlock, current.activity == bestActivity {
+                currentBlock = (bestActivity, current.startHour, normalizedHour + 1, max(current.score, bestScore))
+            } else {
+                if let block = currentBlock {
+                    schedule.append(block)
+                }
+                currentBlock = (bestActivity, normalizedHour, normalizedHour + 1, bestScore)
+            }
+        }
+
+        if let block = currentBlock {
+            schedule.append(block)
+        }
+
+        // Convert to SuggestedFocusBlock
+        return schedule.map { block in
+            let startTime = calendar.date(bySettingHour: block.startHour, minute: 0, second: 0, of: currentTime)!
+            let duration = TimeInterval((block.endHour - block.startHour) * 3600)
+
+            return SuggestedFocusBlock(
+                id: UUID(),
+                title: "\(block.activity.rawValue) Block",
+                startTime: startTime,
+                duration: duration,
+                tcmPhase: SmartRecommendationEngine.getTCMPhaseForHour(block.startHour, focusBlockManager: focusBlockManager),
+                reason: "Optimal \(block.activity.rawValue.lowercased()) window (\(Int(block.score))% match)",
+                status: .available,
+                activityType: ActivityTypeMapper.activityType(for: block.activity)
+            )
+        }
     }
     
 }
