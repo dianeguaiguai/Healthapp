@@ -96,34 +96,24 @@ class CalendarManager: ObservableObject {
     // MARK: - Focus Block Calendar Sync
 
     func addFocusBlockToCalendar(_ focusBlock: FocusBlockManager.FocusBlock) -> String? {
-        // Check if user has enabled calendar sync
-        guard PermissionManager.shared.calendarEnabled else {
-            AppLogger.debug("Calendar sync disabled by user", category: .calendar)
-            return nil
-        }
-
-        guard authorizationStatus == .fullAccess || authorizationStatus == .writeOnly else {
-            AppLogger.warning("Calendar access not authorized", category: .calendar)
-            return nil
-        }
-
-        let event = EKEvent(eventStore: eventStore)
-        event.title = "🎯 \(focusBlock.title)"
-        event.startDate = focusBlock.startTime
-        event.endDate = focusBlock.endTime
-        event.notes = "Focus Block - \(focusBlock.tcmPhase)\n\nCreated by Circadian Optimizer"
-        event.calendar = eventStore.defaultCalendarForNewEvents
-
-        // Add alert 5 minutes before
-        let alarm = EKAlarm(relativeOffset: -300) // 5 minutes
-        event.addAlarm(alarm)
-
-        do {
-            try eventStore.save(event, span: .thisEvent)
-            AppLogger.success("Added focus block '\(focusBlock.title)' to calendar", category: .calendar)
-            return event.eventIdentifier
-        } catch {
-            ErrorHandler.handle(.calendarSyncFailed(error), category: .calendar)
+        let result = CalendarIntegrationHelper.createEvent(for: focusBlock, eventStore: eventStore)
+        
+        switch result {
+        case .success(let eventIdentifier):
+            return eventIdentifier
+        case .failure(let error):
+            // Log the error with appropriate severity
+            switch error.severity {
+            case .warning:
+                AppLogger.warning("Calendar sync warning: \(error.localizedDescription)", category: .calendar)
+            case .error:
+                AppLogger.error("Calendar sync error: \(error.localizedDescription)", category: .calendar)
+            case .critical:
+                AppLogger.error("Calendar sync critical error: \(error.localizedDescription)", category: .calendar)
+            }
+            
+            // Handle specific error types
+            handleCalendarError(error)
             return nil
         }
     }
@@ -263,4 +253,27 @@ class CalendarManager: ObservableObject {
             return max(startTime, eventStart) < min(endTime, eventEnd)
         }
     }
+    
+    // MARK: - Error Handling
+    
+    private func handleCalendarError(_ error: CalendarIntegrationError) {
+        // Post notification for UI to handle
+        NotificationCenter.default.post(
+            name: .calendarSyncError,
+            object: nil,
+            userInfo: ["error": error]
+        )
+        
+        // Log additional context
+        AppLogger.debug("Calendar error details: \(error.localizedDescription)", category: .calendar)
+        if let recoverySuggestion = error.recoverySuggestion {
+            AppLogger.debug("Recovery suggestion: \(recoverySuggestion)", category: .calendar)
+        }
+    }
+}
+
+// MARK: - Notification Names
+
+extension Notification.Name {
+    static let calendarSyncError = Notification.Name("calendarSyncError")
 }

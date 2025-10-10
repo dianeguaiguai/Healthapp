@@ -22,6 +22,23 @@ struct SmartFocusBlockCreatorConfig {
         case hasConflicts([EKEvent])
         case planningMode
         case quickCreate
+        
+        // Custom Equatable implementation
+        static func == (lhs: CreationContext, rhs: CreationContext) -> Bool {
+            switch (lhs, rhs) {
+            case (.noActiveBlock, .noActiveBlock),
+                 (.planningMode, .planningMode),
+                 (.quickCreate, .quickCreate):
+                return true
+            case (.hasActiveBlock(let lhsBlock), .hasActiveBlock(let rhsBlock)):
+                return lhsBlock.id == rhsBlock.id
+            case (.hasConflicts(let lhsEvents), .hasConflicts(let rhsEvents)):
+                return lhsEvents.count == rhsEvents.count && 
+                       lhsEvents.map(\.eventIdentifier) == rhsEvents.map(\.eventIdentifier)
+            default:
+                return false
+            }
+        }
     }
     
     enum CreationFlow {
@@ -193,6 +210,14 @@ struct SmartSuggestionEngine {
 
         // Filter out suggestions that conflict with already scheduled focus blocks
         // BUT keep the active block itself (marked with isActiveBlock: true)
+        // AND when in active block context, exclude the active block from conflict checks
+        let excludingId: UUID? = {
+            if case .hasActiveBlock(let activeBlock) = context {
+                return activeBlock.id
+            }
+            return nil
+        }()
+
         let filteredSuggestions = suggestions.filter { suggestion in
             // Always keep the active block suggestion
             if suggestion.isActiveBlock {
@@ -200,34 +225,45 @@ struct SmartSuggestionEngine {
             }
 
             // For other suggestions, check if they conflict with existing focus blocks
+            // Exclude the active block from conflict checks (so future suggestions don't conflict with it)
             let conflict = ConflictEvaluator.evaluate(
                 start: suggestion.startTime,
                 duration: suggestion.duration,
                 focusBlockManager: focusBlockManager,
-                calendarManager: calendarManager
+                calendarManager: calendarManager,
+                excludingId: excludingId
             )
             return !conflict.hasFocusBlockConflict
         }
-        
+
+        // ✅ FIX: Sort chronologically for planning mode, by priority for other contexts
+        let isPlanningMode = context == .planningMode
+
         return filteredSuggestions.sorted { lhs, rhs in
-            // Priority 1: Active blocks first (highest priority)
-            if lhs.isActiveBlock != rhs.isActiveBlock {
-                return lhs.isActiveBlock
+            if isPlanningMode {
+                // Planning mode: Sort chronologically (earliest first)
+                return lhs.startTime < rhs.startTime
+            } else {
+                // Other contexts: Sort by priority
+                // Priority 1: Active blocks first (highest priority)
+                if lhs.isActiveBlock != rhs.isActiveBlock {
+                    return lhs.isActiveBlock
+                }
+
+                // Priority 2: Quick actions (immediate actions)
+                if lhs.isQuickAction != rhs.isQuickAction {
+                    return lhs.isQuickAction
+                }
+
+                // Priority 3: Most recent start times first (latest time = highest priority)
+                let timeComparison = lhs.startTime.compare(rhs.startTime)
+                if timeComparison != .orderedSame {
+                    return timeComparison == .orderedDescending // Latest time first
+                }
+
+                // Priority 4: Higher overall score
+                return lhs.overallScore > rhs.overallScore
             }
-            
-            // Priority 2: Quick actions (immediate actions)
-            if lhs.isQuickAction != rhs.isQuickAction {
-                return lhs.isQuickAction
-            }
-            
-            // Priority 3: Most recent start times first (latest time = highest priority)
-            let timeComparison = lhs.startTime.compare(rhs.startTime)
-            if timeComparison != .orderedSame {
-                return timeComparison == .orderedDescending // Latest time first
-            }
-            
-            // Priority 4: Higher overall score
-            return lhs.overallScore > rhs.overallScore
         }
     }
 
@@ -344,10 +380,6 @@ struct SmartSuggestionEngine {
         energyDisplayMode: Bool
     ) -> [SmartSuggestion] {
 
-        let endTime = activeBlock.actualEndTime
-        // Add 1 minute buffer to avoid conflict detection edge cases
-        let timeAfterEnd = Calendar.current.date(byAdding: .minute, value: 1, to: endTime) ?? endTime
-
         var suggestions: [SmartSuggestion] = []
 
         // First: Show the active block with Complete button
@@ -364,7 +396,20 @@ struct SmartSuggestionEngine {
             isActiveBlock: true
         ))
 
-        // Generate ALL 8 activities for when session ends (same as noActiveBlock logic)
+        // ✅ FIX: Use SmartRecommendationEngine to find optimal times for each activity
+        // This prevents all 8 activities from being filtered out if there's a conflict
+        // at the exact session end time
+
+        // 1. Create config with active block context
+        let config = SmartFocusBlockCreatorConfig(
+            preselectedType: nil,
+            preferredStartTime: nil,
+            source: .user,
+            context: .hasActiveBlock(activeBlock),
+            flow: .adaptiveInterface
+        )
+
+        // 2. Define ALL 8 activities to suggest with default durations
         let activitiesToSuggest: [(activity: FocusBlockManager.FocusBlockType, duration: Int)] = [
             (.deepWork, 60),
             (.creative, 60),
@@ -376,24 +421,35 @@ struct SmartSuggestionEngine {
             (.meal, 45)
         ]
 
+        // 3. Get top candidate for each activity using SmartRecommendationEngine
         for (activity, durationMinutes) in activitiesToSuggest {
-            let energyScore = calculateActivityMatchPercentage(
-                for: activity,
-                at: timeAfterEnd,
-                energyDisplayMode: energyDisplayMode,
-                focusBlockManager: focusBlockManager
+            let topCandidates = getTopCandidatesForActivity(
+                activity: activity,
+                durationMinutes: durationMinutes,
+                config: config,
+                focusBlockManager: focusBlockManager,
+                calendarManager: calendarManager,
+                now: currentTime,
+                count: 1
             )
+
+            guard let topCandidate = topCandidates.first else { continue }
+
+            // 4. Convert TimeRecommendation to SmartSuggestion
+            // Check if this is the "Extend Current Session" or "After Session Ends" candidate
+            let isExtendSession = topCandidate.contextLabel == "Extend Current Session"
+            let isAfterSession = topCandidate.contextLabel == "After Session Ends"
 
             suggestions.append(SmartSuggestion(
                 activity: activity,
-                energyScore: energyScore,
-                timeScore: 85.0,
-                confidence: 80.0,
-                startTime: timeAfterEnd,
+                energyScore: topCandidate.score,
+                timeScore: topCandidate.score,
+                confidence: topCandidate.score >= 60 ? 90.0 : 70.0,
+                startTime: topCandidate.startTime,
                 duration: TimeInterval(durationMinutes * 60),
-                reason: "After session ends - optimal for \(activity.rawValue.lowercased())",
-                action: .scheduleAfter(endTime),
-                isQuickAction: false,
+                reason: topCandidate.contextLabel ?? "Start \(activity.rawValue.lowercased()) after current session",
+                action: isExtendSession ? .extendCurrent(TimeInterval(durationMinutes * 60)) : (isAfterSession ? .scheduleAfter(activeBlock.actualEndTime) : .startAtTime(topCandidate.startTime)),
+                isQuickAction: isExtendSession || isAfterSession,
                 isActiveBlock: false
             ))
         }
@@ -408,47 +464,199 @@ struct SmartSuggestionEngine {
         calendarManager: CalendarManager,
         energyDisplayMode: Bool
     ) -> [SmartSuggestion] {
-        
-        // Find optimal slots around conflicts
-        let nextConflict = conflicts.first { $0.startDate > currentTime }
-        let previousConflict = conflicts.last { $0.endDate < currentTime }
-        
+
+        // Find optimal slots around conflicts (only future conflicts)
+        let futureConflicts = conflicts.filter { $0.startDate > currentTime }
+        let nextConflict = futureConflicts.first
+
         var suggestions: [SmartSuggestion] = []
-        
+
+        // Define ALL 8 activities to suggest with default durations
+        let activitiesToSuggest: [(activity: FocusBlockManager.FocusBlockType, duration: Int)] = [
+            (.deepWork, 60),
+            (.creative, 60),
+            (.admin, 30),
+            (.learning, 45),
+            (.meeting, 45),
+            (.exercise, 30),
+            (.recovery, 30),
+            (.meal, 45)
+        ]
+
+        // 0. ✅ PRIORITY: Suggest starting NOW if no immediate conflicts
+        // Check if current time is available (no conflict in next 15 minutes)
+        let nowPlusFifteen = Calendar.current.date(byAdding: .minute, value: 15, to: currentTime) ?? currentTime
+        let hasImmediateConflict = futureConflicts.contains { conflict in
+            conflict.startDate < nowPlusFifteen
+        } || focusBlockManager.hasConflict(startTime: currentTime, duration: 15 * 60)
+
+        if !hasImmediateConflict {
+            // Current time is free - suggest all activities starting NOW
+            for (activity, durationMinutes) in activitiesToSuggest {
+                // ✅ MEAL WINDOW FILTERING
+                if activity == .meal {
+                    let mealManager = MealTimingManager.shared
+                    let mealTimes = mealManager.calculateMealTimes(
+                        wakeTime: UserPreferencesManager.shared.wakeTime,
+                        sleepTime: UserPreferencesManager.shared.sleepTime
+                    )
+
+                    let tolerance: TimeInterval = 15 * 60
+                    let isInMealWindow = (currentTime >= mealTimes.breakfastStart.addingTimeInterval(-tolerance) &&
+                                         currentTime <= mealTimes.breakfastEnd.addingTimeInterval(tolerance)) ||
+                                        (currentTime >= mealTimes.lunchStart.addingTimeInterval(-tolerance) &&
+                                         currentTime <= mealTimes.lunchEnd.addingTimeInterval(tolerance)) ||
+                                        (currentTime >= mealTimes.dinnerStart.addingTimeInterval(-tolerance) &&
+                                         currentTime <= mealTimes.dinnerEnd.addingTimeInterval(tolerance))
+
+                    if !isInMealWindow {
+                        continue
+                    }
+                }
+
+                let energyScore = calculateActivityMatchPercentage(
+                    for: activity,
+                    at: currentTime,
+                    energyDisplayMode: energyDisplayMode,
+                    focusBlockManager: focusBlockManager
+                )
+
+                suggestions.append(SmartSuggestion(
+                    activity: activity,
+                    energyScore: energyScore,
+                    timeScore: energyScore,
+                    confidence: energyScore >= 60 ? 95.0 : 75.0,
+                    startTime: currentTime,
+                    duration: TimeInterval(durationMinutes * 60),
+                    reason: "Start \(activity.rawValue.lowercased()) now - optimal timing",
+                    action: .startNow,
+                    isQuickAction: true, // High priority - immediate action
+                    isActiveBlock: false
+                ))
+            }
+        }
+
+        // 1. Generate suggestions for time slots AFTER conflicts (prioritize next conflict)
         if let nextConflict = nextConflict,
-           let timeBeforeConflict = Calendar.current.date(byAdding: .minute, value: -30, to: nextConflict.startDate) {
+           let timeAfterConflict = Calendar.current.date(byAdding: .minute, value: 15, to: nextConflict.endDate),
+           timeAfterConflict > currentTime { // Only suggest future times
 
-            suggestions.append(SmartSuggestion(
-                activity: .deepWork,
-                energyScore: calculateActivityMatchPercentage(for: .deepWork, at: timeBeforeConflict, energyDisplayMode: energyDisplayMode, focusBlockManager: focusBlockManager),
-                timeScore: 85.0,
-                confidence: 80.0,
-                startTime: timeBeforeConflict,
-                duration: 30 * 60, // 30 minutes
-                reason: "Quick deep work before your \(nextConflict.title ?? "upcoming") meeting",
-                action: .scheduleBefore(nextConflict.startDate),
-                isQuickAction: false,
-                isActiveBlock: false
-            ))
+            // Generate all 8 activities for the slot after this conflict
+            for (activity, durationMinutes) in activitiesToSuggest {
+                // ✅ MEAL WINDOW FILTERING: Skip meal if not in meal window
+                if activity == .meal {
+                    let mealManager = MealTimingManager.shared
+                    let mealTimes = mealManager.calculateMealTimes(
+                        wakeTime: UserPreferencesManager.shared.wakeTime,
+                        sleepTime: UserPreferencesManager.shared.sleepTime
+                    )
+
+                    let tolerance: TimeInterval = 15 * 60
+                    let isInMealWindow = (timeAfterConflict >= mealTimes.breakfastStart.addingTimeInterval(-tolerance) &&
+                                         timeAfterConflict <= mealTimes.breakfastEnd.addingTimeInterval(tolerance)) ||
+                                        (timeAfterConflict >= mealTimes.lunchStart.addingTimeInterval(-tolerance) &&
+                                         timeAfterConflict <= mealTimes.lunchEnd.addingTimeInterval(tolerance)) ||
+                                        (timeAfterConflict >= mealTimes.dinnerStart.addingTimeInterval(-tolerance) &&
+                                         timeAfterConflict <= mealTimes.dinnerEnd.addingTimeInterval(tolerance))
+
+                    if !isInMealWindow {
+                        continue // Skip this meal suggestion
+                    }
+                }
+
+                let energyScore = calculateActivityMatchPercentage(
+                    for: activity,
+                    at: timeAfterConflict,
+                    energyDisplayMode: energyDisplayMode,
+                    focusBlockManager: focusBlockManager
+                )
+
+                suggestions.append(SmartSuggestion(
+                    activity: activity,
+                    energyScore: energyScore,
+                    timeScore: energyScore,
+                    confidence: energyScore >= 60 ? 90.0 : 70.0,
+                    startTime: timeAfterConflict,
+                    duration: TimeInterval(durationMinutes * 60),
+                    reason: "Start \(activity.rawValue.lowercased()) after your \(nextConflict.title ?? "meeting")",
+                    action: .scheduleAfter(nextConflict.endDate),
+                    isQuickAction: false,
+                    isActiveBlock: false
+                ))
+            }
         }
 
-        if let previousConflict = previousConflict,
-           let timeAfterConflict = Calendar.current.date(byAdding: .minute, value: 15, to: previousConflict.endDate) {
+        // 2. Try to find slots BEFORE the next conflict (only if not in the past)
+        if let nextConflict = nextConflict {
+            // Try 60-minute slot before conflict
+            if let timeBeforeConflict = Calendar.current.date(byAdding: .minute, value: -60, to: nextConflict.startDate),
+               timeBeforeConflict > currentTime { // Only suggest future times
 
-            suggestions.append(SmartSuggestion(
-                activity: .learning,
-                energyScore: calculateActivityMatchPercentage(for: .learning, at: timeAfterConflict, energyDisplayMode: energyDisplayMode, focusBlockManager: focusBlockManager),
-                timeScore: 80.0,
-                confidence: 75.0,
-                startTime: timeAfterConflict,
-                duration: 45 * 60, // 45 minutes
-                reason: "Learning session after your \(previousConflict.title ?? "previous") meeting",
-                action: .scheduleAfter(previousConflict.endDate),
-                isQuickAction: false,
-                isActiveBlock: false
-            ))
+                // Suggest shorter activities that fit (30-45 min)
+                let shortActivities: [(activity: FocusBlockManager.FocusBlockType, duration: Int)] = [
+                    (.admin, 30),
+                    (.exercise, 30),
+                    (.recovery, 30),
+                    (.learning, 45),
+                    (.meal, 45)
+                ]
+
+                for (activity, durationMinutes) in shortActivities {
+                    // ✅ MEAL WINDOW FILTERING: Skip meal if not in meal window
+                    if activity == .meal {
+                        let mealManager = MealTimingManager.shared
+                        let mealTimes = mealManager.calculateMealTimes(
+                            wakeTime: UserPreferencesManager.shared.wakeTime,
+                            sleepTime: UserPreferencesManager.shared.sleepTime
+                        )
+
+                        let tolerance: TimeInterval = 15 * 60
+                        let isInMealWindow = (timeBeforeConflict >= mealTimes.breakfastStart.addingTimeInterval(-tolerance) &&
+                                             timeBeforeConflict <= mealTimes.breakfastEnd.addingTimeInterval(tolerance)) ||
+                                            (timeBeforeConflict >= mealTimes.lunchStart.addingTimeInterval(-tolerance) &&
+                                             timeBeforeConflict <= mealTimes.lunchEnd.addingTimeInterval(tolerance)) ||
+                                            (timeBeforeConflict >= mealTimes.dinnerStart.addingTimeInterval(-tolerance) &&
+                                             timeBeforeConflict <= mealTimes.dinnerEnd.addingTimeInterval(tolerance))
+
+                        if !isInMealWindow {
+                            continue // Skip this meal suggestion
+                        }
+                    }
+
+                    let energyScore = calculateActivityMatchPercentage(
+                        for: activity,
+                        at: timeBeforeConflict,
+                        energyDisplayMode: energyDisplayMode,
+                        focusBlockManager: focusBlockManager
+                    )
+
+                    suggestions.append(SmartSuggestion(
+                        activity: activity,
+                        energyScore: energyScore,
+                        timeScore: energyScore,
+                        confidence: energyScore >= 60 ? 85.0 : 65.0,
+                        startTime: timeBeforeConflict,
+                        duration: TimeInterval(durationMinutes * 60),
+                        reason: "Quick \(activity.rawValue.lowercased()) before your \(nextConflict.title ?? "meeting")",
+                        action: .scheduleBefore(nextConflict.startDate),
+                        isQuickAction: false,
+                        isActiveBlock: false
+                    ))
+                }
+            }
         }
-        
+
+        // 3. If no conflicts or all suggestions filtered out, fall back to immediate availability
+        if suggestions.isEmpty {
+            // Use the same logic as noActiveBlock to suggest immediate next activities
+            return generateNoActiveBlockSuggestions(
+                currentTime: currentTime,
+                focusBlockManager: focusBlockManager,
+                calendarManager: calendarManager,
+                energyDisplayMode: energyDisplayMode
+            )
+        }
+
         return suggestions
     }
     
@@ -459,87 +667,28 @@ struct SmartSuggestionEngine {
         energyDisplayMode: Bool
     ) -> [SmartSuggestion] {
 
-        // For planning mode, suggest blocks throughout the day at optimal times
-        var suggestions: [SmartSuggestion] = []
-
-        // Check if planning for tomorrow (more than 12 hours in future)
-        let hoursFromNow = currentTime.timeIntervalSince(Date()) / 3600
-        let isPlanningTomorrow = hoursFromNow > 12
+        // ✅ FIX: Check if planning for tomorrow by comparing dates, not hours
+        let calendar = Calendar.current
+        let now = Date()
+        let isPlanningTomorrow = !calendar.isDate(currentTime, inSameDayAs: now)
 
         if isPlanningTomorrow {
-            // Tomorrow planning: Generate full optimal schedule (6am-11pm)
-            let calendar = Calendar.current
+            // ✅ USE OptimalScheduleEngine for tomorrow planning
+            // This provides consistent schedule generation across the app
+            let optimalSchedule = OptimalScheduleEngine.generateTomorrowOptimalSchedule(
+                baseTime: Date(),
+                focusBlockManager: focusBlockManager,
+                calendarManager: calendarManager,
+                energyDisplayMode: energyDisplayMode
+            )
 
-            // Structure to track the best activity per hour
-            struct HourActivity {
-                let hour: Int
-                let activity: FocusBlockManager.FocusBlockType
-                let score: Double
-                let duration: TimeInterval
-            }
-
-            // Scan all awake hours (6am-11pm) and find best activity for each
-            var hourActivities: [HourActivity] = []
-            for hour in 6..<23 {
-                guard let timeAtHour = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: currentTime) else { continue }
-
-                // Evaluate ALL 8 activities for this hour
-                var bestActivity: FocusBlockManager.FocusBlockType = .deepWork
-                var bestScore: Double = 0
-                var bestDuration: TimeInterval = 3600
-
-                for activityType in FocusBlockManager.FocusBlockType.allCases {
-                    let score = calculateActivityMatchPercentage(
-                        for: activityType,
-                        at: timeAtHour,
-                        energyDisplayMode: energyDisplayMode,
-                        focusBlockManager: focusBlockManager
-                    )
-
-                    if score > bestScore {
-                        bestScore = score
-                        bestActivity = activityType
-                        // Set duration based on activity type
-                        switch activityType {
-                        case .deepWork, .creative: bestDuration = 3600 // 60 min
-                        case .learning, .meeting, .meal: bestDuration = 2700 // 45 min
-                        case .admin, .exercise, .recovery: bestDuration = 1800 // 30 min
-                        }
-                    }
-                }
-
-                hourActivities.append(HourActivity(hour: hour, activity: bestActivity, score: bestScore, duration: bestDuration))
-            }
-
-            // Group consecutive hours with same activity
-            var currentBlock: (activity: FocusBlockManager.FocusBlockType, startHour: Int, endHour: Int, score: Double)? = nil
-            var groupedBlocks: [(activity: FocusBlockManager.FocusBlockType, startHour: Int, endHour: Int, score: Double)] = []
-
-            for hourActivity in hourActivities {
-                if let current = currentBlock, current.activity == hourActivity.activity {
-                    // Extend current block
-                    currentBlock = (hourActivity.activity, current.startHour, hourActivity.hour + 1, max(current.score, hourActivity.score))
-                } else {
-                    // Save previous block and start new one
-                    if let block = currentBlock {
-                        groupedBlocks.append(block)
-                    }
-                    currentBlock = (hourActivity.activity, hourActivity.hour, hourActivity.hour + 1, hourActivity.score)
-                }
-            }
-
-            // Add final block
-            if let block = currentBlock {
-                groupedBlocks.append(block)
-            }
-
-            // Convert grouped blocks to suggestions
-            for block in groupedBlocks {
-                guard let startTime = calendar.date(bySettingHour: block.startHour, minute: 0, second: 0, of: currentTime) else { continue }
-                let duration = TimeInterval((block.endHour - block.startHour) * 3600)
+            // Convert SuggestedFocusBlock to SmartSuggestion
+            return optimalSchedule.map { block in
+                let calendar = Calendar.current
+                let hour = calendar.component(.hour, from: block.startTime)
 
                 let timeDescription: String
-                switch block.startHour {
+                switch hour {
                 case 6..<9: timeDescription = "Early Morning"
                 case 9..<12: timeDescription = "Morning"
                 case 12..<14: timeDescription = "Midday"
@@ -548,41 +697,84 @@ struct SmartSuggestionEngine {
                 default: timeDescription = "Late Evening"
                 }
 
-                suggestions.append(SmartSuggestion(
-                    activity: block.activity,
-                    energyScore: block.score,
+                // Parse activity from block title
+                let activityType: FocusBlockManager.FocusBlockType
+                if let type = FocusBlockManager.FocusBlockType.allCases.first(where: { block.title.contains($0.rawValue) }) {
+                    activityType = type
+                } else {
+                    activityType = .deepWork // Fallback
+                }
+
+                // Calculate energy score
+                let energyScore = calculateActivityMatchPercentage(
+                    for: activityType,
+                    at: block.startTime,
+                    energyDisplayMode: energyDisplayMode,
+                    focusBlockManager: focusBlockManager
+                )
+
+                return SmartSuggestion(
+                    activity: activityType,
+                    energyScore: energyScore,
                     timeScore: 90.0,
                     confidence: 85.0,
-                    startTime: startTime,
-                    duration: duration,
-                    reason: "\(timeDescription) - optimal for \(block.activity.rawValue.lowercased())",
+                    startTime: block.startTime,
+                    duration: block.duration,
+                    reason: "\(timeDescription) - \(block.reason)",
                     action: .schedule,
                     isQuickAction: false,
                     isActiveBlock: false
-                ))
+                )
             }
         } else {
-            // Today planning: Suggest blocks for the next few hours
-            for i in 1...3 {
-                let futureTime = Calendar.current.date(byAdding: .hour, value: i, to: currentTime) ?? currentTime
-                let optimalActivity = getOptimalActivityForHour(at: futureTime, energyDisplayMode: energyDisplayMode, focusBlockManager: focusBlockManager)
+            // Today planning: Use OptimalScheduleEngine for today as well
+            let optimalSchedule = OptimalScheduleEngine.generateTodayOptimalSchedule(
+                currentTime: currentTime,
+                focusBlockManager: focusBlockManager,
+                calendarManager: calendarManager,
+                energyDisplayMode: energyDisplayMode,
+                maxSuggestions: 6 // Show more suggestions for planning mode
+            )
 
-                suggestions.append(SmartSuggestion(
-                    activity: optimalActivity.type,
-                    energyScore: optimalActivity.matchPercentage,
+            // Convert SuggestedFocusBlock to SmartSuggestion
+            return optimalSchedule.map { block in
+                let calendar = Calendar.current
+                let hour = calendar.component(.hour, from: block.startTime)
+
+                // Calculate time until this block
+                let hoursUntil = Int(block.startTime.timeIntervalSince(currentTime) / 3600)
+                let timeLabel = hoursUntil == 0 ? "Now" : "In \(hoursUntil) hour\(hoursUntil > 1 ? "s" : "")"
+
+                // Parse activity from block title
+                let activityType: FocusBlockManager.FocusBlockType
+                if let type = FocusBlockManager.FocusBlockType.allCases.first(where: { block.title.contains($0.rawValue) }) {
+                    activityType = type
+                } else {
+                    activityType = .deepWork // Fallback
+                }
+
+                // Calculate energy score
+                let energyScore = calculateActivityMatchPercentage(
+                    for: activityType,
+                    at: block.startTime,
+                    energyDisplayMode: energyDisplayMode,
+                    focusBlockManager: focusBlockManager
+                )
+
+                return SmartSuggestion(
+                    activity: activityType,
+                    energyScore: energyScore,
                     timeScore: 80.0,
                     confidence: 75.0,
-                    startTime: futureTime,
-                    duration: optimalActivity.duration,
-                    reason: "Optimal for \(optimalActivity.type.rawValue.lowercased()) in \(i) hour\(i > 1 ? "s" : "")",
+                    startTime: block.startTime,
+                    duration: block.duration,
+                    reason: "\(timeLabel) - \(block.reason)",
                     action: .schedule,
-                    isQuickAction: false,
+                    isQuickAction: hoursUntil == 0,
                     isActiveBlock: false
-                ))
+                )
             }
         }
-
-        return suggestions
     }
     
     private static func generateQuickCreateSuggestions(
@@ -1370,6 +1562,7 @@ struct SmartFocusBlockCreator: View {
             print("🔍 [SmartCreator] Focus blocks changed, refreshing suggestions")
             generateSmartSuggestions()
         }
+        .loadingState(for: .smartSuggestions, customMessage: "Finding your best focus times...")
     }
 
     @ViewBuilder
@@ -1501,9 +1694,15 @@ struct SmartFocusBlockCreator: View {
             reminderOffsetMinutes: nil
         )
 
-        focusBlockManager.addFocusBlock(block)
-        HapticManager.shared.notification(type: .success)
-        dismiss()
+        do {
+            try focusBlockManager.addFocusBlock(block)
+            HapticManager.shared.notification(type: .success)
+            dismiss()
+        } catch {
+            AppLogger.error("Failed to add focus block: \(error.localizedDescription)", category: .focusBlock)
+            HapticManager.shared.notification(type: .error)
+            // TODO: Show user-friendly error message
+        }
     }
 
     private func refreshRecommendations() {
@@ -1530,6 +1729,9 @@ struct SmartFocusBlockCreator: View {
     }
     
     private func generateSmartSuggestions() {
+        // Start loading state
+        LoadingStateManager.shared.startLoading(operation: .smartSuggestions)
+        
         // Debug logging
         print("🔍 [SmartCreator] Generating suggestions with context: \(config.context)")
         if case .hasActiveBlock(let activeBlock) = config.context {
@@ -1539,18 +1741,24 @@ struct SmartFocusBlockCreator: View {
             print("🔍 [SmartCreator] Planning mode with preferred start time: \(preferredTime)")
         }
 
-        smartSuggestions = SmartSuggestionEngine.generateContextualSuggestions(
-            context: config.context,
-            currentTime: now,
-            focusBlockManager: focusBlockManager,
-            calendarManager: calendarManager,
-            energyDisplayMode: energyDisplayMode,
-            preferredStartTime: config.preferredStartTime
-        )
+        // Simulate async operation with delay for better UX
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            self.smartSuggestions = SmartSuggestionEngine.generateContextualSuggestions(
+                context: self.config.context,
+                currentTime: self.now,
+                focusBlockManager: self.focusBlockManager,
+                calendarManager: self.calendarManager,
+                energyDisplayMode: self.energyDisplayMode,
+                preferredStartTime: self.config.preferredStartTime
+            )
 
-        print("🔍 [SmartCreator] Generated \(smartSuggestions.count) suggestions")
-        for (index, suggestion) in smartSuggestions.enumerated() {
-            print("🔍 [SmartCreator] Suggestion \(index): \(suggestion.activity.rawValue) - isActiveBlock: \(suggestion.isActiveBlock) - action: \(suggestion.action) - startTime: \(suggestion.startTime)")
+            print("🔍 [SmartCreator] Generated \(self.smartSuggestions.count) suggestions")
+            for (index, suggestion) in self.smartSuggestions.enumerated() {
+                print("🔍 [SmartCreator] Suggestion \(index): \(suggestion.activity.rawValue) - isActiveBlock: \(suggestion.isActiveBlock) - action: \(suggestion.action) - startTime: \(suggestion.startTime)")
+            }
+            
+            // Complete loading state
+            LoadingStateManager.shared.completeLoading(operation: .smartSuggestions)
         }
     }
     
@@ -1575,9 +1783,15 @@ struct SmartFocusBlockCreator: View {
             type: suggestion.activity
         )
         
-        focusBlockManager.addFocusBlock(focusBlock)
-        HapticManager.shared.notification(type: .success)
-        dismiss()
+        do {
+            try focusBlockManager.addFocusBlock(focusBlock)
+            HapticManager.shared.notification(type: .success)
+            dismiss()
+        } catch {
+            AppLogger.error("Failed to add focus block: \(error.localizedDescription)", category: .focusBlock)
+            HapticManager.shared.notification(type: .error)
+            // TODO: Show user-friendly error message
+        }
     }
     
     private func getCurrentEnergyLevel() -> String {
@@ -2371,6 +2585,31 @@ struct SmartRecommendationEngine {
             let personalizedEnergyScore = focusBlockManager.getUserActivityEnergyScore(for: type, at: candidate)
             let performancePercent = SmartRecommendationEngine.calculateActivityMatch(energyScore: personalizedEnergyScore, activityType: activityType)
 
+            // ══════════════════════════════════════════════════════════════
+            // MEAL WINDOW FILTERING: Only suggest meal times within meal windows
+            // ══════════════════════════════════════════════════════════════
+            if type == .meal {
+                let mealManager = MealTimingManager.shared
+                let mealTimes = mealManager.calculateMealTimes(
+                    wakeTime: UserPreferencesManager.shared.wakeTime,
+                    sleepTime: UserPreferencesManager.shared.sleepTime
+                )
+
+                // Check if candidate time falls within any meal window (with 15-min tolerance)
+                let tolerance: TimeInterval = 15 * 60 // 15 minutes
+                let isInBreakfastWindow = candidate >= mealTimes.breakfastStart.addingTimeInterval(-tolerance) &&
+                                         candidate <= mealTimes.breakfastEnd.addingTimeInterval(tolerance)
+                let isInLunchWindow = candidate >= mealTimes.lunchStart.addingTimeInterval(-tolerance) &&
+                                     candidate <= mealTimes.lunchEnd.addingTimeInterval(tolerance)
+                let isInDinnerWindow = candidate >= mealTimes.dinnerStart.addingTimeInterval(-tolerance) &&
+                                      candidate <= mealTimes.dinnerEnd.addingTimeInterval(tolerance)
+
+                // Skip this candidate if it's NOT within any meal window
+                if !isInBreakfastWindow && !isInLunchWindow && !isInDinnerWindow {
+                    return nil // Filter out non-meal times for meal activity
+                }
+            }
+
             let conflict = ConflictEvaluator.evaluate(
                 start: candidate,
                 duration: expectedDuration,
@@ -2778,10 +3017,11 @@ enum ConflictEvaluator {
         start: Date,
         duration: TimeInterval,
         focusBlockManager: FocusBlockManager,
-        calendarManager: CalendarManager
+        calendarManager: CalendarManager,
+        excludingId: UUID? = nil
     ) -> ConflictEvaluation {
-        let hasFocusBlockConflict = focusBlockManager.hasConflict(startTime: start, duration: duration)
-        
+        let hasFocusBlockConflict = focusBlockManager.hasConflict(startTime: start, duration: duration, excludingId: excludingId)
+
         // FIXED: Only check calendar conflicts for today's suggestions, not for tomorrow's
         let hasCalendarConflict: Bool
         let isToday = Calendar.current.isDateInToday(start)
@@ -2792,7 +3032,7 @@ enum ConflictEvaluator {
             // So we skip calendar conflict checking for tomorrow
             hasCalendarConflict = false
         }
-        
+
         return ConflictEvaluation(hasFocusBlockConflict: hasFocusBlockConflict, hasCalendarConflict: hasCalendarConflict)
     }
 }

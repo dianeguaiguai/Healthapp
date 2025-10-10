@@ -10,6 +10,7 @@ struct ScheduleView: View {
     @State private var currentTime = Date()
     @State private var selectedDay = 0 // 0 = Today, 1 = Tomorrow
     @State private var showingClockView = false
+    @State private var showingTomorrowPlanner = false // For tomorrow optimal schedule
     @State private var dismissedConflicts: Set<UUID> = [] // Track dismissed conflicts
     @State private var lastLoadedDay: Date? = nil // Track when dismissed conflicts were last loaded
     let timer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
@@ -118,9 +119,32 @@ struct ScheduleView: View {
 
                     // Always show schedule (focus blocks + calendar events if available)
                     let schedule = selectedDay == 0 ? getUnifiedSchedule() : getTomorrowSchedule()
+
+                    // ✅ BUG FIX: Show "Add More" button for tomorrow even when blocks exist
+                    if selectedDay == 1 {
+                        Button(action: {
+                            showingTomorrowPlanner = true
+                            HapticManager.shared.impact(style: .medium)
+                        }) {
+                            HStack {
+                                Image(systemName: "sparkles")
+                                Text(schedule.isEmpty ? "Show Optimal Schedule" : "Add More Blocks")
+                            }
+                            .font(.subheadline)
+                            .fontWeight(.semibold)
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(Color.accentColor)
+                            .cornerRadius(10)
+                        }
+                        .padding(.horizontal, 24)
+                        .padding(.bottom, 8)
+                    }
+
                     if schedule.isEmpty {
                         CardView {
-                            VStack(spacing: 12) {
+                            VStack(spacing: 16) {
                                 Image(systemName: selectedDay == 0 ? "calendar" : "calendar.badge.plus")
                                     .font(.title)
                                     .foregroundColor(.secondary)
@@ -152,6 +176,14 @@ struct ScheduleView: View {
             }
             .padding(.bottom, 100)
         }
+        .sheet(isPresented: $showingTomorrowPlanner) {
+            SmartFocusBlockCreator(
+                calendarManager: calendarManager,
+                config: createTomorrowPlanningConfig(),
+                energyDisplayMode: energyDisplayMode
+            )
+            .environmentObject(focusBlockManager)
+        }
         .onReceive(timer) { _ in
             currentTime = Date()
             loadDismissedConflicts() // Check for day changes
@@ -164,6 +196,21 @@ struct ScheduleView: View {
         .onAppear {
             loadDismissedConflicts()
         }
+    }
+
+    // MARK: - Tomorrow Planning Config
+
+    private func createTomorrowPlanningConfig() -> SmartFocusBlockCreatorConfig {
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: currentTime) ?? currentTime
+        let tomorrowMorning = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrow)
+
+        return SmartFocusBlockCreatorConfig(
+            preselectedType: nil,
+            preferredStartTime: tomorrowMorning,
+            source: .user,
+            context: .planningMode,
+            flow: .adaptiveInterface
+        )
     }
 
     // Static taps into existing instance-level helpers (minimal duplication)

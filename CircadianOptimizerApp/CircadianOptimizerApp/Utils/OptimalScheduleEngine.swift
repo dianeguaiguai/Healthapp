@@ -1,0 +1,266 @@
+import Foundation
+import EventKit
+
+// MARK: - Optimal Schedule Engine
+/// Shared engine for generating optimal focus block schedules
+/// Used by both SmartActionsSection and SmartFocusBlockCreator for consistency
+struct OptimalScheduleEngine {
+    
+    // MARK: - Public Interface
+    
+    /// Generate optimal schedule for today with conflict awareness
+    /// Used by SmartActionsSection for quick suggestions
+    static func generateTodayOptimalSchedule(
+        currentTime: Date,
+        focusBlockManager: FocusBlockManager,
+        calendarManager: CalendarManager,
+        energyDisplayMode: Bool,
+        maxSuggestions: Int = 3
+    ) -> [SuggestedFocusBlock] {
+        
+        let calendar = Calendar.current
+        let currentHour = calendar.component(.hour, from: currentTime)
+        let sleepTime = UserPreferencesManager.shared.sleepTime
+        let sleepHour = calendar.component(.hour, from: sleepTime)
+        
+        // Scan from current hour to sleep time
+        let endHour = sleepHour > currentHour ? sleepHour : sleepHour + 24
+        
+        var schedule: [(activity: FocusBlockManager.FocusBlockType, startHour: Int, endHour: Int, score: Double)] = []
+        var currentBlock: (activity: FocusBlockManager.FocusBlockType, startHour: Int, endHour: Int, score: Double)?
+        
+        for hour in currentHour..<endHour {
+            let normalizedHour = hour % 24
+            let timeAt = calendar.date(bySettingHour: normalizedHour, minute: 0, second: 0, of: currentTime)!
+            let hourEnd = calendar.date(byAdding: .hour, value: 1, to: timeAt)!
+            
+            // Skip if conflicts with existing focus block
+            let hasExistingBlock = focusBlockManager.focusBlocks.contains { block in
+                let blockStart = calendar.component(.hour, from: block.startTime)
+                let blockEnd = calendar.component(.hour, from: block.endTime)
+                return normalizedHour >= blockStart && normalizedHour < blockEnd
+            }
+            
+            if hasExistingBlock { continue }
+            
+            // Skip if conflicts with calendar event
+            let hasCalendarConflict = calendarManager.todayEvents.contains { event in
+                !event.isAllDay && event.startDate < hourEnd && event.endDate > timeAt
+            }
+            
+            if hasCalendarConflict { continue }
+            
+            // Find best activity for this hour
+            var bestActivity: FocusBlockManager.FocusBlockType = .recovery
+            var bestScore: Double = 0
+            
+            for activity in FocusBlockManager.FocusBlockType.allCases {
+                let score = SmartRecommendationEngine.calculateActivityMatch(
+                    energyScore: focusBlockManager.getUserActivityEnergyScore(for: activity, at: timeAt),
+                    activityType: ActivityTypeMapper.activityType(for: activity)
+                )
+                
+                if score > bestScore {
+                    bestScore = score
+                    bestActivity = activity
+                }
+            }
+            
+            // Group consecutive hours with same activity
+            if let current = currentBlock, current.activity == bestActivity {
+                currentBlock = (bestActivity, current.startHour, normalizedHour + 1, max(current.score, bestScore))
+            } else {
+                if let block = currentBlock {
+                    schedule.append(block)
+                }
+                currentBlock = (bestActivity, normalizedHour, normalizedHour + 1, bestScore)
+            }
+        }
+        
+        if let block = currentBlock {
+            schedule.append(block)
+        }
+        
+        // Convert to SuggestedFocusBlock and limit results
+        return schedule.prefix(maxSuggestions).map { block in
+            let startTime = calendar.date(bySettingHour: block.startHour, minute: 0, second: 0, of: currentTime)!
+            let duration = TimeInterval((block.endHour - block.startHour) * 3600)
+            
+            return SuggestedFocusBlock(
+                id: UUID(),
+                title: "\(block.activity.rawValue) Block",
+                startTime: startTime,
+                duration: duration,
+                tcmPhase: SmartRecommendationEngine.getTCMPhaseForHour(block.startHour, focusBlockManager: focusBlockManager),
+                reason: "Optimal \(block.activity.rawValue.lowercased()) window (\(Int(block.score))% match)",
+                status: .available,
+                activityType: ActivityTypeMapper.activityType(for: block.activity)
+            )
+        }
+    }
+    
+    /// Generate optimal schedule for tomorrow (planning mode)
+    /// Used by SmartFocusBlockCreator for planning suggestions
+    static func generateTomorrowOptimalSchedule(
+        baseTime: Date,
+        focusBlockManager: FocusBlockManager,
+        calendarManager: CalendarManager,
+        energyDisplayMode: Bool
+    ) -> [SuggestedFocusBlock] {
+        
+        let calendar = Calendar.current
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: baseTime)!
+        let wakeTime = UserPreferencesManager.shared.wakeTime
+        let sleepTime = UserPreferencesManager.shared.sleepTime
+        
+        let wakeHour = calendar.component(.hour, from: wakeTime)
+        let sleepHour = calendar.component(.hour, from: sleepTime)
+        
+        // Scan from wake time to sleep time
+        let endHour = sleepHour > wakeHour ? sleepHour : sleepHour + 24
+        
+        var schedule: [(activity: FocusBlockManager.FocusBlockType, startHour: Int, endHour: Int, score: Double)] = []
+        var currentBlock: (activity: FocusBlockManager.FocusBlockType, startHour: Int, endHour: Int, score: Double)?
+        
+        for hour in wakeHour..<endHour {
+            let normalizedHour = hour % 24
+            let timeAt = calendar.date(bySettingHour: normalizedHour, minute: 0, second: 0, of: tomorrow)!
+            let hourEnd = calendar.date(byAdding: .hour, value: 1, to: timeAt)!
+            
+            // Skip if conflicts with calendar event
+            let hasCalendarConflict = calendarManager.tomorrowEvents.contains { event in
+                !event.isAllDay && event.startDate < hourEnd && event.endDate > timeAt
+            }
+            
+            if hasCalendarConflict { continue }
+            
+            // Find best activity for this hour
+            var bestActivity: FocusBlockManager.FocusBlockType = .recovery
+            var bestScore: Double = 0
+            
+            for activity in FocusBlockManager.FocusBlockType.allCases {
+                let score = SmartRecommendationEngine.calculateActivityMatch(
+                    energyScore: focusBlockManager.getUserActivityEnergyScore(for: activity, at: timeAt),
+                    activityType: ActivityTypeMapper.activityType(for: activity)
+                )
+                
+                if score > bestScore {
+                    bestScore = score
+                    bestActivity = activity
+                }
+            }
+            
+            // Group consecutive hours with same activity
+            if let current = currentBlock, current.activity == bestActivity {
+                currentBlock = (bestActivity, current.startHour, normalizedHour + 1, max(current.score, bestScore))
+            } else {
+                if let block = currentBlock {
+                    schedule.append(block)
+                }
+                currentBlock = (bestActivity, normalizedHour, normalizedHour + 1, bestScore)
+            }
+        }
+        
+        if let block = currentBlock {
+            schedule.append(block)
+        }
+        
+        // Convert to SuggestedFocusBlock
+        return schedule.map { block in
+            let startTime = calendar.date(bySettingHour: block.startHour, minute: 0, second: 0, of: tomorrow)!
+            let duration = TimeInterval((block.endHour - block.startHour) * 3600)
+            
+            return SuggestedFocusBlock(
+                id: UUID(),
+                title: "\(block.activity.rawValue) Block",
+                startTime: startTime,
+                duration: duration,
+                tcmPhase: SmartRecommendationEngine.getTCMPhaseForHour(block.startHour, focusBlockManager: focusBlockManager),
+                reason: "Optimal \(block.activity.rawValue.lowercased()) window (\(Int(block.score))% match)",
+                status: .available,
+                activityType: ActivityTypeMapper.activityType(for: block.activity)
+            )
+        }
+    }
+    
+    /// Get best time slots for a specific activity
+    /// Used by SmartFocusBlockCreator for activity-specific recommendations
+    static func getBestTimeSlotsForActivity(
+        activity: FocusBlockManager.FocusBlockType,
+        durationMinutes: Int,
+        startTime: Date,
+        endTime: Date,
+        focusBlockManager: FocusBlockManager,
+        calendarManager: CalendarManager,
+        energyDisplayMode: Bool,
+        maxSlots: Int = 5
+    ) -> [TimeSlot] {
+        
+        let calendar = Calendar.current
+        let duration = TimeInterval(durationMinutes * 60)
+        var slots: [TimeSlot] = []
+        
+        // Generate candidate times every 30 minutes
+        var currentTime = startTime
+        while currentTime < endTime {
+            let slotEnd = currentTime.addingTimeInterval(duration)
+            
+            // Check for conflicts
+            let hasFocusBlockConflict = focusBlockManager.focusBlocks.contains { block in
+                block.startTime < slotEnd && block.endTime > currentTime
+            }
+            
+            let hasCalendarConflict = calendarManager.todayEvents.contains { event in
+                !event.isAllDay && event.startDate < slotEnd && event.endDate > currentTime
+            }
+            
+            if !hasFocusBlockConflict && !hasCalendarConflict {
+                // Calculate energy score for this time slot
+                let energyScore = focusBlockManager.getUserActivityEnergyScore(for: activity, at: currentTime)
+                let activityType = ActivityTypeMapper.activityType(for: activity)
+                let matchScore = SmartRecommendationEngine.calculateActivityMatch(
+                    energyScore: energyScore,
+                    activityType: activityType
+                )
+                
+                slots.append(TimeSlot(
+                    startTime: currentTime,
+                    endTime: slotEnd,
+                    energyScore: matchScore,
+                    activity: activity
+                ))
+            }
+            
+            // Move to next 30-minute slot
+            currentTime = calendar.date(byAdding: .minute, value: 30, to: currentTime) ?? currentTime.addingTimeInterval(1800)
+        }
+        
+        // Sort by energy score and return top slots
+        return slots.sorted { $0.energyScore > $1.energyScore }.prefix(maxSlots).map { $0 }
+    }
+}
+
+// MARK: - Supporting Models
+
+struct TimeSlot {
+    let startTime: Date
+    let endTime: Date
+    let energyScore: Double
+    let activity: FocusBlockManager.FocusBlockType
+}
+
+// MARK: - Calendar Manager Extension
+
+extension CalendarManager {
+    /// Get tomorrow's events for planning mode
+    var tomorrowEvents: [EKEvent] {
+        let calendar = Calendar.current
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: Date()) ?? Date()
+        let startOfTomorrow = calendar.startOfDay(for: tomorrow)
+        let endOfTomorrow = calendar.date(byAdding: .day, value: 1, to: startOfTomorrow) ?? tomorrow
+        
+        return todayEvents.filter { event in
+            event.startDate >= startOfTomorrow && event.startDate < endOfTomorrow
+        }
+    }
+}

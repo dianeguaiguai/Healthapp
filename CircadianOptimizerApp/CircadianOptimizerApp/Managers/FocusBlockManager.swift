@@ -546,23 +546,75 @@ class FocusBlockManager: ObservableObject {
 
     // MARK: - CRUD Operations
 
-    func addFocusBlock(_ block: FocusBlock) {
+    func addFocusBlock(_ block: FocusBlock) throws {
+        // Start loading state
+        Task { @MainActor in
+            LoadingStateManager.shared.startLoading(operation: .focusBlockCreation)
+        }
+        
+        defer {
+            Task { @MainActor in
+                LoadingStateManager.shared.completeLoading(operation: .focusBlockCreation)
+            }
+        }
+        
+        // Validate the focus block before adding
+        let validationResult = FocusBlockValidator.validateFocusBlock(
+            block,
+            existingBlocks: focusBlocks,
+            calendarManager: calendarManager
+        )
+        
+        switch validationResult {
+        case .valid:
+            break // Continue with adding the block
+        case .invalid(let error):
+            AppLogger.error("Focus block validation failed: \(error.localizedDescription)", category: .focusBlock)
+            throw error
+        }
+        
         var newBlock = block
 
         // Add to calendar if calendar manager is available
         if let calendarManager = calendarManager {
-            if let eventIdentifier = calendarManager.addFocusBlockToCalendar(block) {
-                // Create new block with calendar event identifier
-                newBlock = FocusBlock(
-                    title: block.title,
-                    startTime: block.startTime,
-                    duration: block.duration,
-                    tcmPhase: block.tcmPhase,
-                    type: block.type,
-                    eventIdentifier: eventIdentifier,
-                    reminderOffsetMinutes: block.reminderOffsetMinutes
-                )
+            Task { @MainActor in
+                LoadingStateManager.shared.startLoading(operation: .calendarSync)
             }
+            
+            let calendarValidation = FocusBlockValidator.validateCalendarSync(
+                block: block,
+                calendarManager: calendarManager
+            )
+            
+            switch calendarValidation {
+            case .valid:
+                if let eventIdentifier = calendarManager.addFocusBlockToCalendar(block) {
+                    // Create new block with calendar event identifier
+                    newBlock = FocusBlock(
+                        title: block.title,
+                        startTime: block.startTime,
+                        duration: block.duration,
+                        tcmPhase: block.tcmPhase,
+                        type: block.type,
+                        eventIdentifier: eventIdentifier,
+                        reminderOffsetMinutes: block.reminderOffsetMinutes
+                    )
+                }
+            case .invalid(let error):
+                // Log calendar sync failure but don't prevent block creation
+                AppLogger.warning("Calendar sync failed: \(error.localizedDescription)", category: .focusBlock)
+            }
+            
+            Task { @MainActor in
+                LoadingStateManager.shared.completeLoading(operation: .calendarSync)
+            }
+        }
+
+        // Check for duplicate IDs before adding (safeguard)
+        if focusBlocks.contains(where: { $0.id == newBlock.id }) {
+            AppLogger.warning("[DUPLICATE_PREVENTION] Block with ID \(newBlock.id) already exists, updating instead of adding", category: .focusBlock)
+            updateFocusBlock(newBlock)
+            return
         }
 
         focusBlocks.append(newBlock)
@@ -736,10 +788,17 @@ class FocusBlockManager: ObservableObject {
     func hasConflict(startTime: Date, duration: TimeInterval, excludingId: UUID? = nil) -> Bool {
         let endTime = startTime.addingTimeInterval(duration)
 
+        // Debug logging
+        if let excludingId = excludingId {
+            AppLogger.debug("[CONFLICT_CHECK] Checking conflicts for \(startTime) - \(endTime), excluding \(excludingId)", category: .focusBlock)
+            AppLogger.debug("[CONFLICT_CHECK] Total blocks in array: \(focusBlocks.count)", category: .focusBlock)
+        }
+
         // Check conflicts with existing focus blocks
-        let focusBlockConflict = focusBlocks.contains { block in
+        let conflictingBlock = focusBlocks.first { block in
             // Skip the block we're editing
             if let excludingId = excludingId, block.id == excludingId {
+                AppLogger.debug("[CONFLICT_CHECK] Skipping block with ID \(block.id) (matches excludingId)", category: .focusBlock)
                 return false
             }
 
@@ -751,8 +810,16 @@ class FocusBlockManager: ObservableObject {
             // Check for time overlap: two intervals overlap if max(start1, start2) < min(end1, end2)
             let overlapStart = max(startTime, block.startTime)
             let overlapEnd = min(endTime, block.actualEndTime)
-            return overlapStart < overlapEnd
+            let hasOverlap = overlapStart < overlapEnd
+
+            if hasOverlap {
+                AppLogger.warning("[CONFLICT_CHECK] Found conflict with block ID \(block.id): \(block.title) at \(block.startTime) - \(block.actualEndTime)", category: .focusBlock)
+            }
+
+            return hasOverlap
         }
+
+        let focusBlockConflict = conflictingBlock != nil
 
         // Only check calendar conflicts if we have a calendar manager and we're scheduling for today
         // AND we don't already have a focus block conflict (to avoid double-counting)
