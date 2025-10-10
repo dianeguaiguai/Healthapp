@@ -71,6 +71,9 @@ struct AchievementStatsCard: View {
                 }
                 .frame(height: 70)
                 
+                // Achievement Progress Section
+                AchievementProgressSection()
+                
                 // Quality Requirements Info
                 QualityRequirementsBanner()
             }
@@ -490,4 +493,199 @@ struct DetailStatBox: View {
         .background(Color(.systemBackground))
         .cornerRadius(8)
     }
+}
+
+// MARK: - Achievement Progress Section
+struct AchievementProgressSection: View {
+    @EnvironmentObject var focusBlockManager: FocusBlockManager
+    @ObservedObject private var achievementManager = UnifiedAchievementManager.shared
+    @ObservedObject private var goalManager = GoalManager.shared
+    
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            // Header
+            HStack {
+                Image(systemName: "trophy.fill")
+                    .foregroundColor(.orange)
+                    .font(.caption)
+                
+                Text("Achievement Progress")
+                    .font(.caption)
+                    .fontWeight(.medium)
+                    .foregroundColor(.secondary)
+                
+                Spacer()
+            }
+            
+            // Next Achievements Preview
+            VStack(spacing: 8) {
+                ForEach(getNextAchievements(), id: \.id) { achievement in
+                    AchievementProgressRow(achievement: achievement)
+                }
+            }
+        }
+        .padding(.top, 8)
+    }
+    
+    private func getNextAchievements() -> [AchievementPreview] {
+        var achievements: [AchievementPreview] = []
+        
+        // Get primary achievements (goals)
+        for goal in goalManager.selectedGoals {
+            if let progress = goalManager.goalProgresses[goal],
+               progress.baselineEstablished {
+                let improvementPercentage = progress.calculateProgressPercentage()
+                let milestones = [10, 25, 50, 100]
+                
+                for milestone in milestones {
+                    if improvementPercentage < milestone {
+                        let achievementId = "\(goal.rawValue)_\(milestone)percent"
+                        
+                        // Check if not already achieved
+                        if !achievementManager.primaryAchievements.contains(where: { $0.id == achievementId }) {
+                            let progressToNext = milestone - improvementPercentage
+                            achievements.append(AchievementPreview(
+                                id: achievementId,
+                                title: getGoalMilestoneTitle(goal: goal, milestone: milestone),
+                                progress: Double(improvementPercentage),
+                                target: Double(milestone),
+                                progressToNext: Double(progressToNext),
+                                type: .primary,
+                                icon: goal.icon,
+                                color: goal.color
+                            ))
+                            break // Only show next milestone for each goal
+                        }
+                    }
+                }
+            }
+        }
+        
+        // Get supporting achievements
+        let completedBlocks = focusBlockManager.focusBlocks.filter {
+            $0.status == .completed && $0.reportedEnergyLevel != nil
+        }
+        let qualityAssessment = QualityAssessmentEngine.assessQuality(blocks: completedBlocks)
+        
+        // Data Quality Master
+        let dataQualityMilestones = [10, 50, 100, 500]
+        for milestone in dataQualityMilestones {
+            if qualityAssessment.qualityBlocks < milestone {
+                let achievementId = "data_quality_\(milestone)"
+                if !achievementManager.supportingAchievements.contains(where: { $0.id == achievementId }) {
+                    let progressToNext = milestone - qualityAssessment.qualityBlocks
+                    achievements.append(AchievementPreview(
+                        id: achievementId,
+                        title: "Data Quality Master",
+                        progress: Double(qualityAssessment.qualityBlocks),
+                        target: Double(milestone),
+                        progressToNext: Double(progressToNext),
+                        type: .supporting,
+                        icon: "chart.bar.fill",
+                        color: .blue
+                    ))
+                    break
+                }
+            }
+        }
+        
+        // Consistency Builder
+        let streakManager = StreakManager.shared
+        let consistencyMilestones = [3, 7, 30, 100]
+        for milestone in consistencyMilestones {
+            if streakManager.currentStreak < milestone {
+                let achievementId = "consistency_\(milestone)"
+                if !achievementManager.supportingAchievements.contains(where: { $0.id == achievementId }) {
+                    let progressToNext = milestone - streakManager.currentStreak
+                    achievements.append(AchievementPreview(
+                        id: achievementId,
+                        title: "Consistency Builder",
+                        progress: Double(streakManager.currentStreak),
+                        target: Double(milestone),
+                        progressToNext: Double(progressToNext),
+                        type: .supporting,
+                        icon: "flame.fill",
+                        color: .orange
+                    ))
+                    break
+                }
+            }
+        }
+        
+        // Return top 3 closest achievements
+        return Array(achievements.sorted { $0.progressToNext < $1.progressToNext }.prefix(3))
+    }
+    
+    private func getGoalMilestoneTitle(goal: UserGoal, milestone: Int) -> String {
+        switch milestone {
+        case 10: return "\(goal.rawValue) Starter"
+        case 25: return "\(goal.rawValue) Achiever"
+        case 50: return "\(goal.rawValue) Master"
+        case 100: return "\(goal.rawValue) Legend"
+        default: return "\(goal.rawValue) Milestone"
+        }
+    }
+}
+
+// MARK: - Achievement Progress Row
+struct AchievementProgressRow: View {
+    let achievement: AchievementPreview
+    
+    var body: some View {
+        HStack(spacing: 12) {
+            // Achievement Icon
+            ZStack {
+                Circle()
+                    .fill(achievement.color.opacity(0.2))
+                    .frame(width: 32, height: 32)
+                
+                Image(systemName: achievement.icon)
+                    .font(.caption)
+                    .foregroundColor(achievement.color)
+            }
+            
+            // Achievement Info
+            VStack(alignment: .leading, spacing: 2) {
+                Text(achievement.title)
+                    .font(.caption)
+                    .fontWeight(.medium)
+                    .foregroundColor(.primary)
+                
+                Text("\(Int(achievement.progressToNext)) more needed")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+            }
+            
+            Spacer()
+            
+            // Progress Bar
+            VStack(alignment: .trailing, spacing: 2) {
+                Text("\(Int(achievement.progress))/\(Int(achievement.target))")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+                
+                ProgressView(value: achievement.progress, total: achievement.target)
+                    .progressViewStyle(LinearProgressViewStyle(tint: achievement.color))
+                    .frame(width: 60, height: 4)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+// MARK: - Achievement Preview Model
+struct AchievementPreview: Identifiable {
+    let id: String
+    let title: String
+    let progress: Double
+    let target: Double
+    let progressToNext: Double
+    let type: AchievementType
+    let icon: String
+    let color: Color
+}
+
+enum AchievementType {
+    case primary
+    case supporting
 }

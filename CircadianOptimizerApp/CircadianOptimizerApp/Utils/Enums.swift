@@ -31,6 +31,7 @@ enum OnboardingStep: Int, CaseIterable {
 enum Tab: String, CaseIterable {
     case home = "Home"
     case schedule = "Schedule"
+    case create = "Create"
     case coach = "Coach"
     case profile = "Profile"
 
@@ -38,6 +39,7 @@ enum Tab: String, CaseIterable {
         switch self {
         case .home: return "house.fill"
         case .schedule: return "calendar"
+        case .create: return "plus.circle.fill"
         case .coach: return "person.badge.plus"
         case .profile: return "person.fill"
         }

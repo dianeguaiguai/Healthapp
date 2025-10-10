@@ -12,9 +12,6 @@ struct HomeView: View {
     @State private var currentTime = Date()
     @State private var greeting = ""
     @State private var showingClockView = false
-    @State private var showingSmartCreator = false
-    @State private var creatorConfig: SmartFocusBlockCreatorConfig = .default
-    @State private var pendingCreatorConfig: SmartFocusBlockCreatorConfig?
 
     let timer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
 
@@ -39,9 +36,7 @@ struct HomeView: View {
                 // Morning Briefing Card (Shown 6 AM - 10 AM)
                 if shouldShowMorningBriefing() {
                     // Phase 4: Uses @EnvironmentObject, no prop drilling needed
-                    MorningBriefingCard(onCreateBlock: {
-                        openFocusBlockCreator(config: createContextAwareConfig())
-                    })
+                    MorningBriefingCard()
                     .screenPadding()
                 }
 
@@ -71,12 +66,12 @@ struct HomeView: View {
                     )
                 }
 
-                // 4) Today's Suggestion View - Now includes Create Focus Block button
+                
+                // 4) Today's Suggestion View
                 // Phase 4: Uses @EnvironmentObject, no prop drilling needed
                 SmartActionsSection(
                     currentTime: currentTime,
-                    selectedTab: $selectedTab,
-                    onCreateBlock: { openFocusBlockCreator(config: createContextAwareConfig()) }
+                    selectedTab: $selectedTab
                 )
 
                 // 5) Energy Alignment - Daily Progress and Feedback
@@ -88,9 +83,9 @@ struct HomeView: View {
                 // Proactive coaching cards (max 2) - smart priority ordering
                 ContextualCardsSection()
 
-                // Section 4: Achievement Stats (Moved from Profile)
-                // Displays key achievement statistics for the user
-                AchievementStatsCard()
+                // Section 4: Goal Management (Moved from Profile)
+                // Displays user goals and progress
+                GoalManagementCard()
             }
             .screenPadding()
             .padding(.bottom, 100)
@@ -115,19 +110,6 @@ struct HomeView: View {
         .onReceive(timer) { _ in
             currentTime = Date()
             updateGreeting()
-        }
-        .sheet(isPresented: $showingSmartCreator) {
-            // Phase 4: Uses @EnvironmentObject for focusBlockManager
-            SmartFocusBlockCreator(
-                calendarManager: CalendarManager.shared,
-                config: pendingCreatorConfig ?? createContextAwareConfig()
-            )
-            .onAppear {
-                let finalConfig = pendingCreatorConfig ?? createContextAwareConfig()
-                print("🔍 [HomeView] Sheet appeared with config context: \(finalConfig.context)")
-                // Clear pending config after use
-                pendingCreatorConfig = nil
-            }
         }
     }
     
@@ -277,58 +259,6 @@ struct HomeView: View {
         }
     }
 
-    // MARK: - Focus Block Creation
-
-    private func openFocusBlockCreator(config: SmartFocusBlockCreatorConfig) {
-        print("🔍 [HomeView] openFocusBlockCreator called with context: \(config.context)")
-        
-        // Set the pending config and show the creator
-        pendingCreatorConfig = config
-        creatorConfig = config
-        print("🔍 [HomeView] creatorConfig set to: \(creatorConfig.context)")
-        showingSmartCreator = true
-        
-        HapticManager.shared.impact(style: .medium)
-    }
-    
-    private func createContextAwareConfig() -> SmartFocusBlockCreatorConfig {
-        let activeBlock = focusBlockManager.getActiveBlock()
-        let calendarManager = CalendarManager.shared
-        let todayEvents = calendarManager.todayEvents.filter { !$0.isAllDay }
-        
-        // Debug logging
-        print("🔍 [HomeView] Creating context-aware config")
-        print("🔍 [HomeView] Active block: \(activeBlock?.type.rawValue ?? "none")")
-        print("🔍 [HomeView] Today events: \(todayEvents.count)")
-        
-        // Detect context
-        let context: SmartFocusBlockCreatorConfig.CreationContext
-        if let activeBlock = activeBlock {
-            context = .hasActiveBlock(activeBlock)
-            print("🔍 [HomeView] Context: hasActiveBlock")
-        } else if !todayEvents.isEmpty {
-            // Check for conflicts in the next few hours
-            let nextFewHours = Calendar.current.date(byAdding: .hour, value: 4, to: currentTime) ?? currentTime
-            let upcomingConflicts = todayEvents.filter { $0.startDate > currentTime && $0.startDate < nextFewHours }
-            if !upcomingConflicts.isEmpty {
-                context = .hasConflicts(upcomingConflicts)
-                print("🔍 [HomeView] Context: hasConflicts")
-            } else {
-                context = .noActiveBlock
-                print("🔍 [HomeView] Context: noActiveBlock")
-            }
-        } else {
-            context = .noActiveBlock
-            print("🔍 [HomeView] Context: noActiveBlock")
-        }
-        
-        return SmartFocusBlockCreatorConfig(
-            preselectedType: nil,
-            preferredStartTime: nil,
-            source: .user,
-            context: context
-        )
-    }
 
     // MARK: - Conditional Display Logic
 

@@ -25,6 +25,16 @@ struct MainAppView: View {
     @State private var blockAwaitingFeedback: FocusBlockManager.FocusBlock?
     @State private var feedbackCheckTimer: Timer?
 
+    // Level up celebration
+    @State private var showLevelUpCelebration = false
+    @State private var levelUpData: (oldLevel: Int, newLevel: Int)?
+
+    // Focus block creator sheet
+    @State private var showFocusBlockCreator = false
+    @State private var showCreateOptions = false
+    @State private var previousTab: Tab = .home
+    @State private var selectedCreateFlow: SmartFocusBlockCreatorConfig.CreationFlow = .adaptiveInterface
+
     // Phase 2: Custom initializer to set up manager dependencies
     init() {
         let profileManager = EnergyProfileManager()
@@ -70,14 +80,53 @@ struct MainAppView: View {
                     ScheduleView(calendarManager: calendarManager, energyDisplayMode: energyDisplayMode)
                         .tag(Tab.schedule)
 
+                    // .create tab shows previous tab content while action sheet is presented
+                    Group {
+                        if selectedTab == .create {
+                            // Show the previous tab's content
+                            switch previousTab {
+                            case .home:
+                                HomeView(locationManager: locationManager, healthKitManager: healthKitManager, focusBlockManager: focusBlockManager, selectedTab: $selectedTab, energyDisplayMode: energyDisplayMode)
+                            case .schedule:
+                                ScheduleView(calendarManager: calendarManager, energyDisplayMode: energyDisplayMode)
+                            case .coach:
+                                CoachView(energyDisplayMode: energyDisplayMode)
+                            case .profile:
+                                ProfileView(focusBlockManager: focusBlockManager, healthKitManager: healthKitManager)
+                                    .environmentObject(focusBlockManager)
+                            case .create:
+                                Color.clear // Fallback
+                            }
+                        } else {
+                            Color.clear
+                        }
+                    }
+                    .tag(Tab.create)
+
                     // Phase 4: Uses @EnvironmentObject for focusBlockManager
                     CoachView(energyDisplayMode: energyDisplayMode)
                         .tag(Tab.coach)
 
                     ProfileView(focusBlockManager: focusBlockManager, healthKitManager: healthKitManager)
+                        .environmentObject(focusBlockManager)
                         .tag(Tab.profile)
                 }
                 .tabViewStyle(PageTabViewStyle(indexDisplayMode: .never))
+                .onChange(of: selectedTab) { oldTab, newTab in
+                    if newTab == .create {
+                        // Show action sheet but don't revert tab yet
+                        showCreateOptions = true
+                    } else if newTab != .create {
+                        // Track previous tab for when create is tapped
+                        previousTab = newTab
+                    }
+                }
+                .onChange(of: showCreateOptions) { isShowing in
+                    if !isShowing && selectedTab == .create {
+                        // Action sheet was dismissed, revert to previous tab
+                        selectedTab = previousTab
+                    }
+                }
 
                 // Custom Tab Bar
                 CustomTabBar(selectedTab: $selectedTab)
@@ -85,6 +134,18 @@ struct MainAppView: View {
             
             // In-App Notification Overlay
             InAppNotificationOverlay()
+            
+            // Level Up Celebration Overlay
+            if showLevelUpCelebration, let levelData = levelUpData {
+                LevelUpCelebration(
+                    newLevel: levelData.newLevel,
+                    oldLevel: levelData.oldLevel,
+                    onDismiss: {
+                        showLevelUpCelebration = false
+                        levelUpData = nil
+                    }
+                )
+            }
         }
         // Phase 2: Inject new managers into environment (moved to ZStack level for sheet access)
         .environmentObject(energyProfileManager)
@@ -105,6 +166,20 @@ struct MainAppView: View {
                 energyProfileManager: energyProfileManager,
                 energyScoringEngine: energyScoringEngine
             )
+            
+            // Set up level up celebration listener
+            NotificationCenter.default.addObserver(
+                forName: NSNotification.Name("LevelUp"),
+                object: nil,
+                queue: .main
+            ) { notification in
+                if let userInfo = notification.userInfo,
+                   let newLevel = userInfo["newLevel"] as? Int,
+                   let oldLevel = userInfo["oldLevel"] as? Int {
+                    levelUpData = (oldLevel: oldLevel, newLevel: newLevel)
+                    showLevelUpCelebration = true
+                }
+            }
 
             // Phase 1.2: Set up GoalManager with FocusBlockManager
             GoalManager.shared.setFocusBlockManager(focusBlockManager)
@@ -175,6 +250,37 @@ struct MainAppView: View {
                     blockAwaitingFeedback = nil
                 }
         }
+        .actionSheet(isPresented: $showCreateOptions) {
+            ActionSheet(
+                title: Text("Create Focus Block"),
+                buttons: [
+                    .default(Text("Suggest My Next Focus")) {
+                        // Show Smart Creator with adaptive interface
+                        selectedCreateFlow = .adaptiveInterface
+                        showFocusBlockCreator = true
+                        HapticManager.shared.impact(style: .medium)
+                    },
+                    .default(Text("Find Time for My Activity")) {
+                        // Show Smart Creator with find time flow
+                        selectedCreateFlow = .findTime
+                        showFocusBlockCreator = true
+                        HapticManager.shared.impact(style: .medium)
+                    },
+                    .cancel(Text("Cancel"))
+                ]
+            )
+        }
+        .sheet(isPresented: $showFocusBlockCreator) {
+            SmartFocusBlockCreator(
+                calendarManager: calendarManager,
+                config: createFocusBlockCreatorConfig(flow: selectedCreateFlow),
+                energyDisplayMode: energyDisplayMode
+            )
+            .environmentObject(focusBlockManager)
+            .environmentObject(energyProfileManager)
+            .environmentObject(energyScoringEngine)
+            .environmentObject(feedbackManager)
+        }
         .onChange(of: scenePhase) { oldPhase, newPhase in
             if newPhase == .active {
                 // Re-schedule notifications when app becomes active
@@ -223,5 +329,27 @@ struct MainAppView: View {
               let window = windowScene.windows.first else { return }
 
         window.overrideUserInterfaceStyle = isDarkMode ? .dark : .light
+    }
+
+    private func createFocusBlockCreatorConfig(flow: SmartFocusBlockCreatorConfig.CreationFlow = .adaptiveInterface) -> SmartFocusBlockCreatorConfig {
+        let activeBlock = focusBlockManager.getActiveBlock()
+        let todayEvents = calendarManager.todayEvents.filter { !$0.isAllDay }
+
+        let context: SmartFocusBlockCreatorConfig.CreationContext
+        if let active = activeBlock {
+            context = .hasActiveBlock(active)
+        } else if !todayEvents.isEmpty {
+            context = .hasConflicts(todayEvents)
+        } else {
+            context = .noActiveBlock
+        }
+
+        return SmartFocusBlockCreatorConfig(
+            preselectedType: nil,
+            preferredStartTime: nil,
+            source: .user,
+            context: context,
+            flow: flow
+        )
     }
 }

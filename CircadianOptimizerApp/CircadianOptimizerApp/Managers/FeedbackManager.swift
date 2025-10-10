@@ -98,6 +98,27 @@ class FeedbackManager: ObservableObject {
         energyScoringEngine.invalidateActivityCache(for: block.type, hour: hour)
         energyScoringEngine.invalidateLearningStage()
 
+        // Award XP for completing focus block
+        let xpSystem = XPLevelSystem.shared
+        let duration = block.actualDuration ?? block.duration
+        let isQualityBlock = duration >= TimeInterval(15 * 60) // 15+ minutes
+
+        if isQualityBlock {
+            xpSystem.addXP(
+                XPLevelSystem.XPSource.qualityFocusBlock.xpValue,
+                source: .qualityFocusBlock,
+                description: "Completed quality focus block"
+            )
+            AppLogger.debug("Awarded \(XPLevelSystem.XPSource.qualityFocusBlock.xpValue) XP for quality focus block", category: .feedback)
+        } else {
+            xpSystem.addXP(
+                XPLevelSystem.XPSource.focusBlock.xpValue,
+                source: .focusBlock,
+                description: "Completed focus block"
+            )
+            AppLogger.debug("Awarded \(XPLevelSystem.XPSource.focusBlock.xpValue) XP for focus block", category: .feedback)
+        }
+
         // Record streak activity
         StreakManager.shared.recordActivity()
 

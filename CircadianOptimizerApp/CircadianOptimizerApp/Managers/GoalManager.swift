@@ -118,6 +118,14 @@ class GoalManager: ObservableObject {
         progress.currentMetrics = calculateCurrentMetrics()
 
         goalProgresses[goal] = progress
+        
+        // Award XP for establishing baseline
+        let xpSystem = XPLevelSystem.shared
+        xpSystem.addXP(
+            XPLevelSystem.XPSource.goalMilestone.xpValue,
+            source: .goalMilestone,
+            description: "Established baseline for \(goal.rawValue)"
+        )
         saveProgresses()
         
         // Force UI update

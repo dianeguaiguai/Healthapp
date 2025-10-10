@@ -7,7 +7,6 @@ struct SmartActionsSection: View {
     @EnvironmentObject var focusBlockManager: FocusBlockManager
 
     @Binding var selectedTab: Tab
-    let onCreateBlock: () -> Void
 
     var body: some View {
         CardView {
@@ -18,53 +17,8 @@ struct SmartActionsSection: View {
                         .foregroundColor(.primaryRed)
                     
                     Spacer()
-
-                    Button("View Full Schedule") {
-                        selectedTab = .schedule
-                        HapticManager.shared.impact(style: .light)
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .tint(.primaryRed)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
                 }
 
-                // Create Focus Block Button - Now integrated into suggestions
-                Button(action: {
-                    HapticManager.shared.impact(style: .medium)
-                    onCreateBlock()
-                }) {
-                    HStack(spacing: Spacing.md) {
-                        Image(systemName: "calendar.badge.plus")
-                            .font(.h4)
-                            .foregroundColor(.primaryRed)
-
-                        VStack(alignment: .leading, spacing: Spacing.xs) {
-                            Text("Create Focus Block")
-                                .font(.h4)
-                                .foregroundColor(.textPrimary)
-                                .fixedSize(horizontal: false, vertical: true)
-
-                            Text("Schedule your next focus session")
-                                .font(.caption)
-                                .foregroundColor(.textSecondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-
-                        Spacer()
-
-                        Image(systemName: "chevron.right")
-                            .font(.caption)
-                            .foregroundColor(.textSecondary)
-                    }
-                    .foregroundColor(.textPrimary)
-                    .padding(.vertical, Spacing.md)
-                    .padding(.horizontal, Spacing.md)
-                    .background(Color.primaryRedLight)
-                    .cornerRadius(12)
-                }
-                .buttonStyle(PlainButtonStyle())
 
                 VStack(spacing: Spacing.md) {
                     ForEach(getSmartSuggestions(), id: \.id) { suggestion in

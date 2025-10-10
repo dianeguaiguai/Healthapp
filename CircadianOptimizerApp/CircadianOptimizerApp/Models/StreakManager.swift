@@ -132,6 +132,14 @@ class StreakManager: ObservableObject {
                 if currentStreak > longestStreak {
                     longestStreak = currentStreak
                 }
+                
+                // Award XP for maintaining streak
+                let xpSystem = XPLevelSystem.shared
+                xpSystem.addXP(
+                    XPLevelSystem.XPSource.streak.xpValue,
+                    source: .streak,
+                    description: "Maintained \(currentStreak) day streak"
+                )
             } else {
                 // Streak broken - start new streak
                 currentStreak = 1
@@ -261,6 +269,7 @@ class StreakManager: ObservableObject {
             AppLogger.success("🛡️ Streak Freeze unlocked!", category: .general)
         }
     }
+    
 
     /// Use streak freeze to protect streak (24h grace period)
     func useStreakFreeze() {

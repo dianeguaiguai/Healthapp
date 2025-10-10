@@ -191,6 +191,13 @@ struct GoalProgressDetailCard: View {
                             .fill(goal.color)
                             .frame(width: geometry.size.width * CGFloat(progress.calculateProgressPercentage()) / 100.0, height: 8)
                             .cornerRadius(4)
+                        
+                        // Achievement milestone markers
+                        AchievementMilestoneMarkers(
+                            progress: progress.calculateProgressPercentage(),
+                            geometry: geometry,
+                            goal: goal
+                        )
                     }
                 }
                 .frame(height: 8)

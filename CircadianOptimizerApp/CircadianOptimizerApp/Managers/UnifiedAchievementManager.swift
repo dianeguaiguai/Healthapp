@@ -88,8 +88,8 @@ class UnifiedAchievementManager: ObservableObject {
     private func checkGoalAchievements(for goal: UserGoal, focusBlockManager: FocusBlockManager) {
         guard let progress = goalManager.goalProgresses[goal],
               progress.baselineEstablished,
-              let current = progress.currentMetrics,
-              let baseline = progress.baselineMetrics else { return }
+              progress.currentMetrics != nil,
+              progress.baselineMetrics != nil else { return }
         
         let improvementPercentage = progress.calculateProgressPercentage()
         
@@ -115,7 +115,16 @@ class UnifiedAchievementManager: ObservableObject {
                     
                     primaryAchievements.append(achievement)
                     triggerCelebration(achievement)
-                    
+
+                    // Award XP for goal milestone
+                    let xpSystem = XPLevelSystem.shared
+                    xpSystem.addXP(
+                        XPLevelSystem.XPSource.goalMilestone.xpValue,
+                        source: .goalMilestone,
+                        description: "\(achievement.title): \(milestone)% improvement"
+                    )
+                    AppLogger.debug("Awarded \(XPLevelSystem.XPSource.goalMilestone.xpValue) XP for goal milestone: \(milestone)%", category: .goals)
+
                     AppLogger.success("🎯 Primary Achievement Unlocked: \(achievement.title)", category: .goals)
                 }
             }

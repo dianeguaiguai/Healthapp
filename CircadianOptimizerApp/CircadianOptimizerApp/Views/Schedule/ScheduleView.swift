@@ -8,14 +8,6 @@ struct ScheduleView: View {
     @EnvironmentObject var focusBlockManager: FocusBlockManager
     let energyDisplayMode: Bool // false = TCM, true = Smart
     @State private var currentTime = Date()
-    @State private var showingSmartCreator = false
-    @State private var creatorConfig: SmartFocusBlockCreatorConfig = SmartFocusBlockCreatorConfig(
-        preselectedType: nil,
-        preferredStartTime: nil,
-        source: .user,
-        context: .noActiveBlock
-    )
-    @State private var pendingCreatorConfig: SmartFocusBlockCreatorConfig?
     @State private var selectedDay = 0 // 0 = Today, 1 = Tomorrow
     @State private var showingClockView = false
     @State private var dismissedConflicts: Set<UUID> = [] // Track dismissed conflicts
@@ -33,20 +25,6 @@ struct ScheduleView: View {
                             .fontWeight(.bold)
 
                         Spacer()
-
-                        Button(action: {
-                            HapticManager.shared.impact(style: .medium)
-                            let config = createContextAwareConfig()
-                            print("🔍 [ScheduleView] Button pressed, setting config context: \(config.context)")
-                            pendingCreatorConfig = config
-                            creatorConfig = config
-                            print("🔍 [ScheduleView] creatorConfig set to: \(creatorConfig.context)")
-                            showingSmartCreator = true
-                        }) {
-                            Image(systemName: "plus.circle.fill")
-                                .font(.title2)
-                                .foregroundColor(.primaryRed)
-                        }
                     }
 
                     // Day Navigation
@@ -56,10 +34,6 @@ struct ScheduleView: View {
                     }
                     .pickerStyle(SegmentedPickerStyle())
                     .padding(.horizontal, 24)
-                    .onChange(of: selectedDay) {
-                        // Update creatorConfig when day changes to ensure correct context
-                        creatorConfig = createContextAwareConfig()
-                    }
 
                     Text(formatDate(selectedDay == 0 ? currentTime : Calendar.current.date(byAdding: .day, value: 1, to: currentTime) ?? currentTime))
                         .font(.subheadline)
@@ -189,21 +163,6 @@ struct ScheduleView: View {
         }
         .onAppear {
             loadDismissedConflicts()
-        }
-        .sheet(isPresented: $showingSmartCreator) {
-            // Phase 4: Uses @EnvironmentObject for focusBlockManager
-            SmartFocusBlockCreator(
-                calendarManager: calendarManager,
-                config: pendingCreatorConfig ?? createContextAwareConfig(),
-                energyDisplayMode: energyDisplayMode,
-                now: currentTime
-            )
-            .onAppear {
-                let finalConfig = pendingCreatorConfig ?? createContextAwareConfig()
-                print("🔍 [ScheduleView] Sheet appeared with config context: \(finalConfig.context)")
-                // Clear pending config after use
-                pendingCreatorConfig = nil
-            }
         }
     }
 
@@ -622,8 +581,12 @@ struct ScheduleView: View {
     private func getEnergyMismatchActions(for suggestion: SuggestedFocusBlock, optimalTimes: [Int]) -> [ConflictAction] {
         var actions: [ConflictAction] = []
 
+        // Filter out past times - only suggest future times
+        let currentHour = Calendar.current.component(.hour, from: Date())
+        let futureTimes = optimalTimes.filter { $0 > currentHour }
+
         // Add specific time suggestions
-        for optimalTime in optimalTimes.prefix(2) { // Limit to first 2 suggestions
+        for optimalTime in futureTimes.prefix(2) { // Limit to first 2 suggestions
             actions.append(ConflictAction(
                 id: UUID(),
                 title: "Move to \(String(format: "%02d:00", optimalTime))",
@@ -654,8 +617,12 @@ struct ScheduleView: View {
     private func getEnergyMismatchActionsForItem(for item: ScheduleItem, optimalTimes: [Int]) -> [ConflictAction] {
         var actions: [ConflictAction] = []
 
+        // Filter out past times - only suggest future times
+        let currentHour = Calendar.current.component(.hour, from: Date())
+        let futureTimes = optimalTimes.filter { $0 > currentHour }
+
         // Add specific time suggestions
-        for optimalTime in optimalTimes.prefix(2) { // Limit to first 2 suggestions
+        for optimalTime in futureTimes.prefix(2) { // Limit to first 2 suggestions
             actions.append(ConflictAction(
                 id: UUID(),
                 title: "Move to \(String(format: "%02d:00", optimalTime))",
@@ -699,11 +666,15 @@ struct ScheduleView: View {
         let calendar = Calendar.current
         let hoursAfterWake = TimeHelpers.hoursAfterWake(at: item.startTime)
 
+        // Filter out past times - only suggest future times
+        let currentHour = Calendar.current.component(.hour, from: Date())
+        let futureTimes = optimalTimes.filter { $0 > currentHour }
+
         // For late hours (11+ hours after wake), suggest moving to tomorrow instead
         let isLateHour = hoursAfterWake >= AppConstants.RelativeTime.lateHourThreshold
 
         if isLateHour {
-            // Suggest tomorrow's optimal times
+            // Suggest tomorrow's optimal times (no need to filter - tomorrow is always future)
             for optimalHour in optimalTimes.prefix(2) {
                 actions.append(ConflictAction(
                     id: UUID(),
@@ -1556,7 +1527,8 @@ struct ScheduleView: View {
             preselectedType: nil,
             preferredStartTime: preferredStartTime,
             source: .user,
-            context: context
+            context: context,
+            flow: .adaptiveInterface
         )
     }
     

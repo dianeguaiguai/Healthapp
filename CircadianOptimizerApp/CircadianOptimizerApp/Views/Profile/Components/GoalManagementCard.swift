@@ -14,11 +14,12 @@ struct GoalManagementCard: View {
                 HStack {
                     Image(systemName: "target")
                         .foregroundColor(.primaryRed)
-                        .font(.h4)
+                        .font(.title3)
 
                     VStack(alignment: .leading, spacing: Spacing.xs) {
                         Text("Your Goals")
-                            .font(.h4)
+                            .font(.title3)
+                            .fontWeight(.semibold)
 
                         Text(goalManager.selectedGoals.isEmpty ? "Set your objectives" : "\(goalManager.selectedGoals.count) active goal\(goalManager.selectedGoals.count == 1 ? "" : "s")")
                             .font(.caption)
@@ -34,7 +35,7 @@ struct GoalManagementCard: View {
                     }) {
                         Image(systemName: "chevron.right")
                             .foregroundColor(.textSecondary)
-                            .font(.caption)
+                            .font(.subheadline)
                     }
                 }
 
@@ -46,7 +47,7 @@ struct GoalManagementCard: View {
                     }
                 } else {
                     // Show goals with progress
-                    VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 16) {
                         ForEach(Array(goalManager.selectedGoals).sorted(by: { $0.rawValue < $1.rawValue }), id: \.self) { goal in
                             GoalProgressRow(goal: goal)
                         }
@@ -97,18 +98,18 @@ struct GoalProgressRow: View {
     @ObservedObject private var goalManager = GoalManager.shared
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
                 // Icon
                 Image(systemName: goal.icon)
                     .foregroundColor(goal.color)
-                    .font(.caption)
-                    .frame(width: 20)
+                    .font(.subheadline)
+                    .frame(width: 24)
 
                 // Goal name
                 Text(goal.rawValue)
                     .font(.subheadline)
-                    .fontWeight(.medium)
+                    .fontWeight(.semibold)
                     .foregroundColor(.primary)
 
                 Spacer()
@@ -117,15 +118,23 @@ struct GoalProgressRow: View {
                 if let progress = goalManager.goalProgresses[goal] {
                     if progress.baselineEstablished {
                         Text("\(progress.calculateProgressPercentage())%")
-                            .font(.caption)
-                            .fontWeight(.semibold)
+                            .font(.subheadline)
+                            .fontWeight(.bold)
                             .foregroundColor(goal.color)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(goal.color.opacity(0.1))
+                            .cornerRadius(8)
                     } else {
                         let baselineProgress = goalManager.getBaselineProgress(for: goal)
                         Text("\(baselineProgress.current)/\(baselineProgress.required)")
-                            .font(.caption)
+                            .font(.subheadline)
                             .fontWeight(.semibold)
                             .foregroundColor(.secondary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Color.secondary.opacity(0.1))
+                            .cornerRadius(8)
                     }
                 }
             }
@@ -133,7 +142,7 @@ struct GoalProgressRow: View {
             // Progress bar or baseline progress
             if let progress = goalManager.goalProgresses[goal] {
                 if progress.baselineEstablished {
-                    // Progress bar
+                    // Progress bar with achievement milestones
                     GeometryReader { geometry in
                         ZStack(alignment: .leading) {
                             Rectangle()
@@ -145,6 +154,13 @@ struct GoalProgressRow: View {
                                 .fill(goal.color)
                                 .frame(width: geometry.size.width * CGFloat(progress.calculateProgressPercentage()) / 100.0, height: 6)
                                 .cornerRadius(3)
+                            
+                            // Achievement milestone markers
+                            AchievementMilestoneMarkers(
+                                progress: progress.calculateProgressPercentage(),
+                                geometry: geometry,
+                                goal: goal
+                            )
                         }
                     }
                     .frame(height: 6)
@@ -179,6 +195,67 @@ struct GoalProgressRow: View {
             }
         }
         .padding(.vertical, 4)
+    }
+}
+
+// MARK: - Achievement Milestone Markers
+struct AchievementMilestoneMarkers: View {
+    let progress: Int
+    let geometry: GeometryProxy
+    let goal: UserGoal
+    @ObservedObject private var achievementManager = UnifiedAchievementManager.shared
+    
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach([10, 25, 50, 100], id: \.self) { milestone in
+                Spacer()
+                    .frame(width: getMilestonePosition(milestone: milestone))
+                
+                MilestoneMarker(
+                    milestone: milestone,
+                    progress: progress,
+                    goal: goal,
+                    isUnlocked: isMilestoneUnlocked(milestone: milestone)
+                )
+            }
+        }
+    }
+    
+    private func getMilestonePosition(milestone: Int) -> CGFloat {
+        let totalWidth = geometry.size.width
+        return totalWidth * CGFloat(milestone) / 100.0 - 4 // -4 to center the marker
+    }
+    
+    private func isMilestoneUnlocked(milestone: Int) -> Bool {
+        let achievementId = "\(goal.rawValue)_\(milestone)percent"
+        return achievementManager.primaryAchievements.contains { $0.id == achievementId }
+    }
+}
+
+// MARK: - Milestone Marker
+struct MilestoneMarker: View {
+    let milestone: Int
+    let progress: Int
+    let goal: UserGoal
+    let isUnlocked: Bool
+    
+    var body: some View {
+        VStack(spacing: 2) {
+            // Marker dot
+            Circle()
+                .fill(isUnlocked ? .green : (progress >= milestone ? goal.color : .gray))
+                .frame(width: 8, height: 8)
+                .overlay(
+                    Circle()
+                        .stroke(Color.white, lineWidth: 1)
+                )
+            
+            // Milestone label
+            Text("\(milestone)%")
+                .font(.caption2)
+                .fontWeight(.medium)
+                .foregroundColor(isUnlocked ? .green : (progress >= milestone ? goal.color : .gray))
+        }
     }
 }
 

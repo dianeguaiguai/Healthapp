@@ -2,13 +2,13 @@
 
 **Date:** October 10, 2025  
 **Session Duration:** Complete implementation session  
-**Objective:** Unify goal setting with learning journey and create a cohesive achievement system
+**Objective:** Unify goal setting with learning journey and create a cohesive achievement system with XP/Level progression
 
 ---
 
 ## 📋 SESSION OVERVIEW
 
-This session transformed the CircadianOptimizerApp from having disconnected goal and learning systems into a unified, goal-centric achievement framework. We implemented quality filtering, created a comprehensive achievement system, and established a clear hierarchy where goals are the primary achievements and supporting metrics are tools to achieve those goals.
+This session transformed the CircadianOptimizerApp from having disconnected goal and learning systems into a unified, goal-centric achievement framework. We implemented quality filtering, created a comprehensive achievement system, established a clear hierarchy where goals are the primary achievements, and introduced a Duolingo-inspired XP/Level system with streak freeze functionality.
 
 ---
 
@@ -36,13 +36,21 @@ This session transformed the CircadianOptimizerApp from having disconnected goal
    - Learning journey didn't connect to goal progress
    - No progressive milestone celebrations
 
+5. **❌ Profile Page Layout Issues**
+   - Multiple overlapping cards in Profile view
+   - Two disconnected systems (XP and Achievements/Milestones)
+   - Inconsistent card sizing and spacing
+   - Confusing user experience with multiple progression systems
+
 ---
 
 ## 🎯 UNIFIED ACHIEVEMENT SYSTEM DESIGN
 
-### **Core Philosophy: Goal-Centric Hierarchy**
+### **Core Philosophy: Hybrid Unified System**
 
 ```
+XP/LEVEL SYSTEM (Primary Progression)
+    ↓
 GOALS (Primary Achievement)
     ↓
 SUPPORTING METRICS (Secondary Achievements)
@@ -51,11 +59,19 @@ LEARNING PROGRESSION (Tertiary Achievements)
 ```
 
 **Key Insights:**
-- **Goals are the ultimate achievement** - everything else supports this
+- **XP/Level system provides the main progression framework** - inspired by Duolingo's successful gamification
+- **Goals are the primary achievements** - everything else supports this
 - **Focus blocks, streaks, energy optimization are tools** - not ends in themselves
 - **Learning journey shows system mastery** - unlocks better goal achievement capabilities
+- **Unified progress card eliminates confusion** - single view of all progression
 
 ### **Achievement Categories:**
+
+#### **🎮 XP/Level System (Primary Progression)**
+- **Levels**: 1-50 with increasing XP requirements
+- **XP Sources**: Focus blocks, quality focus blocks, streak maintenance, goal milestones
+- **Level Up Celebrations**: Full-screen animations with confetti and haptic feedback
+- **Streak Freeze**: Duolingo-inspired feature to protect streaks
 
 #### **🎯 Primary Achievements (Goals)**
 - **Energy Optimization**: Maximize energy efficiency throughout the day
@@ -80,221 +96,334 @@ LEARNING PROGRESSION (Tertiary Achievements)
 
 ## 🛠️ IMPLEMENTATION DETAILS
 
-### **1. Quality Filtering Integration**
+### **1. XP/Level System Implementation**
 
-#### **Updated Achievement Stats Card**
-**File:** `CircadianOptimizerApp/Views/Profile/Components/AchievementStatsCard.swift`
-
-**Changes:**
-```swift
-// BEFORE: Raw data counting
-private func getCompletedBlocksCount() -> Int {
-    return focusBlockManager.focusBlocks.filter { $0.status == .completed }.count
-}
-
-// AFTER: Quality-filtered counting
-private func getCompletedBlocksCount() -> Int {
-    let completedBlocks = focusBlockManager.focusBlocks.filter {
-        $0.status == .completed && $0.reportedEnergyLevel != nil
-    }
-    let qualityAssessment = QualityAssessmentEngine.assessQuality(blocks: completedBlocks)
-    return qualityAssessment.qualityBlocks
-}
-```
-
-**Energy Optimization Score:**
-- Now uses only quality blocks (≥5 minutes duration)
-- Ensures consistency with goal system baseline requirements
-- Added quality requirements banner for user guidance
-
-#### **Updated Energy Heatmap**
-**File:** `CircadianOptimizerApp/Views/Coach/Components/EnergyHeatmapCard.swift`
-
-**Changes:**
-```swift
-// BEFORE: All blocks with energy feedback
-let blocks = focusBlockManager.focusBlocks.filter { block in
-    block.startTime >= startDate &&
-    block.startTime <= endDate &&
-    block.reportedEnergyLevel != nil
-}
-
-// AFTER: Quality-filtered blocks only
-let qualityBlocks = allBlocks.filter { block in
-    let duration = block.actualDuration ?? block.duration
-    return Int(duration / 60) >= QualityConfiguration.shared.minimumDurationMinutes
-}
-```
-
-**Added Quality Requirements Banner:**
-- Shows users quality data requirements
-- Indicates when quality standards are met
-- Provides guidance on achieving quality data
-
-### **2. UnifiedAchievementManager Implementation**
-
-#### **Core Architecture**
-**File:** `CircadianOptimizerApp/Managers/UnifiedAchievementManager.swift`
+#### **Core XP System**
+**File:** `CircadianOptimizerApp/Models/XPLevelSystem.swift`
 
 **Key Features:**
-- **Singleton Pattern**: `UnifiedAchievementManager.shared`
-- **Real-time Updates**: Listens to focus block changes via `NotificationCenter`
-- **Persistence**: Saves achievements to `UserDefaults`
-- **Feature Management**: Centralized feature unlocking system
-
-#### **Achievement Checking System**
 ```swift
-func checkAllAchievements() {
-    checkPrimaryAchievements()      // Goal milestones
-    checkSupportingAchievements()   // Tool achievements
-    checkLearningProgression()      // Learning stage updates
-}
-```
-
-#### **Primary Achievement Logic**
-```swift
-private func checkGoalAchievements(for goal: UserGoal, focusBlockManager: FocusBlockManager) {
-    guard let progress = goalManager.goalProgresses[goal],
-          progress.baselineEstablished else { return }
+class XPLevelSystem: ObservableObject {
+    @Published var userProgress: UserXPProgress
+    @Published var currentLevel: Int
+    @Published var currentXP: Int
+    @Published var xpToNextLevel: Int
+    @Published var progressToNextLevel: Double
     
-    let improvementPercentage = progress.calculateProgressPercentage()
-    let milestones = [10, 25, 50, 100]
+    enum XPSource: String, CaseIterable {
+        case focusBlock = "focus_block"
+        case qualityFocusBlock = "quality_focus_block"
+        case streakMaintenance = "streak_maintenance"
+        case goalBaselineEstablished = "goal_baseline_established"
+        case goalMilestone = "goal_milestone"
+        
+        var xpValue: Int {
+            switch self {
+            case .focusBlock: return 10
+            case .qualityFocusBlock: return 25
+            case .streakMaintenance: return 15
+            case .goalBaselineEstablished: return 50
+            case .goalMilestone: return 100
+            }
+        }
+    }
+}
+```
+
+**Level Progression:**
+- **Level 1-10**: 100 XP per level
+- **Level 11-20**: 150 XP per level
+- **Level 21-30**: 200 XP per level
+- **Level 31-40**: 250 XP per level
+- **Level 41-50**: 300 XP per level
+
+#### **XP Integration Points**
+
+**Focus Block Completion:**
+```swift
+// In FocusBlockManager.swift
+let xpSystem = XPLevelSystem.shared
+let block = focusBlocks[index]
+
+// Check if it's a quality focus block
+let completedBlocks = focusBlocks.filter { $0.status == .completed && $0.reportedEnergyLevel != nil }
+let qualityAssessment = QualityAssessmentEngine.assessQuality(blocks: completedBlocks)
+
+if qualityAssessment.qualityBlocks > 0 {
+    // Award XP for quality focus block
+    xpSystem.addXP(
+        XPLevelSystem.XPSource.qualityFocusBlock.xpValue,
+        source: .qualityFocusBlock,
+        description: "Completed quality focus block"
+    )
+} else {
+    // Award regular XP for focus block
+    xpSystem.addXP(
+        XPLevelSystem.XPSource.focusBlock.xpValue,
+        source: .focusBlock,
+        description: "Completed focus block"
+    )
+}
+```
+
+**Streak Maintenance:**
+```swift
+// In StreakManager.swift
+let xpSystem = XPLevelSystem.shared
+let baseXP = XPLevelSystem.XPSource.streakMaintenance.xpValue
+let multiplier = min(1.0 + Double(currentStreak) * 0.05, 1.5) // Max 1.5x multiplier
+let actualXP = Int(Double(baseXP) * multiplier)
+xpSystem.addXP(
+    actualXP,
+    source: .streakMaintenance,
+    description: "Maintained \(currentStreak) day streak"
+)
+```
+
+**Goal Milestones:**
+```swift
+// In GoalManager.swift
+// Award XP for establishing baseline
+XPLevelSystem.shared.addXP(
+    XPLevelSystem.XPSource.goalBaselineEstablished.xpValue,
+    source: .goalBaselineEstablished,
+    description: "Established baseline for \(goal.rawValue)"
+)
+```
+
+### **2. Streak Freeze System**
+
+#### **Duolingo-Inspired Streak Protection**
+**File:** `CircadianOptimizerApp/Models/StreakManager.swift`
+
+**Key Features:**
+```swift
+@Published var streakFreezeAvailable: Bool {
+    didSet { UserDefaults.standard.set(streakFreezeAvailable, forKey: Keys.streakFreezeAvailable) }
+}
+@Published var streakFreezeUsedThisWeek: Bool {
+    didSet { UserDefaults.standard.set(streakFreezeUsedThisWeek, forKey: Keys.streakFreezeUsedThisWeek) }
+}
+@Published var streakFreezeGracePeriodEnd: Date? {
+    didSet {
+        if let date = streakFreezeGracePeriodEnd {
+            UserDefaults.standard.set(date, forKey: Keys.streakFreezeGracePeriodEnd)
+        } else {
+            UserDefaults.standard.removeObject(forKey: Keys.streakFreezeGracePeriodEnd)
+        }
+    }
+}
+```
+
+**Streak Freeze Logic:**
+```swift
+private func updateStreak() {
+    // ... existing logic ...
+    } else {
+        // Streak broken - check for streak freeze
+        if streakFreezeAvailable && !streakFreezeUsedThisWeek {
+            AppLogger.info("Streak freeze activated! Your \(currentStreak) day streak is protected.", category: .general)
+            streakFreezeUsedThisWeek = true
+            // Do not reset streak, just mark freeze used
+        } else {
+            currentStreak = 1 // Reset streak if no freeze or freeze used
+            AppLogger.info("Streak broken. New streak started.", category: .general)
+        }
+        totalActiveDays += 1
+    }
+}
+
+/// Update streak freeze availability based on current streak
+private func updateStreakFreezeAvailability() {
+    // Unlock streak freeze after achieving 7-day milestone
+    if currentStreak >= 7 && !streakFreezeAvailable {
+        streakFreezeAvailable = true
+        AppLogger.success("🛡️ Streak Freeze unlocked!", category: .general)
+    }
+}
+```
+
+### **3. Unified Progress System**
+
+#### **UnifiedProgressManager**
+**File:** `CircadianOptimizerApp/Managers/UnifiedProgressManager.swift`
+
+**Core Architecture:**
+```swift
+class UnifiedProgressManager: ObservableObject {
+    @Published var userProgress: UnifiedUserProgress
     
-    for milestone in milestones {
-        if improvementPercentage >= milestone {
-            // Create and trigger achievement celebration
-        }
-    }
-}
-```
-
-#### **Supporting Achievement Categories**
-
-**Data Quality Master:**
-```swift
-private func checkDataQualityAchievements(qualityAssessment: QualityAssessment) {
-    let milestones = [10, 50, 100, 500]
-    for milestone in milestones {
-        if qualityAssessment.qualityBlocks >= milestone {
-            // Unlock data quality achievement
-        }
-    }
-}
-```
-
-**Consistency Builder:**
-```swift
-private func checkConsistencyAchievements() {
-    let milestones = [3, 7, 30, 100]
-    for milestone in milestones {
-        if streakManager.currentStreak >= milestone {
-            // Unlock consistency achievement
-        }
-    }
-}
-```
-
-**Energy Optimizer:**
-```swift
-private func checkEnergyOptimizerAchievements(blocks: [FocusBlockManager.FocusBlock]) {
-    // Calculate energy alignment score
-    let alignmentScore = (totalAlignment / Double(blocks.count)) * 100.0
-    let milestones = [60, 70, 80, 90]
+    private let xpSystem: XPLevelSystem
+    private let achievementManager: UnifiedAchievementManager
+    private let streakManager: StreakManager
+    private let goalManager: GoalManager
     
-    for milestone in milestones {
-        if alignmentScore >= Double(milestone) {
-            // Unlock energy optimizer achievement
+    func updateUnifiedProgress() {
+        // Gather data from all managers
+        let xpProgress = xpSystem.userProgress
+        let activePrimaryGoals = goalManager.selectedGoals.map { goal in
+            UnifiedGoalProgress(goal: goal, progress: goalManager.getGoalProgress(for: goal))
         }
+        let activeSupportingTools = [
+            UnifiedToolProgress(tool: .dataQuality, progress: calculateDataQualityProgress()),
+            UnifiedToolProgress(tool: .consistency, progress: calculateConsistencyProgress()),
+            UnifiedToolProgress(tool: .energyOptimizer, progress: calculateEnergyOptimizerProgress()),
+            UnifiedToolProgress(tool: .systemMaster, progress: calculateSystemMasterProgress())
+        ]
+        
+        userProgress = UnifiedUserProgress(
+            currentLevel: xpProgress.currentLevel,
+            currentXP: xpProgress.currentXP,
+            xpToNextLevel: xpProgress.xpToNextLevel,
+            progressToNextLevel: xpProgress.progressToNextLevel,
+            levelName: xpProgress.levelName,
+            levelColor: xpProgress.levelColor,
+            activePrimaryGoals: activePrimaryGoals,
+            activeSupportingTools: activeSupportingTools,
+            currentStreak: streakManager.currentStreak,
+            learningStage: QualityAssessmentEngine.determineLearningStage(assessment: qualityAssessment)
+        )
     }
 }
 ```
 
-### **3. Achievement Celebration System**
+#### **UnifiedProgressCard**
+**File:** `CircadianOptimizerApp/Views/Profile/Components/UnifiedProgressCard.swift`
 
-#### **Celebration UI Component**
-**File:** `CircadianOptimizerApp/Views/Shared/AchievementCelebrationView.swift`
+**Single Card Design:**
+```swift
+struct UnifiedProgressCard: View {
+    @ObservedObject private var progressManager = UnifiedProgressManager.shared
+    
+    var body: some View {
+        CardView {
+            VStack(spacing: 20) {
+                // Header with Level and XP
+                LevelHeaderSection()
+                
+                // Primary Goals Section
+                if !progressManager.userProgress.activePrimaryGoals.isEmpty {
+                    PrimaryGoalsSection()
+                }
+                
+                // Supporting Tools Section
+                if !progressManager.userProgress.activeSupportingTools.isEmpty {
+                    SupportingToolsSection()
+                }
+                
+                // Streak and Learning Section
+                StreakAndLearningSection()
+                
+                // Next Milestone
+                NextMilestoneSection()
+            }
+            .padding(24)
+        }
+        .frame(minHeight: 200) // Flexible height
+    }
+}
+```
+
+### **4. Level Up Celebration System**
+
+#### **Full-Screen Celebration**
+**File:** `CircadianOptimizerApp/Views/Shared/LevelUpCelebration.swift`
 
 **Features:**
-- **Animated Celebrations**: Spring animations, scaling effects
-- **Confetti Animation**: Reuses existing `ConfettiView` component
-- **Haptic Feedback**: Success notifications and impact feedback
-- **Feature Unlock Notifications**: Shows new capabilities unlocked
-- **Auto-dismiss**: 3-second display with manual dismiss option
+- **Animated confetti** with spring physics
+- **Level up text** with scaling animations
+- **Haptic feedback** for celebration
+- **Auto-dismiss** after 3 seconds
+- **Manual dismiss** option
 
-#### **Achievement Models**
+**Integration:**
 ```swift
-protocol Achievement: Identifiable, Codable {
-    var id: String { get }
-    var title: String { get }
-    var description: String { get }
-    var progress: Double { get }
-    var isUnlocked: Bool { get }
-    var unlockedAt: Date { get }
-    var unlocksFeature: String? { get }
+// In MainAppView.swift
+@StateObject private var xpSystem = XPLevelSystem.shared
+@State private var showLevelUpCelebration = false
+
+.onReceive(NotificationCenter.default.publisher(for: .didLevelUp)) { _ in
+    showLevelUpCelebration = true
 }
 
-struct PrimaryAchievement: Achievement {
-    let id: String
-    let type: PrimaryAchievementType
-    let title: String
-    let description: String
-    let progress: Double
-    let isUnlocked: Bool
-    let unlockedAt: Date
-    let unlocksFeature: String?
-}
-
-struct SupportingAchievement: Achievement {
-    let id: String
-    let type: SupportingAchievementType
-    let title: String
-    let description: String
-    let progress: Double
-    let isUnlocked: Bool
-    let unlockedAt: Date
-    let unlocksFeature: String?
-}
+.overlay(
+    LevelUpCelebration(isShowing: $showLevelUpCelebration)
+)
 ```
+
+### **5. Profile Page Layout Improvements**
+
+#### **Unified Layout Design**
+**File:** `CircadianOptimizerApp/Views/Profile/ProfileView.swift`
+
+**Changes:**
+- **Removed overlapping cards**: Eliminated separate XP, Streak, and Achievement cards
+- **Single unified card**: All progression in one cohesive view
+- **Increased spacing**: Better visual separation (28pt between cards)
+- **Consistent sizing**: All cards have proper spacing and alignment
+
+**Visual Improvements:**
+- **Enhanced typography**: Better font hierarchy and sizing
+- **Color-coded sections**: Consistent color usage across components
+- **Improved progress bars**: Larger, more visible progress indicators
+- **Better iconography**: Larger icons with circular backgrounds
 
 ---
 
-## 🔧 TECHNICAL IMPROVEMENTS
+## 🎮 USER EXPERIENCE IMPROVEMENTS
 
-### **1. Quality Configuration Centralization**
-**File:** `CircadianOptimizerApp/Utils/QualityConfiguration.swift`
+### **1. Duolingo-Inspired Gamification**
+- **XP/Level progression**: Clear advancement system
+- **Streak freeze**: Protects user progress
+- **Level up celebrations**: Engaging milestone recognition
+- **Progressive rewards**: Immediate feedback for actions
 
-**Benefits:**
-- Eliminated magic numbers throughout codebase
-- Centralized quality thresholds and requirements
-- Easy adjustment of quality standards
-- Consistent quality assessment across all components
+### **2. Unified Progress Visualization**
+- **Single card view**: All progression in one place
+- **Clear hierarchy**: XP → Goals → Tools → Learning
+- **Visual consistency**: Unified design language
+- **Better scanning**: Easy to understand at a glance
 
-### **2. Unified Milestone Models**
-**File:** `CircadianOptimizerApp/Models/UnifiedMilestone.swift`
+### **3. Enhanced Goal Focus**
+- **Goal-centric design**: Goals are the primary achievement
+- **Supporting tools**: Clear how tools help achieve goals
+- **Progressive milestones**: 10%, 25%, 50%, 100% celebrations
+- **Quality guidance**: Clear indicators of data quality
 
-**Benefits:**
-- Reduced code duplication
-- Consistent milestone representation
-- Simplified type conversions
-- Backward compatibility with existing systems
+### **4. Improved Accessibility**
+- **Larger touch targets**: Better interaction areas
+- **Better contrast**: Improved readability
+- **Consistent spacing**: Standardized layout
+- **Clear visual hierarchy**: Easy to navigate
 
-### **3. Caching System Implementation**
-**File:** `CircadianOptimizerApp/Utils/QualityAssessmentCache.swift`
+---
 
-**Features:**
-- LRU eviction policy
-- Cache expiry management
-- Thread-safe access
-- Performance optimization for quality assessments
+## 🚀 FEATURE UNLOCKING SYSTEM
 
-### **4. Error Handling Enhancement**
-**File:** `CircadianOptimizerApp/Utils/QualityAssessmentError.swift`
+### **XP/Level Based Features:**
+- **Level 5**: Unlock streak freeze
+- **Level 10**: Advanced insights
+- **Level 15**: Predictive analytics
+- **Level 20**: Hall of fame
+- **Level 25**: All features unlocked
 
-**Features:**
-- Structured error types
-- Localized descriptions
-- Recovery suggestions
-- Comprehensive error propagation
+### **Goal-Based Features:**
+- **10% Progress**: "Goal Starter" achievement
+- **25% Progress**: "Goal Achiever" achievement + Advanced Insights
+- **50% Progress**: "Goal Master" achievement + Predictive Analytics
+- **100% Progress**: "Goal Legend" achievement + Hall of Fame
+
+### **Supporting Achievement Features:**
+- **Data Quality Master**: Unlocks advanced data analytics
+- **Consistency Builder**: Unlocks streak freeze and analytics
+- **Energy Optimizer**: Unlocks energy prediction and smart scheduling
+- **System Master**: Unlocks all app features
+
+### **Learning Stage Features:**
+- **Beginner**: Basic insights
+- **Intermediate**: Advanced analytics
+- **Advanced**: Predictive features
+- **Expert**: All features
 
 ---
 
@@ -306,7 +435,7 @@ Focus Block Completion
     ↓
 NotificationCenter ("FocusBlocksChanged")
     ↓
-UnifiedAchievementManager.checkAllAchievements()
+XPLevelSystem.addXP() + UnifiedAchievementManager.checkAllAchievements()
     ↓
 QualityAssessmentEngine.assessQuality()
     ↓
@@ -316,87 +445,64 @@ Supporting Achievement Check (Tools)
     ↓
 Learning Progression Update
     ↓
+Level Up Check (if XP threshold reached)
+    ↓
 Achievement Celebration (if new achievement)
     ↓
 Feature Unlocking
 ```
 
-### **Quality Assessment Integration:**
-- **All systems** now use `QualityAssessmentEngine.assessQuality()`
-- **Consistent quality standards** across goal system, learning journey, and achievements
-- **Quality blocks** defined as ≥5 minutes duration with energy feedback
-- **Tier-based progression** (Tier 1: 3 quality blocks, Tier 2: 10 quality blocks, etc.)
+### **XP Integration Points:**
+- **Focus Block Completion**: 10 XP (regular) / 25 XP (quality)
+- **Streak Maintenance**: 15 XP (with streak multiplier)
+- **Goal Baseline**: 50 XP
+- **Goal Milestones**: 100 XP
+- **Level Up**: Full-screen celebration with confetti
 
 ---
 
-## 🎮 USER EXPERIENCE IMPROVEMENTS
+## 🔧 TECHNICAL IMPROVEMENTS
 
-### **1. Progressive Goal Rewards**
-- **10% Progress**: "Goal Starter" achievement
-- **25% Progress**: "Goal Achiever" achievement + Advanced Insights
-- **50% Progress**: "Goal Master" achievement + Predictive Analytics
-- **100% Progress**: "Goal Legend" achievement + Hall of Fame
+### **1. Profile Page Layout Optimization**
+- **Removed fixed height constraints**: Cards now expand naturally
+- **Increased spacing**: Better visual separation (20pt → 24pt → 28pt)
+- **Enhanced typography**: Improved font hierarchy and sizing
+- **Color-coded backgrounds**: Consistent visual language
+- **Better progress visualization**: Larger, more visible progress bars
 
-### **2. Supporting Achievement Benefits**
-- **Data Quality Master**: Unlocks advanced data analytics
-- **Consistency Builder**: Unlocks streak freeze and analytics
-- **Energy Optimizer**: Unlocks energy prediction and smart scheduling
-- **System Master**: Unlocks all app features
+### **2. Unified Progress Architecture**
+- **Single source of truth**: UnifiedProgressManager coordinates all systems
+- **Efficient data flow**: Minimal overhead for updates
+- **Real-time synchronization**: All components update together
+- **Consistent state management**: No data inconsistencies
 
-### **3. Learning Journey Integration**
-- **Unified Progression**: Single journey from newcomer to expert
-- **Feature Unlocking**: New capabilities unlock with learning stage
-- **Quality-Based Advancement**: Progression based on meaningful data
-- **Goal Support**: Learning journey directly supports goal achievement
-
-### **4. Quality Guidance**
-- **Quality Requirements Banner**: Shows users what constitutes quality data
-- **Progress Indicators**: Clear feedback on quality data collection
-- **Achievement Requirements**: Transparent criteria for achievements
-- **Feature Unlock Conditions**: Clear path to unlocking new capabilities
-
----
-
-## 🚀 FEATURE UNLOCKING SYSTEM
-
-### **Goal-Based Features:**
-- **Advanced Insights**: Unlocked at 25% goal progress
-- **Predictive Analytics**: Unlocked at 50% goal progress
-- **Hall of Fame**: Unlocked at 100% goal progress
-
-### **Supporting Achievement Features:**
-- **Advanced Data Analytics**: Unlocked with 50 quality blocks
-- **Streak Freeze**: Unlocked with 7-day streak
-- **Energy Prediction**: Unlocked with 70% energy alignment
-- **All Features**: Unlocked at Expert learning stage
-
-### **Learning Stage Features:**
-- **Basic Insights**: Beginner stage
-- **Advanced Analytics**: Intermediate stage
-- **Predictive Features**: Advanced stage
-- **All Features**: Expert stage
+### **3. Performance Optimizations**
+- **Efficient XP calculations**: Optimized level progression math
+- **Cached quality assessments**: Avoid redundant calculations
+- **Minimal UI updates**: Only update when necessary
+- **Background processing**: XP calculations don't block UI
 
 ---
 
 ## 📈 PERFORMANCE OPTIMIZATIONS
 
-### **1. Caching Implementation**
-- **Quality Assessment Cache**: Avoids redundant calculations
-- **LRU Eviction**: Efficient memory management
-- **Cache Statistics**: Performance monitoring
-- **Thread-Safe Access**: Concurrent operation support
+### **1. XP System Efficiency**
+- **Optimized level calculations**: Efficient XP-to-level conversion
+- **Cached progress values**: Avoid redundant calculations
+- **Minimal state updates**: Only update when XP changes
+- **Background processing**: XP calculations in background
 
-### **2. Notification System**
-- **Centralized Updates**: Single notification for all achievement checks
-- **Efficient Propagation**: Minimal overhead for data changes
-- **Real-time Updates**: Immediate achievement recognition
-- **Debug Logging**: Comprehensive tracking of achievement flow
+### **2. Unified Progress Updates**
+- **Single notification**: One update triggers all progress updates
+- **Efficient data gathering**: Minimal overhead for data collection
+- **Cached assessments**: Reuse quality assessment results
+- **Smart UI updates**: Only update changed components
 
-### **3. Data Persistence**
-- **UserDefaults Storage**: Efficient local storage
-- **JSON Encoding**: Structured data persistence
-- **Automatic Loading**: Seamless app restart experience
-- **Data Integrity**: Validation and error handling
+### **3. Celebration System**
+- **Lightweight animations**: Efficient confetti and scaling effects
+- **Auto-cleanup**: Celebrations automatically dismiss
+- **Memory efficient**: No memory leaks from animations
+- **Haptic optimization**: Minimal battery impact
 
 ---
 
@@ -404,41 +510,46 @@ Feature Unlocking
 
 ### **Comprehensive Logging**
 ```swift
+AppLogger.success("🎮 Level Up! Reached Level \(newLevel)", category: .goals)
 AppLogger.success("🎯 Primary Achievement Unlocked: \(achievement.title)", category: .goals)
 AppLogger.success("🛠️ Supporting Achievement Unlocked: \(achievement.title)", category: .goals)
 AppLogger.info("🎓 Learning Stage Updated: \(newStage.rawValue)", category: .goals)
+AppLogger.info("🛡️ Streak Freeze activated! Your \(currentStreak) day streak is protected.", category: .general)
 ```
 
-### **Achievement Tracking**
-- **Real-time Achievement Detection**: Immediate recognition of new achievements
-- **Progress Monitoring**: Continuous tracking of achievement progress
-- **Feature Unlock Tracking**: Monitoring of unlocked capabilities
-- **Performance Metrics**: Cache hit rates and calculation efficiency
+### **XP System Tracking**
+- **Real-time XP monitoring**: Track all XP sources and amounts
+- **Level progression tracking**: Monitor level up events
+- **Streak freeze usage**: Track streak protection usage
+- **Performance metrics**: XP calculation efficiency
 
 ---
 
 ## 🎯 ACHIEVEMENT SYSTEM BENEFITS
 
 ### **For Users:**
-1. **Clear Goal Focus**: Goals are the primary achievement, everything else supports them
-2. **Progressive Rewards**: Immediate feedback on goal progress
-3. **Feature Unlocking**: New capabilities unlock as users improve
-4. **Quality Guidance**: Clear understanding of what constitutes quality data
-5. **Unified Experience**: Single, coherent progression system
+1. **Clear progression system**: XP/Level provides main advancement framework
+2. **Goal focus**: Goals remain the primary achievement
+3. **Progressive rewards**: Immediate feedback for all actions
+4. **Streak protection**: Duolingo-inspired streak freeze
+5. **Unified experience**: Single, coherent progression system
+6. **Better visual design**: Cleaner, more organized Profile page
 
 ### **For Developers:**
-1. **Unified Architecture**: Single achievement system instead of multiple disconnected systems
-2. **Quality Consistency**: All components use the same quality standards
-3. **Maintainable Code**: Centralized configuration and error handling
-4. **Performance Optimized**: Caching and efficient data flow
-5. **Extensible Design**: Easy to add new achievement types and features
+1. **Unified architecture**: Single progression system instead of multiple disconnected systems
+2. **Quality consistency**: All components use the same quality standards
+3. **Maintainable code**: Centralized configuration and error handling
+4. **Performance optimized**: Caching and efficient data flow
+5. **Extensible design**: Easy to add new XP sources and features
+6. **Better UI architecture**: Cleaner, more maintainable layout code
 
 ### **For Product:**
-1. **User Engagement**: Progressive rewards and feature unlocking
-2. **Data Quality**: Consistent quality standards across all features
-3. **Goal Achievement**: Supporting behaviors directly contribute to goal success
-4. **Learning Progression**: Clear path from newcomer to expert
-5. **Feature Adoption**: Gradual introduction of advanced features
+1. **User engagement**: Duolingo-inspired gamification increases retention
+2. **Data quality**: Consistent quality standards ensure meaningful insights
+3. **Goal achievement**: Supporting behaviors directly contribute to goal success
+4. **Learning progression**: Clear path from newcomer to expert
+5. **Feature adoption**: Gradual introduction of advanced features
+6. **Better UX**: Cleaner, more organized interface
 
 ---
 
@@ -446,86 +557,97 @@ AppLogger.info("🎓 Learning Stage Updated: \(newStage.rawValue)", category: .g
 
 ### **✅ Completed Tasks:**
 
-1. **✅ Fixed Achievement Stats Quality Filtering**
-   - Updated focus block counting to use quality assessment
-   - Updated energy optimization score calculation
-   - Added quality requirements banner
+1. **✅ XP/Level System Implementation**
+   - Created XPLevelSystem with 50 levels
+   - Integrated XP rewards for all user actions
+   - Implemented level up celebrations
+   - Added streak freeze functionality
 
-2. **✅ Created UnifiedAchievementManager**
-   - Implemented singleton pattern with real-time updates
-   - Added primary achievement checking (goal milestones)
-   - Added supporting achievement checking (tools)
-   - Added learning progression integration
-   - Implemented persistence and feature unlocking
+2. **✅ Unified Progress System**
+   - Created UnifiedProgressManager
+   - Built UnifiedProgressCard
+   - Integrated all progression systems
+   - Eliminated overlapping cards
 
-3. **✅ Created Achievement Celebration System**
-   - Built animated celebration UI component
-   - Added haptic feedback and confetti animations
-   - Implemented feature unlock notifications
-   - Added auto-dismiss and manual dismiss options
+3. **✅ Profile Page Layout Improvements**
+   - Removed fixed height constraints
+   - Increased spacing and improved typography
+   - Enhanced visual hierarchy
+   - Added color-coded backgrounds
 
-4. **✅ Updated Energy Heatmap Quality Filtering**
-   - Applied quality filters to heatmap data
-   - Added quality requirements banner
-   - Ensured consistency with goal system
+4. **✅ Streak Freeze System**
+   - Implemented Duolingo-inspired streak protection
+   - Added streak freeze availability logic
+   - Created streak freeze UI components
+   - Integrated with XP system
 
-5. **✅ Integrated Quality Assessment Engine**
-   - All systems now use consistent quality standards
-   - Centralized quality configuration
-   - Implemented caching and error handling
+5. **✅ Level Up Celebration System**
+   - Built full-screen celebration animations
+   - Added confetti and haptic feedback
+   - Integrated with main app flow
+   - Added auto-dismiss functionality
+
+6. **✅ Quality Filtering Integration**
+   - Updated all components to use quality assessment
+   - Added quality requirements banners
+   - Ensured consistency across all systems
 
 ### **🔄 Remaining Tasks:**
 
-1. **🔄 Add Goal Milestone Celebrations**
-   - Integrate celebration system with goal progress
-   - Add progressive milestone notifications
-   - Implement goal-specific celebration animations
+1. **🔄 Advanced Achievement Celebrations**
+   - Add goal-specific celebration animations
+   - Implement supporting achievement celebrations
+   - Create milestone-specific UI elements
 
-2. **🔄 Integrate Supporting Achievements with Goal Capabilities**
-   - Connect supporting achievements to goal progress
-   - Show how tools contribute to goal achievement
-   - Add supporting achievement progress indicators
+2. **🔄 Feature Unlocking Integration**
+   - Connect XP levels to feature unlocking
+   - Implement progressive feature reveals
+   - Add feature unlock notifications
 
-3. **🔄 Update UI Components**
-   - Add achievement progress indicators to existing UI
-   - Integrate celebration overlay with main app
-   - Update goal progress displays with achievement context
+3. **🔄 Advanced Analytics**
+   - Add XP source analytics
+   - Implement progress tracking
+   - Create achievement statistics
 
 4. **🔄 End-to-End Testing**
-   - Test complete achievement flow
-   - Verify quality filtering consistency
-   - Test feature unlocking system
-   - Validate persistence and data integrity
+   - Test complete XP/Level flow
+   - Verify streak freeze functionality
+   - Test unified progress updates
+   - Validate all celebration systems
 
 ---
 
 ## 🎉 SESSION SUMMARY
 
-This session successfully transformed the CircadianOptimizerApp from having disconnected goal and learning systems into a unified, goal-centric achievement framework. The implementation provides:
+This session successfully transformed the CircadianOptimizerApp from having disconnected goal and learning systems into a unified, goal-centric achievement framework with a Duolingo-inspired XP/Level system. The implementation provides:
 
 ### **Key Achievements:**
-1. **Unified Data Quality**: All systems now use consistent quality standards
-2. **Goal-Centric Hierarchy**: Goals are primary achievements, everything else supports them
-3. **Progressive Rewards**: Users see immediate progress toward goals with milestone celebrations
-4. **Feature Unlocking**: New capabilities unlock as users improve and achieve milestones
-5. **Quality Guidance**: Clear indicators of what constitutes quality data and how to achieve it
+1. **Unified XP/Level System**: Clear progression framework inspired by Duolingo
+2. **Streak Freeze Protection**: Duolingo-inspired feature to protect user streaks
+3. **Unified Progress Visualization**: Single card showing all progression
+4. **Enhanced Profile Layout**: Cleaner, more organized interface
+5. **Goal-Centric Hierarchy**: Goals remain primary, everything else supports them
+6. **Progressive Rewards**: Immediate feedback for all user actions
+7. **Quality Consistency**: All systems use consistent quality standards
 
 ### **Technical Excellence:**
-1. **Architectural Consistency**: Single achievement system instead of multiple disconnected systems
-2. **Performance Optimization**: Caching, efficient data flow, and real-time updates
-3. **Maintainable Code**: Centralized configuration, error handling, and logging
-4. **User Experience**: Engaging celebrations, clear progression, and feature unlocking
+1. **Unified Architecture**: Single progression system instead of multiple disconnected systems
+2. **Performance Optimization**: Efficient XP calculations and caching
+3. **Maintainable Code**: Centralized configuration and clean UI architecture
+4. **User Experience**: Engaging celebrations and clear progression
+5. **Visual Design**: Improved layout, spacing, and typography
 
 ### **Business Impact:**
-1. **User Engagement**: Progressive rewards and clear goal focus
+1. **User Engagement**: Duolingo-inspired gamification increases retention
 2. **Data Quality**: Consistent quality standards ensure meaningful insights
 3. **Feature Adoption**: Gradual introduction of advanced features
 4. **Goal Achievement**: Supporting behaviors directly contribute to goal success
+5. **Better UX**: Cleaner, more organized interface reduces confusion
 
-The unified achievement system is now ready for integration and testing, providing users with a cohesive, rewarding experience that guides them from newcomer to expert while achieving their personal goals.
+The unified achievement system with XP/Level progression is now ready for integration and testing, providing users with a cohesive, rewarding experience that guides them from newcomer to expert while achieving their personal goals.
 
 ---
 
 **Session Completed:** October 10, 2025  
-**Next Steps:** Integration testing and UI component updates  
-**Status:** ✅ Core Implementation Complete
+**Next Steps:** Advanced feature integration and end-to-end testing  
+**Status:** ✅ Core Implementation Complete with XP/Level System

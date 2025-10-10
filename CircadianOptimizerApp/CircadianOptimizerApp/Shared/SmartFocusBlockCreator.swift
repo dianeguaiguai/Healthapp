@@ -8,6 +8,7 @@ struct SmartFocusBlockCreatorConfig {
     let preferredStartTime: Date?
     let source: CreationSource
     let context: CreationContext
+    let flow: CreationFlow
 
     enum CreationSource {
         case user
@@ -22,12 +23,18 @@ struct SmartFocusBlockCreatorConfig {
         case planningMode
         case quickCreate
     }
+    
+    enum CreationFlow {
+        case adaptiveInterface  // "Suggest My Next Focus"
+        case findTime          // "Find Time for My Activity"
+    }
 
     static let `default` = SmartFocusBlockCreatorConfig(
         preselectedType: nil,
         preferredStartTime: nil,
         source: .user,
-        context: .noActiveBlock
+        context: .noActiveBlock,
+        flow: .adaptiveInterface
     )
 }
 
@@ -185,8 +192,14 @@ struct SmartSuggestionEngine {
         }
 
         // Filter out suggestions that conflict with already scheduled focus blocks
+        // BUT keep the active block itself (marked with isActiveBlock: true)
         let filteredSuggestions = suggestions.filter { suggestion in
-            // Skip if this suggestion conflicts with an existing focus block
+            // Always keep the active block suggestion
+            if suggestion.isActiveBlock {
+                return true
+            }
+
+            // For other suggestions, check if they conflict with existing focus blocks
             let conflict = ConflictEvaluator.evaluate(
                 start: suggestion.startTime,
                 duration: suggestion.duration,
@@ -268,20 +281,26 @@ struct SmartSuggestionEngine {
             preselectedType: nil,
             preferredStartTime: nil,
             source: .user,
-            context: context
+            context: context,
+            flow: .adaptiveInterface
         )
 
-        // 3. Define activities to suggest (in priority order)
-        let activitiesToSuggest: [(activity: FocusBlockManager.FocusBlockType, duration: Int, priority: Int)] = [
-            (.deepWork, 60, 1),      // High priority: Deep Work
-            (.learning, 45, 2),      // Medium priority: Learning
-            (.creative, 60, 3)       // Lower priority: Creative
+        // 3. Define ALL 8 activities to suggest with default durations
+        let activitiesToSuggest: [(activity: FocusBlockManager.FocusBlockType, duration: Int)] = [
+            (.deepWork, 60),
+            (.creative, 60),
+            (.admin, 30),
+            (.learning, 45),
+            (.meeting, 45),
+            (.exercise, 30),
+            (.recovery, 30),
+            (.meal, 45)
         ]
 
         // 4. Get top candidate for each activity using same logic as Custom mode
         var suggestions: [SmartSuggestion] = []
 
-        for (activity, durationMinutes, _) in activitiesToSuggest {
+        for (activity, durationMinutes) in activitiesToSuggest {
             let topCandidates = getTopCandidatesForActivity(
                 activity: activity,
                 durationMinutes: durationMinutes,
@@ -324,61 +343,62 @@ struct SmartSuggestionEngine {
         calendarManager: CalendarManager,
         energyDisplayMode: Bool
     ) -> [SmartSuggestion] {
-        
+
         let endTime = activeBlock.actualEndTime
-        let timeAfterEnd = Calendar.current.date(byAdding: .minute, value: 15, to: endTime) ?? endTime
-        
-        return [
-            // First: Show the active block with Complete button
-            SmartSuggestion(
-                activity: activeBlock.type,
-                energyScore: calculateRealEnergyScore(for: activeBlock.type, at: activeBlock.startTime, energyDisplayMode: energyDisplayMode, focusBlockManager: focusBlockManager),
-                timeScore: 100.0,
-                confidence: 100.0,
-                startTime: activeBlock.startTime,
-                duration: activeBlock.duration,
-                reason: "Current \(activeBlock.type.rawValue.lowercased()) session in progress",
-                action: .complete,
-                isQuickAction: true,
-                isActiveBlock: true
-            ),
-            SmartSuggestion(
-                activity: activeBlock.type,
-                energyScore: calculateRealEnergyScore(for: activeBlock.type, at: timeAfterEnd, energyDisplayMode: energyDisplayMode, focusBlockManager: focusBlockManager),
-                timeScore: 95.0,
-                confidence: 95.0,
-                startTime: timeAfterEnd, // FIXED: Start 15 minutes after session ends to avoid conflict
-                duration: 15 * 60, // 15 minutes
-                reason: "Continue your current \(activeBlock.type.rawValue.lowercased()) session",
-                action: .extendCurrent(15 * 60), // This should show "Extend" button, not "Start Now"
-                isQuickAction: true,
-                isActiveBlock: false
-            ),
-            SmartSuggestion(
-                activity: .deepWork,
-                energyScore: calculateActivityMatchPercentage(for: .deepWork, at: timeAfterEnd, energyDisplayMode: energyDisplayMode, focusBlockManager: focusBlockManager),
+        // Add 1 minute buffer to avoid conflict detection edge cases
+        let timeAfterEnd = Calendar.current.date(byAdding: .minute, value: 1, to: endTime) ?? endTime
+
+        var suggestions: [SmartSuggestion] = []
+
+        // First: Show the active block with Complete button
+        suggestions.append(SmartSuggestion(
+            activity: activeBlock.type,
+            energyScore: calculateRealEnergyScore(for: activeBlock.type, at: activeBlock.startTime, energyDisplayMode: energyDisplayMode, focusBlockManager: focusBlockManager),
+            timeScore: 100.0,
+            confidence: 100.0,
+            startTime: activeBlock.startTime,
+            duration: activeBlock.duration,
+            reason: "Current \(activeBlock.type.rawValue.lowercased()) session in progress",
+            action: .complete,
+            isQuickAction: true,
+            isActiveBlock: true
+        ))
+
+        // Generate ALL 8 activities for when session ends (same as noActiveBlock logic)
+        let activitiesToSuggest: [(activity: FocusBlockManager.FocusBlockType, duration: Int)] = [
+            (.deepWork, 60),
+            (.creative, 60),
+            (.admin, 30),
+            (.learning, 45),
+            (.meeting, 45),
+            (.exercise, 30),
+            (.recovery, 30),
+            (.meal, 45)
+        ]
+
+        for (activity, durationMinutes) in activitiesToSuggest {
+            let energyScore = calculateActivityMatchPercentage(
+                for: activity,
+                at: timeAfterEnd,
+                energyDisplayMode: energyDisplayMode,
+                focusBlockManager: focusBlockManager
+            )
+
+            suggestions.append(SmartSuggestion(
+                activity: activity,
+                energyScore: energyScore,
                 timeScore: 85.0,
                 confidence: 80.0,
                 startTime: timeAfterEnd,
-                duration: 60 * 60, // 1 hour
-                reason: "Start deep work after current session ends",
+                duration: TimeInterval(durationMinutes * 60),
+                reason: "After session ends - optimal for \(activity.rawValue.lowercased())",
                 action: .scheduleAfter(endTime),
                 isQuickAction: false,
                 isActiveBlock: false
-            ),
-            SmartSuggestion(
-                activity: .recovery,
-                energyScore: 70.0,
-                timeScore: 80.0,
-                confidence: 75.0,
-                startTime: endTime,
-                duration: 30 * 60, // 30 minutes
-                reason: "Take a break to recharge before next session",
-                action: .scheduleAfter(endTime),
-                isQuickAction: false,
-                isActiveBlock: false
-            )
-        ]
+            ))
+        }
+
+        return suggestions
     }
     
     private static func generateConflictResolutionSuggestions(
@@ -447,32 +467,95 @@ struct SmartSuggestionEngine {
         let isPlanningTomorrow = hoursFromNow > 12
 
         if isPlanningTomorrow {
-            // Tomorrow planning: Suggest optimal times throughout the day
-            let optimalHours = [9, 11, 14, 16] // Morning, late morning, afternoon, late afternoon
+            // Tomorrow planning: Generate full optimal schedule (6am-11pm)
+            let calendar = Calendar.current
 
-            for targetHour in optimalHours {
-                let calendar = Calendar.current
-                guard let futureTime = calendar.date(bySettingHour: targetHour, minute: 0, second: 0, of: currentTime) else { continue }
+            // Structure to track the best activity per hour
+            struct HourActivity {
+                let hour: Int
+                let activity: FocusBlockManager.FocusBlockType
+                let score: Double
+                let duration: TimeInterval
+            }
 
-                let optimalActivity = getOptimalActivityForHour(at: futureTime, energyDisplayMode: energyDisplayMode, focusBlockManager: focusBlockManager)
+            // Scan all awake hours (6am-11pm) and find best activity for each
+            var hourActivities: [HourActivity] = []
+            for hour in 6..<23 {
+                guard let timeAtHour = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: currentTime) else { continue }
+
+                // Evaluate ALL 8 activities for this hour
+                var bestActivity: FocusBlockManager.FocusBlockType = .deepWork
+                var bestScore: Double = 0
+                var bestDuration: TimeInterval = 3600
+
+                for activityType in FocusBlockManager.FocusBlockType.allCases {
+                    let score = calculateActivityMatchPercentage(
+                        for: activityType,
+                        at: timeAtHour,
+                        energyDisplayMode: energyDisplayMode,
+                        focusBlockManager: focusBlockManager
+                    )
+
+                    if score > bestScore {
+                        bestScore = score
+                        bestActivity = activityType
+                        // Set duration based on activity type
+                        switch activityType {
+                        case .deepWork, .creative: bestDuration = 3600 // 60 min
+                        case .learning, .meeting, .meal: bestDuration = 2700 // 45 min
+                        case .admin, .exercise, .recovery: bestDuration = 1800 // 30 min
+                        }
+                    }
+                }
+
+                hourActivities.append(HourActivity(hour: hour, activity: bestActivity, score: bestScore, duration: bestDuration))
+            }
+
+            // Group consecutive hours with same activity
+            var currentBlock: (activity: FocusBlockManager.FocusBlockType, startHour: Int, endHour: Int, score: Double)? = nil
+            var groupedBlocks: [(activity: FocusBlockManager.FocusBlockType, startHour: Int, endHour: Int, score: Double)] = []
+
+            for hourActivity in hourActivities {
+                if let current = currentBlock, current.activity == hourActivity.activity {
+                    // Extend current block
+                    currentBlock = (hourActivity.activity, current.startHour, hourActivity.hour + 1, max(current.score, hourActivity.score))
+                } else {
+                    // Save previous block and start new one
+                    if let block = currentBlock {
+                        groupedBlocks.append(block)
+                    }
+                    currentBlock = (hourActivity.activity, hourActivity.hour, hourActivity.hour + 1, hourActivity.score)
+                }
+            }
+
+            // Add final block
+            if let block = currentBlock {
+                groupedBlocks.append(block)
+            }
+
+            // Convert grouped blocks to suggestions
+            for block in groupedBlocks {
+                guard let startTime = calendar.date(bySettingHour: block.startHour, minute: 0, second: 0, of: currentTime) else { continue }
+                let duration = TimeInterval((block.endHour - block.startHour) * 3600)
 
                 let timeDescription: String
-                switch targetHour {
-                case 9: timeDescription = "Morning"
-                case 11: timeDescription = "Late morning"
-                case 14: timeDescription = "Early afternoon"
-                case 16: timeDescription = "Afternoon"
-                default: timeDescription = "at \(targetHour):00"
+                switch block.startHour {
+                case 6..<9: timeDescription = "Early Morning"
+                case 9..<12: timeDescription = "Morning"
+                case 12..<14: timeDescription = "Midday"
+                case 14..<17: timeDescription = "Afternoon"
+                case 17..<20: timeDescription = "Evening"
+                default: timeDescription = "Late Evening"
                 }
 
                 suggestions.append(SmartSuggestion(
-                    activity: optimalActivity.type,
-                    energyScore: optimalActivity.matchPercentage,
-                    timeScore: 85.0,
-                    confidence: 80.0,
-                    startTime: futureTime,
-                    duration: optimalActivity.duration,
-                    reason: "\(timeDescription) - optimal for \(optimalActivity.type.rawValue.lowercased())",
+                    activity: block.activity,
+                    energyScore: block.score,
+                    timeScore: 90.0,
+                    confidence: 85.0,
+                    startTime: startTime,
+                    duration: duration,
+                    reason: "\(timeDescription) - optimal for \(block.activity.rawValue.lowercased())",
                     action: .schedule,
                     isQuickAction: false,
                     isActiveBlock: false
@@ -1051,6 +1134,7 @@ struct SmartFocusBlockCreator: View {
     @State private var smartSuggestions: [SmartSuggestion] = []
     @State private var showAdaptiveInterface: Bool
     @State private var selectedSuggestion: SmartSuggestion?
+    @State private var showTwoOptionInterface: Bool = true
 
     private let durationOptions = Array(stride(from: 15, through: 180, by: 15))
     private let now: Date
@@ -1075,102 +1159,205 @@ struct SmartFocusBlockCreator: View {
 
         _durationMinutes = State(initialValue: SmartFocusBlockCreator.defaultDuration(for: initialType))
         
-        // Set adaptive interface based on context
-        switch config.context {
-        case .planningMode, .quickCreate:
+        // Set interface based on config flow
+        switch config.flow {
+        case .adaptiveInterface:
             _showAdaptiveInterface = State(initialValue: true)
-        case .noActiveBlock, .hasActiveBlock, .hasConflicts:
-            _showAdaptiveInterface = State(initialValue: true)
+            _showTwoOptionInterface = State(initialValue: false)
+        case .findTime:
+            _showAdaptiveInterface = State(initialValue: false)
+            _showTwoOptionInterface = State(initialValue: false)
+            _step = State(initialValue: .activity)
         }
         
         print("🔍 [SmartCreator] Init completed with context: \(self.config.context)")
     }
 
     var body: some View {
-        NavigationView {
-            VStack(spacing: 0) {
-                if showAdaptiveInterface {
-                    // Adaptive Interface
-                    ScrollView {
-                        VStack(spacing: 20) {
-                            // Contextual Header
-                            ContextualHeader(
-                                context: config.context,
-                                currentTime: now,
-                                energyLevel: getCurrentEnergyLevel(),
-                                energyColor: getCurrentEnergyColor()
-                            )
+        VStack(spacing: 0) {
+            if showTwoOptionInterface {
+                // Simplified Two-Option Interface (Default) - Extension Modal Style
+                VStack(spacing: 0) {
+                    // Header
+                    VStack(spacing: 8) {
+                        Text("Create Focus Block")
+                            .font(.largeTitle)
+                            .fontWeight(.bold)
+                            .foregroundColor(.primary)
+                        
+                        Text("Choose how you'd like to create your focus block")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(.top, 20)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 30)
+                    
+                    // Two Option List (Extension Modal Style)
+                    VStack(spacing: 0) {
+                        // Option 1: Suggest My Next Focus
+                        Button(action: {
+                            // Route to Smart Creator (existing flow)
+                            showTwoOptionInterface = false
+                            showAdaptiveInterface = true
+                            HapticManager.shared.impact(style: .medium)
+                        }) {
+                            HStack {
+                                Text("Suggest My Next Focus")
+                                    .font(.body)
+                                    .foregroundColor(.blue)
+                                Spacer()
+                            }
                             .padding(.horizontal, 20)
-                            .padding(.top, 20)
-                            
-                            // Smart Suggestions
-                            VStack(spacing: 16) {
-                                HStack {
-                                    Text("Smart Suggestions")
-                                        .font(.headline)
-                                        .fontWeight(.semibold)
-                                        .foregroundColor(.primary)
-
-                                    Spacer()
-                                    
-                                    if showAdaptiveInterface {
-                                        Button("Custom") {
-                                            showAdaptiveInterface = false
-                                            HapticManager.shared.impact(style: .light)
-                                        }
-                                        .font(.subheadline)
-                                        .fontWeight(.medium)
-                                        .foregroundColor(.white)
-                                        .padding(.horizontal, 16)
-                                        .padding(.vertical, 8)
-                                        .background(Color.primaryRed)
-                                        .cornerRadius(8)
-                                    }
-                                }
-                                .padding(.horizontal, 20)
-                                
-                                ForEach(smartSuggestions, id: \.id) { suggestion in
-                                    SmartSuggestionRowNew(
-                                        suggestion: suggestion,
-                                        onTap: {
-                                            selectedSuggestion = suggestion
-                                            handleSuggestionTap(suggestion)
-                                        },
-                                        onQuickAction: {
-                                            handleQuickAction(suggestion)
-                                        }
+                            .padding(.vertical, 16)
+                            .background(Color.clear)
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                        
+                        Divider()
+                            .padding(.leading, 20)
+                        
+                        // Option 2: Find Time for My Activity
+                        Button(action: {
+                            // Route to Find Time flow (existing flow)
+                            showTwoOptionInterface = false
+                            showAdaptiveInterface = false
+                            step = .activity // Start the Find Time flow
+                            HapticManager.shared.impact(style: .medium)
+                        }) {
+                            HStack {
+                                Text("Find Time for My Activity")
+                                    .font(.body)
+                                    .foregroundColor(.blue)
+                                Spacer()
+                            }
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 16)
+                            .background(Color.clear)
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                    }
+                    .background(Color(.systemBackground))
+                    .cornerRadius(12)
+                    .padding(.horizontal, 20)
+                    
+                    Spacer()
+                    
+                    // Cancel Button (Extension Modal Style)
+                    Button(action: {
+                        dismiss()
+                        HapticManager.shared.impact(style: .light)
+                    }) {
+                        HStack {
+                            Text("Cancel")
+                                .font(.body)
+                                .foregroundColor(.blue)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 16)
+                        .background(Color.clear)
+                    }
+                    .buttonStyle(PlainButtonStyle())
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 20)
+                }
+            } else {
+                // Show the existing flows when user makes a choice
+                NavigationView {
+                    VStack(spacing: 0) {
+                        if showAdaptiveInterface {
+                            // Smart Creator Flow (existing)
+                            ScrollView {
+                                VStack(spacing: 20) {
+                                    // Contextual Header
+                                    ContextualHeader(
+                                        context: config.context,
+                                        currentTime: now,
+                                        energyLevel: getCurrentEnergyLevel(),
+                                        energyColor: getCurrentEnergyColor()
                                     )
                                     .padding(.horizontal, 20)
+                                    .padding(.top, 20)
+                                    
+                                    // Smart Suggestions
+                                    VStack(spacing: 16) {
+                                        HStack {
+                                            Text("Smart Suggestions")
+                                                .font(.headline)
+                                                .fontWeight(.semibold)
+                                                .foregroundColor(.primary)
+
+                                            Spacer()
+                                            
+                                            Button("Find Time") {
+                                                showAdaptiveInterface = false
+                                                step = .activity // Start the Find Time flow
+                                                HapticManager.shared.impact(style: .light)
+                                            }
+                                            .font(.subheadline)
+                                            .fontWeight(.medium)
+                                            .foregroundColor(.white)
+                                            .padding(.horizontal, 16)
+                                            .padding(.vertical, 8)
+                                            .background(Color.primaryRed)
+                                            .cornerRadius(8)
+                                        }
+                                    }
+                                    .padding(.horizontal, 20)
+                                    
+                                    ForEach(smartSuggestions, id: \.id) { suggestion in
+                                        SmartSuggestionRowNew(
+                                            suggestion: suggestion,
+                                            onTap: {
+                                                selectedSuggestion = suggestion
+                                                handleSuggestionTap(suggestion)
+                                            },
+                                            onQuickAction: {
+                                                handleQuickAction(suggestion)
+                                            }
+                                        )
+                                        .padding(.horizontal, 20)
+                                    }
                                 }
+                                
+                                Spacer(minLength: 100)
                             }
-                            
-                            Spacer(minLength: 100)
+                        } else {
+                            // Traditional Interface
+                            VStack(spacing: 0) {
+                                StepIndicator(step: step)
+                                    .padding(.top, 12)
+
+                                Divider().padding(.top, 8)
+
+                                content
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                                Divider()
+
+                                bottomBar
+                                    .padding(.horizontal)
+                                    .padding(.vertical, 12)
+                            }
                         }
                     }
-                } else {
-                    // Traditional Interface
-                    VStack(spacing: 0) {
-                        StepIndicator(step: step)
-                            .padding(.top, 12)
-
-                        Divider().padding(.top, 8)
-
-                        content
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                        Divider()
-
-                        bottomBar
-                            .padding(.horizontal)
-                            .padding(.vertical, 12)
+                    .navigationTitle(showAdaptiveInterface ? "Smart Suggestions" : "Find Time")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .navigationBarLeading) {
+                            Button("Back") { 
+                                // If opened from action sheet (not showing two-option interface), dismiss the sheet
+                                if !showTwoOptionInterface {
+                                    dismiss()
+                                } else {
+                                    showTwoOptionInterface = true
+                                }
+                                HapticManager.shared.impact(style: .light)
+                            }
+                        }
                     }
-                }
-            }
-            .navigationTitle(showAdaptiveInterface ? "Smart Focus Creator" : "Plan Focus Block")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    Button("Cancel") { dismiss() }
                 }
             }
         }

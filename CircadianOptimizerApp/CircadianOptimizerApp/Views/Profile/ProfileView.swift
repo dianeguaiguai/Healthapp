@@ -19,7 +19,7 @@ struct ProfileView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: Spacing.lg) {
+            VStack(spacing: 28) {
                 // Header
                 VStack(alignment: .leading, spacing: Spacing.sm) {
                     Text("Profile")
@@ -82,13 +82,14 @@ struct ProfileView: View {
                 }
                 .screenPadding()
 
-                // Goal Management Section
-                GoalManagementCard()
+                // Unified Progress Card (Replaces all overlapping cards)
+                UnifiedProgressCard()
                     .screenPadding()
 
-                // Learning Journey Section
+                // Learning Journey Card
                 SimplifiedLearningJourneyCard()
                     .screenPadding()
+
 
             }
             .padding(.bottom, 100)

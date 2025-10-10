@@ -6,8 +6,6 @@ struct MorningBriefingCard: View {
     // Phase 4: Use @EnvironmentObject instead of prop drilling
     @EnvironmentObject var focusBlockManager: FocusBlockManager
 
-    let onCreateBlock: () -> Void
-
     @State private var currentHour: Int = Calendar.current.component(.hour, from: Date())
     @State private var isDismissed: Bool = false
 
@@ -81,41 +79,6 @@ struct MorningBriefingCard: View {
                 }
             }
 
-            Divider()
-
-            // CTA Button
-            Button(action: {
-                HapticManager.shared.impact(style: .medium)
-                onCreateBlock()
-            }) {
-                HStack {
-                    Image(systemName: "plus.circle.fill")
-                        .font(.title3)
-
-                    Text(hasExistingBlocks() ? "Create Focus Block" : "Create Your First Block")
-                        .font(.headline)
-
-                    Spacer()
-
-                    Image(systemName: "arrow.right")
-                        .font(.headline)
-                }
-                .foregroundColor(.white)
-                .padding(16)
-                .background(
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(
-                            LinearGradient(
-                                gradient: Gradient(colors: [
-                                    Color.primaryRed,
-                                    Color.primaryRed.opacity(0.8)
-                                ]),
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                        )
-                )
-            }
         }
         .padding(20)
         .background(
@@ -263,9 +226,6 @@ struct MorningBriefingCard: View {
         return "90 min - 9 hours after waking"
     }
 
-    private func hasExistingBlocks() -> Bool {
-        return !focusBlockManager.focusBlocks.isEmpty
-    }
 }
 
 // MARK: - Insight Row Component
@@ -300,7 +260,7 @@ struct InsightRow: View {
 // MARK: - Preview
 struct MorningBriefingCard_Previews: PreviewProvider {
     static var previews: some View {
-        MorningBriefingCard(onCreateBlock: {})
+        MorningBriefingCard()
             .environmentObject(FocusBlockManager())
         .padding()
         .background(Color(.systemGroupedBackground))
