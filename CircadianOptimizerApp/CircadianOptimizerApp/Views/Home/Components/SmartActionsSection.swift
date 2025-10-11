@@ -97,14 +97,20 @@ struct SmartActionsSection: View {
     }
 
     private func getSmartSuggestions() -> [SuggestedFocusBlock] {
-        // ✅ Use shared optimal schedule engine for consistency
-        return OptimalScheduleEngine.generateTodayOptimalSchedule(
-            currentTime: currentTime,
+        // ✅ Use UnifiedSuggestionEngine for consistency across all entry points
+        let engine = UnifiedSuggestionEngine(
             focusBlockManager: focusBlockManager,
             calendarManager: CalendarManager.shared,
-            energyDisplayMode: true,
-            maxSuggestions: 3
+            energyDisplayMode: true
         )
+
+        let unifiedSuggestions = engine.generateSuggestions(
+            for: .todaySuggestions(maxCount: 3),
+            currentTime: currentTime
+        )
+
+        // Convert to SuggestedFocusBlock for UI compatibility
+        return unifiedSuggestions.map { $0.toSuggestedFocusBlock() }
     }
     
     private func isOutsideWakeSleepWindow() -> Bool {
