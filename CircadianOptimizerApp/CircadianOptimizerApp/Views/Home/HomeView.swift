@@ -81,7 +81,7 @@ struct HomeView: View {
 
                 // Section 3.6: Contextual Cards (Sprint 2: Dynamic Coaching)
                 // Proactive coaching cards (max 2) - smart priority ordering
-                ContextualCardsSection()
+                // REMOVED: ContextualCardsSection() - Low energy notifications disabled per user request
 
                 // Section 4: Goal Management (Moved from Profile)
                 // Displays user goals and progress

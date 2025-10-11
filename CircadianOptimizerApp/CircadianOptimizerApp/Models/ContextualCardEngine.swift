@@ -62,9 +62,10 @@ class ContextualCardEngine: ObservableObject {
         var cards: [ContextualCard] = []
 
         // Check each card type and generate if applicable
-        if let energyWarning = generateEnergyWarningCard(focusBlockManager: focusBlockManager, currentTime: currentTime) {
-            cards.append(energyWarning)
-        }
+        // REMOVED: Energy warning cards disabled per user request
+        // if let energyWarning = generateEnergyWarningCard(focusBlockManager: focusBlockManager, currentTime: currentTime) {
+        //     cards.append(energyWarning)
+        // }
 
         if let rechargeReminder = generateRechargeReminderCard(focusBlockManager: focusBlockManager, currentTime: currentTime) {
             cards.append(rechargeReminder)
