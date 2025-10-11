@@ -51,6 +51,12 @@ struct OptimalScheduleEngine {
         for hour in currentHour..<endHour {
             let normalizedHour = hour % 24
             let timeAt = calendar.date(bySettingHour: normalizedHour, minute: 0, second: 0, of: currentTime)!
+            
+            // Skip if this hour is in the past (when current time is not at the beginning of the hour)
+            if timeAt < currentTime {
+                continue
+            }
+            
             let hourEnd = calendar.date(byAdding: .hour, value: 1, to: timeAt)!
             
             // Skip if conflicts with existing focus block
@@ -125,9 +131,10 @@ struct OptimalScheduleEngine {
         
         // Convert to SuggestedFocusBlock and limit results
         return schedule.prefix(maxSuggestions).map { block in
-            // Ensure suggestions start at current time or later
+            // Ensure suggestions start at current time + 1 minute or later
             let blockStartTime = calendar.date(bySettingHour: block.startHour, minute: 0, second: 0, of: currentTime)!
-            let startTime = max(blockStartTime, currentTime)
+            let minStartTime = calendar.date(byAdding: .minute, value: 1, to: currentTime) ?? currentTime
+            let startTime = max(blockStartTime, minStartTime)
             
             // Calculate duration with limits (max 120 minutes)
             let blockDurationHours = block.endHour - block.startHour
@@ -136,11 +143,11 @@ struct OptimalScheduleEngine {
             let limitedDurationHours = min(Double(blockDurationHours), maxDurationHours)
             let duration = TimeInterval(limitedDurationHours * 3600)
             
-            // If we limited the duration, adjust the start time to be current time or later
+            // If we limited the duration, adjust the start time to be current time + 1 minute or later
             let adjustedStartTime: Date
-            if startTime < currentTime {
-                // If the original start time is in the past, start from current time
-                adjustedStartTime = currentTime
+            if startTime < minStartTime {
+                // If the original start time is in the past, start from current time + 1 minute
+                adjustedStartTime = minStartTime
             } else {
                 adjustedStartTime = startTime
             }
