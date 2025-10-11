@@ -249,7 +249,7 @@ struct UnifiedSuggestionEngine {
         }
 
         // Suggest times after conflicts
-        let futureConflicts = conflicts.filter { $0.startDate > currentTime }.sorted { $0.startDate < $1.startTime }
+        let futureConflicts = conflicts.filter { $0.startDate > currentTime }.sorted { $0.startDate < $1.startDate }
 
         if let nextConflict = futureConflicts.first,
            let conflictEndDate = nextConflict.endDate {

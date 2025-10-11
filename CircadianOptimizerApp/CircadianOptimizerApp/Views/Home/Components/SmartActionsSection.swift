@@ -70,7 +70,7 @@ struct SmartActionsSection: View {
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("FocusBlocksChanged"))) { _ in
             // Increment trigger to force view refresh and regenerate suggestions
             refreshTrigger += 1
-            AppLogger.debug("[SMART_ACTIONS] Focus blocks changed, refreshing suggestions", category: .ui)
+            AppLogger.debug("[SMART_ACTIONS] Focus blocks changed, refreshing suggestions", category: .schedule)
         }
     }
 
