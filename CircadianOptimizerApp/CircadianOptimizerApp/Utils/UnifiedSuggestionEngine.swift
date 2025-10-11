@@ -512,4 +512,96 @@ extension UnifiedSuggestion {
             activityType: activityType
         )
     }
+
+    /// Convert to SmartSuggestion for SmartFocusBlockCreator adaptive interface
+    func toSmartSuggestion() -> SmartSuggestion {
+        // Map UnifiedEngine actions to SmartSuggestion actions
+        let mappedAction: SmartSuggestion.SuggestionAction
+        switch action {
+        case .startNow:
+            mappedAction = .startNow
+        case .schedule:
+            mappedAction = .schedule
+        case .scheduleAfter:
+            mappedAction = .scheduleAfter(startTime)
+        case .extendCurrent:
+            mappedAction = .extendCurrent(duration)
+        case .complete:
+            mappedAction = .complete
+        }
+
+        // Determine if this is a quick action (immediate action)
+        let isQuickAction = action == .startNow || action == .complete || action == .extendCurrent
+
+        return SmartSuggestion(
+            activity: activity,
+            energyScore: energyScore,
+            timeScore: energyScore, // Use same score for time
+            confidence: confidence,
+            startTime: startTime,
+            duration: duration,
+            reason: reason,
+            action: mappedAction,
+            isQuickAction: isQuickAction,
+            isActiveBlock: isActiveBlock
+        )
+    }
+
+    /// Convert to TimeRecommendation for SmartFocusBlockCreator custom mode
+    func toTimeRecommendation(
+        focusBlockManager: FocusBlockManager,
+        calendarManager: CalendarManager
+    ) -> TimeRecommendation {
+        let hour = Calendar.current.component(.hour, from: startTime)
+        let energyLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour, focusBlockManager: focusBlockManager)
+
+        // Evaluate conflicts
+        let conflict = ConflictEvaluator.evaluate(
+            start: startTime,
+            duration: duration,
+            focusBlockManager: focusBlockManager,
+            calendarManager: calendarManager
+        )
+
+        // Build reason struct
+        let tcmPhase = focusBlockManager.getTCMRecommendation(for: startTime)
+        let reasonDetails = [
+            "Energy level is \(energyLevel), matching \(activity.rawValue.lowercased()).",
+            tcmPhase,
+            "Performance forecast around \(Int(energyScore))% based on your energy data."
+        ]
+
+        let reasonSummary = conflict.isBlocking ? "Needs adjustment due to conflict" : "Aligned with your energy rhythm"
+
+        let reasonStruct = TimeRecommendation.RecommendationReason(
+            summary: reasonSummary,
+            details: reasonDetails
+        )
+
+        // Generate alternative slots (±2, +3 hours)
+        let calendar = Calendar.current
+        let offsets = [-2, 2, 3]
+        let alternatives = offsets.compactMap { offset -> TimeRecommendation.AlternativeSlot? in
+            guard let altTime = calendar.date(byAdding: .hour, value: offset, to: startTime) else { return nil }
+            let altScore = SmartRecommendationEngine.performanceScore(
+                for: altTime,
+                focusType: activity,
+                focusBlockManager: focusBlockManager
+            )
+            let formatter = DateFormatter()
+            formatter.dateFormat = "E HH:mm"
+            let label = formatter.string(from: altTime)
+            return TimeRecommendation.AlternativeSlot(label: label, startTime: altTime, score: altScore)
+        }
+
+        return TimeRecommendation(
+            startTime: startTime,
+            score: energyScore,
+            energyLevel: energyLevel,
+            reason: reasonStruct,
+            conflict: conflict,
+            alternativeSlots: alternatives,
+            contextLabel: contextLabel
+        )
+    }
 }

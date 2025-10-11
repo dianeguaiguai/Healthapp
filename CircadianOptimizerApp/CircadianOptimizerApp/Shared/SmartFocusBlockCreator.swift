@@ -150,7 +150,11 @@ struct SmartSuggestion: Identifiable, Equatable {
 
 // MARK: - Smart Suggestion Engine
 
+// MARK: - DEPRECATED: SmartSuggestionEngine
+// ⚠️ DEPRECATED: This engine is no longer used. SmartFocusBlockCreator now uses UnifiedSuggestionEngine.
+// This code is kept for reference only. Remove in future cleanup.
 struct SmartSuggestionEngine {
+    @available(*, deprecated, message: "Use UnifiedSuggestionEngine instead")
     static func generateContextualSuggestions(
         context: SmartFocusBlockCreatorConfig.CreationContext,
         currentTime: Date,
@@ -1709,17 +1713,25 @@ struct SmartFocusBlockCreator: View {
     }
 
     private func refreshRecommendations() {
-        let engine = SmartRecommendationEngine(
+        // ✅ Use UnifiedSuggestionEngine for consistent, accurate recommendations
+        let engine = UnifiedSuggestionEngine(
             focusBlockManager: focusBlockManager,
             calendarManager: calendarManager,
-            now: now
+            energyDisplayMode: energyDisplayMode
         )
 
-        recommendations = engine.getSmartTimeRecommendations(
-            for: selectedType,
-            expectedDurationMinutes: durationMinutes,
-            config: config
+        let unifiedSuggestions = engine.generateSuggestions(
+            for: .activitySpecific(activity: selectedType, durationMinutes: durationMinutes),
+            currentTime: now
         )
+
+        // Convert UnifiedSuggestions to TimeRecommendations for UI compatibility
+        recommendations = unifiedSuggestions.map { suggestion in
+            suggestion.toTimeRecommendation(
+                focusBlockManager: focusBlockManager,
+                calendarManager: calendarManager
+            )
+        }
         .sorted { $0.startTime < $1.startTime } // Sort by nearest time first
 
         if let preferredTime = config.preferredStartTime {
@@ -1734,7 +1746,7 @@ struct SmartFocusBlockCreator: View {
     private func generateSmartSuggestions() {
         // Start loading state
         LoadingStateManager.shared.startLoading(operation: .smartSuggestions)
-        
+
         // Debug logging
         print("🔍 [SmartCreator] Generating suggestions with context: \(config.context)")
         if case .hasActiveBlock(let activeBlock) = config.context {
@@ -1746,20 +1758,36 @@ struct SmartFocusBlockCreator: View {
 
         // Simulate async operation with delay for better UX
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-            self.smartSuggestions = SmartSuggestionEngine.generateContextualSuggestions(
-                context: self.config.context,
-                currentTime: self.now,
+            // ✅ Use UnifiedSuggestionEngine for consistent, accurate suggestions
+            let engine = UnifiedSuggestionEngine(
                 focusBlockManager: self.focusBlockManager,
                 calendarManager: self.calendarManager,
-                energyDisplayMode: self.energyDisplayMode,
-                preferredStartTime: self.config.preferredStartTime
+                energyDisplayMode: self.energyDisplayMode
             )
 
-            print("🔍 [SmartCreator] Generated \(self.smartSuggestions.count) suggestions")
+            // Map context to appropriate strategy
+            let strategy: SuggestionStrategy
+            switch self.config.context {
+            case .noActiveBlock, .quickCreate:
+                strategy = .todaySuggestions(maxCount: 8)
+            case .hasActiveBlock(let activeBlock):
+                strategy = .activeBlockContext(activeBlock)
+            case .hasConflicts(let conflicts):
+                strategy = .conflictResolution(conflicts)
+            case .planningMode:
+                strategy = .tomorrowPlanning
+            }
+
+            let unifiedSuggestions = engine.generateSuggestions(for: strategy, currentTime: self.now)
+
+            // Convert UnifiedSuggestions to SmartSuggestions for UI compatibility
+            self.smartSuggestions = unifiedSuggestions.map { $0.toSmartSuggestion() }
+
+            print("🔍 [SmartCreator] Generated \(self.smartSuggestions.count) suggestions (via UnifiedEngine)")
             for (index, suggestion) in self.smartSuggestions.enumerated() {
                 print("🔍 [SmartCreator] Suggestion \(index): \(suggestion.activity.rawValue) - isActiveBlock: \(suggestion.isActiveBlock) - action: \(suggestion.action) - startTime: \(suggestion.startTime)")
             }
-            
+
             // Complete loading state
             LoadingStateManager.shared.completeLoading(operation: .smartSuggestions)
         }
@@ -2565,12 +2593,17 @@ struct ConflictLabel: View {
 }
 
 // MARK: - Recommendation Engine
+// ℹ️  NOTE: This engine is partially deprecated. SmartFocusBlockCreator now uses UnifiedSuggestionEngine
+// for generating suggestions. However, static helper methods (getTCMEnergyLevel, calculateActivityMatch, etc.)
+// are still used by UnifiedSuggestionEngine and other parts of the app.
+// Only the instance method getSmartTimeRecommendations is deprecated.
 
 struct SmartRecommendationEngine {
     let focusBlockManager: FocusBlockManager
     let calendarManager: CalendarManager
     let now: Date
 
+    @available(*, deprecated, message: "Use UnifiedSuggestionEngine with .activitySpecific strategy instead")
     func getSmartTimeRecommendations(
         for type: FocusBlockManager.FocusBlockType,
         expectedDurationMinutes: Int,

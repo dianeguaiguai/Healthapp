@@ -2,14 +2,16 @@ import Foundation
 import EventKit
 
 // MARK: - Optimal Schedule Engine
-/// Shared engine for generating optimal focus block schedules
-/// Used by both SmartActionsSection and SmartFocusBlockCreator for consistency
+// ⚠️ DEPRECATED: This engine is replaced by UnifiedSuggestionEngine
+// SmartActionsSection now uses UnifiedSuggestionEngine with .todaySuggestions strategy
+// This code is kept for reference only. Remove in future cleanup.
 struct OptimalScheduleEngine {
-    
+
     // MARK: - Public Interface
-    
+
     /// Generate optimal schedule for today with conflict awareness
     /// Used by SmartActionsSection for quick suggestions
+    @available(*, deprecated, message: "Use UnifiedSuggestionEngine with .todaySuggestions strategy instead")
     static func generateTodayOptimalSchedule(
         currentTime: Date,
         focusBlockManager: FocusBlockManager,
