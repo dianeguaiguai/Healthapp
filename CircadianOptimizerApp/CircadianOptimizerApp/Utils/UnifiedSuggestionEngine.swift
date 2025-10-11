@@ -249,10 +249,11 @@ struct UnifiedSuggestionEngine {
         }
 
         // Suggest times after conflicts
-        let futureConflicts = conflicts.filter { $0.startDate > currentTime }.sorted { $0.startDate < $1.startDate }
+        let futureConflicts = conflicts.filter { $0.startDate > currentTime }.sorted { $0.startDate < $1.startTime }
 
-        if let nextConflict = futureConflicts.first {
-            let afterConflict = Calendar.current.date(byAdding: .minute, value: 15, to: nextConflict.endDate) ?? nextConflict.endDate
+        if let nextConflict = futureConflicts.first,
+           let conflictEndDate = nextConflict.endDate {
+            let afterConflict = Calendar.current.date(byAdding: .minute, value: 15, to: conflictEndDate) ?? conflictEndDate
 
             for activity in FocusBlockManager.FocusBlockType.allCases {
                 let duration = getDefaultDuration(for: activity)
