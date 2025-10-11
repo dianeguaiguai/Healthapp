@@ -1291,8 +1291,11 @@ struct ContextualHeader: View {
         case .hasActiveBlock(let activeBlock):
             return "Current session ends at \(activeBlock.actualEndTime.formatted(date: .omitted, time: .shortened))"
         case .hasConflicts(let conflicts):
-            if let nextConflict = conflicts.first(where: { $0.startDate > currentTime }) {
-                return "Next: \(nextConflict.title ?? "Event") at \(nextConflict.startDate.formatted(date: .omitted, time: .shortened))"
+            if let nextConflict = conflicts.first(where: { $0.startDate > currentTime }),
+               let endDate = nextConflict.endDate {
+                // Show when suggestions actually start (15 minutes after conflict ends)
+                let suggestionStartTime = Calendar.current.date(byAdding: .minute, value: 15, to: endDate) ?? endDate
+                return "Next available: \(suggestionStartTime.formatted(date: .omitted, time: .shortened))"
             }
             return nil
         default:

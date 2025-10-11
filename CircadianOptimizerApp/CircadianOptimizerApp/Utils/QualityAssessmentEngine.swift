@@ -38,13 +38,39 @@ struct QualityAssessmentEngine {
             // Validate configuration first
             try QualityAssessmentErrorHandler.validateConfiguration()
             
-            // Validate input data
-            try QualityAssessmentErrorHandler.validateFocusBlocks(blocks)
+            // Filter out blocks with invalid energy levels before validation
+            let validBlocks = blocks.filter { block in
+                guard let energyLevel = block.reportedEnergyLevel else {
+                    AppLogger.warning("Block '\(block.title)' has no energy level reported, skipping from quality assessment", category: .goals)
+                    return false
+                }
+                
+                if energyLevel < 1 || energyLevel > 6 {
+                    AppLogger.warning("Block '\(block.title)' has invalid energy level: \(energyLevel), skipping from quality assessment", category: .goals)
+                    return false
+                }
+                
+                return true
+            }
             
-            // Perform assessment
-            let assessment = try calculateQualityAssessment(blocks: blocks)
+            // Check if we have any valid blocks after filtering
+            guard !validBlocks.isEmpty else {
+                AppLogger.warning("No valid blocks found after filtering invalid energy levels", category: .goals)
+                return .failure(.insufficientData("No valid focus blocks with proper energy levels found"))
+            }
             
-            AppLogger.debug("Quality assessment completed successfully for \(blocks.count) blocks", category: .goals)
+            // Log filtering results
+            if validBlocks.count != blocks.count {
+                AppLogger.info("Filtered \(blocks.count - validBlocks.count) blocks with invalid energy levels, using \(validBlocks.count) valid blocks", category: .goals)
+            }
+            
+            // Validate input data with filtered blocks
+            try QualityAssessmentErrorHandler.validateFocusBlocks(validBlocks)
+            
+            // Perform assessment with valid blocks
+            let assessment = try calculateQualityAssessment(blocks: validBlocks)
+            
+            AppLogger.debug("Quality assessment completed successfully for \(validBlocks.count) valid blocks", category: .goals)
             return .success(assessment)
             
         } catch let error as QualityAssessmentError {

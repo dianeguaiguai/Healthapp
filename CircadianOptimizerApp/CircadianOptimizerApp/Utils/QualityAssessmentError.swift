@@ -112,32 +112,52 @@ class QualityAssessmentErrorHandler {
             throw QualityAssessmentError.insufficientData("No focus blocks provided for assessment")
         }
         
-        // Validate each block
-        for (index, block) in blocks.enumerated() {
+        // Filter out invalid blocks instead of throwing errors
+        let validBlocks = blocks.filter { block in
             // Check block status
             guard block.status == .completed else {
-                throw QualityAssessmentError.invalidInput("Block at index \(index) is not completed")
+                AppLogger.warning("Block '\(block.title)' is not completed, skipping from quality assessment", category: .goals)
+                return false
             }
             
-            // Check energy level
-            guard let energyLevel = block.reportedEnergyLevel,
-                  energyLevel >= 1 && energyLevel <= 6 else {
-                throw QualityAssessmentError.invalidInput("Block at index \(index) has invalid energy level: \(block.reportedEnergyLevel ?? -1)")
+            // Check energy level - handle invalid levels gracefully
+            if let energyLevel = block.reportedEnergyLevel {
+                if energyLevel < 1 || energyLevel > 6 {
+                    AppLogger.warning("Block '\(block.title)' has invalid energy level: \(energyLevel), skipping from quality assessment", category: .goals)
+                    return false
+                }
+            } else {
+                AppLogger.warning("Block '\(block.title)' has no energy level reported, skipping from quality assessment", category: .goals)
+                return false
             }
             
             // Check duration
             let duration = block.actualDuration ?? block.duration
             guard duration > 0 else {
-                throw QualityAssessmentError.invalidInput("Block at index \(index) has invalid duration: \(duration)")
+                AppLogger.warning("Block '\(block.title)' has invalid duration: \(duration), skipping from quality assessment", category: .goals)
+                return false
             }
             
             // Check start time
             guard block.startTime <= Date() else {
-                throw QualityAssessmentError.invalidInput("Block at index \(index) has future start time: \(block.startTime)")
+                AppLogger.warning("Block '\(block.title)' has future start time: \(block.startTime), skipping from quality assessment", category: .goals)
+                return false
             }
+            
+            return true
         }
         
-        AppLogger.debug("Focus blocks validation passed for \(blocks.count) blocks", category: .goals)
+        // Check if we have any valid blocks after filtering
+        guard !validBlocks.isEmpty else {
+            throw QualityAssessmentError.insufficientData("No valid focus blocks found after filtering invalid data")
+        }
+        
+        // Log filtering results
+        if validBlocks.count != blocks.count {
+            AppLogger.info("Filtered \(blocks.count - validBlocks.count) invalid blocks, using \(validBlocks.count) valid blocks for quality assessment", category: .goals)
+        }
+        
+        AppLogger.debug("Focus blocks validation passed for \(validBlocks.count) valid blocks", category: .goals)
     }
     
     /// Validate quality configuration

@@ -802,8 +802,14 @@ class FocusBlockManager: ObservableObject {
                 return false
             }
 
-            // Only check conflicts on the same day
-            guard Calendar.current.isDate(startTime, inSameDayAs: block.startTime) else {
+            // Check conflicts on the same day OR if they span across days
+            let calendar = Calendar.current
+            let isSameDay = calendar.isDate(startTime, inSameDayAs: block.startTime)
+            let spansDays = !calendar.isDate(startTime, inSameDayAs: block.actualEndTime) || 
+                           !calendar.isDate(block.startTime, inSameDayAs: endTime)
+            
+            // Only check conflicts if they're on the same day or span across days
+            guard isSameDay || spansDays else {
                 return false
             }
 
@@ -813,7 +819,8 @@ class FocusBlockManager: ObservableObject {
             let hasOverlap = overlapStart < overlapEnd
 
             if hasOverlap {
-                AppLogger.warning("[CONFLICT_CHECK] Found conflict with block ID \(block.id): \(block.title) at \(block.startTime) - \(block.actualEndTime)", category: .focusBlock)
+                let conflictType = spansDays ? "cross-day" : "same-day"
+                AppLogger.warning("[CONFLICT_CHECK] Found \(conflictType) conflict with block ID \(block.id): \(block.title) at \(block.startTime) - \(block.actualEndTime)", category: .focusBlock)
             }
 
             return hasOverlap
@@ -830,11 +837,17 @@ class FocusBlockManager: ObservableObject {
 
             // Get list of focus block event IDs to exclude (avoid conflicts with our own events)
             let focusBlockEventIds = focusBlocks.compactMap { $0.eventIdentifier }
+            
+            // Enhanced logging for debugging
+            AppLogger.debug("[CONFLICT_CHECK] Excluding \(focusBlockEventIds.count) focus block events from calendar conflict check", category: .focusBlock)
+            if !focusBlockEventIds.isEmpty {
+                AppLogger.debug("[CONFLICT_CHECK] Focus block event IDs: \(focusBlockEventIds.joined(separator: ", "))", category: .focusBlock)
+            }
 
             // Use improved calendar conflict detection that excludes focus block events
             calendarConflict = calendarManager.hasCalendarConflictExcluding(
-            startTime: startTime,
-            duration: duration,
+                startTime: startTime,
+                duration: duration,
                 excludingEventIds: Set(focusBlockEventIds)
             )
         } else {
@@ -843,12 +856,67 @@ class FocusBlockManager: ObservableObject {
 
         let hasConflict = focusBlockConflict || calendarConflict
 
-        // Reduced debug logging - only log when there's an actual conflict and it's a new check
+        // Enhanced debug logging with more detailed information
         if hasConflict {
-            AppLogger.warning("Conflict: \(DateFormatterCache.shortTime.string(from: startTime))-\(DateFormatterCache.shortTime.string(from: endTime)) (FB:\(focusBlockConflict) CAL:\(calendarConflict))", category: .schedule)
+            let conflictDetails = buildConflictDetails(
+                startTime: startTime,
+                endTime: endTime,
+                focusBlockConflict: focusBlockConflict,
+                calendarConflict: calendarConflict,
+                conflictingBlock: conflictingBlock
+            )
+            AppLogger.warning("Conflict detected: \(conflictDetails)", category: .schedule)
+            
+            // Generate conflict resolution suggestions
+            let conflictingEvents = calendarManager?.todayEvents.filter { event in
+                guard let eventStart = event.startDate, let eventEnd = event.endDate else { return false }
+                return max(startTime, eventStart) < min(endTime, eventEnd)
+            } ?? []
+            
+            let resolution = ConflictResolutionEngine.analyzeConflicts(
+                startTime: startTime,
+                duration: duration,
+                conflictingBlocks: conflictingBlock.map { [$0] } ?? [],
+                conflictingEvents: conflictingEvents,
+                focusBlockManager: self,
+                calendarManager: calendarManager ?? CalendarManager.shared
+            )
+            
+            AppLogger.info("Conflict resolution suggestions: \(resolution.suggestions.count) options available", category: .schedule)
+            for (index, suggestion) in resolution.suggestions.prefix(3).enumerated() {
+                AppLogger.debug("Suggestion \(index + 1): \(suggestion.title) (Impact: \(suggestion.impact)%)", category: .schedule)
+            }
         }
 
         return hasConflict
+    }
+    
+    /// Build detailed conflict information for logging
+    private func buildConflictDetails(
+        startTime: Date,
+        endTime: Date,
+        focusBlockConflict: Bool,
+        calendarConflict: Bool,
+        conflictingBlock: FocusBlock?
+    ) -> String {
+        let timeRange = "\(DateFormatterCache.shortTime.string(from: startTime))-\(DateFormatterCache.shortTime.string(from: endTime))"
+        let conflictTypes = [focusBlockConflict ? "FB" : nil, calendarConflict ? "CAL" : nil].compactMap { $0 }.joined(separator: "+")
+        
+        var details = "\(timeRange) (\(conflictTypes))"
+        
+        if let block = conflictingBlock {
+            let blockTimeRange = "\(DateFormatterCache.shortTime.string(from: block.startTime))-\(DateFormatterCache.shortTime.string(from: block.actualEndTime))"
+            details += " | Conflicting block: '\(block.title)' \(blockTimeRange)"
+        }
+        
+        // Add cross-day detection
+        let calendar = Calendar.current
+        let isCrossDay = !calendar.isDate(startTime, inSameDayAs: endTime)
+        if isCrossDay {
+            details += " | Cross-day conflict"
+        }
+        
+        return details
     }
 
     func getUpcomingBlocks() -> [FocusBlock] {

@@ -234,24 +234,51 @@ class CalendarManager: ObservableObject {
         let predicate = eventStore.predicateForEvents(withStart: startTime, end: endTime, calendars: nil)
         let conflictingEvents = eventStore.events(matching: predicate)
 
-        return conflictingEvents.contains { event in
+        // Enhanced logging for debugging
+        AppLogger.debug("Checking calendar conflicts for \(DateFormatterCache.shortTime.string(from: startTime))-\(DateFormatterCache.shortTime.string(from: endTime))", category: .calendar)
+        AppLogger.debug("Found \(conflictingEvents.count) potential conflicting events, excluding \(excludingEventIds.count) focus block events", category: .calendar)
+        
+        // Log excluded events for debugging
+        if !excludingEventIds.isEmpty {
+            AppLogger.debug("Excluding focus block events: \(excludingEventIds.joined(separator: ", "))", category: .calendar)
+        }
+
+        let hasConflict = conflictingEvents.contains { event in
             // Skip any events in our exclusion list (focus block events)
             if let eventId = event.eventIdentifier, excludingEventIds.contains(eventId) {
+                AppLogger.debug("Skipping excluded focus block event: \(event.title ?? "Unknown")", category: .calendar)
                 return false
             }
             
             // Skip all-day events from conflict detection
             if event.isAllDay {
+                AppLogger.debug("Skipping all-day event: \(event.title ?? "Unknown")", category: .calendar)
                 return false
             }
 
             // Check for overlap with non-focus-block events only
             guard let eventStart = event.startDate, let eventEnd = event.endDate else {
-                AppLogger.warning("Calendar event missing start or end date", category: .calendar)
+                AppLogger.warning("Calendar event missing start or end date: \(event.title ?? "Unknown")", category: .calendar)
                 return false
             }
-            return max(startTime, eventStart) < min(endTime, eventEnd)
+            
+            let hasOverlap = max(startTime, eventStart) < min(endTime, eventEnd)
+            if hasOverlap {
+                AppLogger.warning("Found calendar conflict with event: \(event.title ?? "Unknown") at \(DateFormatterCache.shortTime.string(from: eventStart))-\(DateFormatterCache.shortTime.string(from: eventEnd))", category: .calendar)
+            }
+            
+            return hasOverlap
         }
+        
+        if hasConflict {
+            let actualConflicts = conflictingEvents.filter { event in
+                guard let eventId = event.eventIdentifier else { return true }
+                return !excludingEventIds.contains(eventId) && !event.isAllDay
+            }
+            AppLogger.warning("Calendar conflict detected for \(DateFormatterCache.shortTime.string(from: startTime))-\(DateFormatterCache.shortTime.string(from: endTime)) with \(actualConflicts.count) event(s)", category: .calendar)
+        }
+        
+        return hasConflict
     }
     
     // MARK: - Error Handling
