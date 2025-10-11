@@ -74,6 +74,29 @@ struct OptimalScheduleEngine {
             var bestScore: Double = 0
             
             for activity in FocusBlockManager.FocusBlockType.allCases {
+                // Apply meal window filtering
+                if activity == .meal {
+                    let currentHour = calendar.component(.hour, from: timeAt)
+                    let wakeTime = UserPreferencesManager.shared.wakeTime
+                    let wakeHour = calendar.component(.hour, from: wakeTime)
+                    
+                    // Check if current hour is within meal windows
+                    let breakfastStart = (wakeHour + 1) % 24
+                    let breakfastEnd = (wakeHour + 3) % 24
+                    let lunchStart = (wakeHour + 5) % 24  
+                    let lunchEnd = (wakeHour + 7) % 24
+                    let dinnerStart = (wakeHour + 11) % 24
+                    let dinnerEnd = (wakeHour + 13) % 24
+                    
+                    let isInMealWindow = (currentHour >= breakfastStart && currentHour < breakfastEnd) ||
+                                       (currentHour >= lunchStart && currentHour < lunchEnd) ||
+                                       (currentHour >= dinnerStart && currentHour < dinnerEnd)
+                    
+                    if !isInMealWindow {
+                        continue // Skip meal suggestions outside meal windows
+                    }
+                }
+                
                 let score = SmartRecommendationEngine.calculateActivityMatch(
                     energyScore: focusBlockManager.getUserActivityEnergyScore(for: activity, at: timeAt),
                     activityType: ActivityTypeMapper.activityType(for: activity)
@@ -158,6 +181,29 @@ struct OptimalScheduleEngine {
             var bestScore: Double = 0
             
             for activity in FocusBlockManager.FocusBlockType.allCases {
+                // Apply meal window filtering
+                if activity == .meal {
+                    let currentHour = calendar.component(.hour, from: timeAt)
+                    let wakeTime = UserPreferencesManager.shared.wakeTime
+                    let wakeHour = calendar.component(.hour, from: wakeTime)
+                    
+                    // Check if current hour is within meal windows
+                    let breakfastStart = (wakeHour + 1) % 24
+                    let breakfastEnd = (wakeHour + 3) % 24
+                    let lunchStart = (wakeHour + 5) % 24  
+                    let lunchEnd = (wakeHour + 7) % 24
+                    let dinnerStart = (wakeHour + 11) % 24
+                    let dinnerEnd = (wakeHour + 13) % 24
+                    
+                    let isInMealWindow = (currentHour >= breakfastStart && currentHour < breakfastEnd) ||
+                                       (currentHour >= lunchStart && currentHour < lunchEnd) ||
+                                       (currentHour >= dinnerStart && currentHour < dinnerEnd)
+                    
+                    if !isInMealWindow {
+                        continue // Skip meal suggestions outside meal windows
+                    }
+                }
+                
                 let score = SmartRecommendationEngine.calculateActivityMatch(
                     energyScore: focusBlockManager.getUserActivityEnergyScore(for: activity, at: timeAt),
                     activityType: ActivityTypeMapper.activityType(for: activity)
