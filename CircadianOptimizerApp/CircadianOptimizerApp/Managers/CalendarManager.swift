@@ -93,6 +93,42 @@ class CalendarManager: ObservableObject {
         }
     }
 
+    /// Refresh today's calendar events (PUBLIC - called after focus block CRUD operations)
+    /// This ensures conflict detection uses fresh calendar data
+    func refreshTodayEvents() {
+        AppLogger.debug("[CALENDAR_REFRESH] Refreshing today's events after focus block change", category: .calendar)
+        loadTodayEvents()
+    }
+
+    /// Fetch tomorrow's events for planning mode
+    /// Returns events for the next calendar day
+    func fetchTomorrowEvents() -> [EKEvent] {
+        AppLogger.debug("[CALENDAR_FETCH] Fetching tomorrow's events for planning", category: .calendar)
+
+        // Verify we have permission before attempting to fetch
+        guard authorizationStatus == .fullAccess || authorizationStatus == .authorized else {
+            AppLogger.warning("[CALENDAR_FETCH] Skipping fetch - permission not granted", category: .calendar)
+            return []
+        }
+
+        let calendar = Calendar.current
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: Date()) ?? Date()
+        let startOfTomorrow = calendar.startOfDay(for: tomorrow)
+        guard let endOfTomorrow = calendar.date(byAdding: .day, value: 1, to: startOfTomorrow) else {
+            AppLogger.error("[CALENDAR_FETCH] Failed to calculate end of tomorrow", category: .calendar)
+            return []
+        }
+
+        AppLogger.debug("[CALENDAR_FETCH] Fetching tomorrow's events from \(startOfTomorrow) to \(endOfTomorrow)", category: .calendar)
+
+        let predicate = eventStore.predicateForEvents(withStart: startOfTomorrow, end: endOfTomorrow, calendars: nil)
+        let events = eventStore.events(matching: predicate)
+
+        AppLogger.info("[CALENDAR_FETCH] Successfully fetched \(events.count) events for tomorrow", category: .calendar)
+
+        return events
+    }
+
     // MARK: - Focus Block Calendar Sync
 
     func addFocusBlockToCalendar(_ focusBlock: FocusBlockManager.FocusBlock) -> String? {

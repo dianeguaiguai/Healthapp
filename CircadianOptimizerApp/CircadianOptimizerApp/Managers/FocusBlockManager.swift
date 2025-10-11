@@ -589,6 +589,9 @@ class FocusBlockManager: ObservableObject {
             switch calendarValidation {
             case .valid:
                 if let eventIdentifier = calendarManager.addFocusBlockToCalendar(block) {
+                    // Refresh calendar events to update conflict detection
+                    calendarManager.refreshTodayEvents()
+
                     // Create new block with calendar event identifier
                     newBlock = FocusBlock(
                         title: block.title,
@@ -621,6 +624,9 @@ class FocusBlockManager: ObservableObject {
         focusBlocks.sort { $0.startTime < $1.startTime }
         saveFocusBlocks()
 
+        // Notify observers that focus blocks changed
+        NotificationCenter.default.post(name: NSNotification.Name("FocusBlocksChanged"), object: nil)
+
         // Record activity for streak tracking
         StreakManager.shared.recordActivity()
 
@@ -632,11 +638,17 @@ class FocusBlockManager: ObservableObject {
             // Update calendar event if calendar manager is available
             if let calendarManager = calendarManager {
                 _ = calendarManager.updateFocusBlockInCalendar(block)
+                // Refresh calendar events to update conflict detection
+                calendarManager.refreshTodayEvents()
             }
 
             focusBlocks[index] = block
             focusBlocks.sort { $0.startTime < $1.startTime }
             saveFocusBlocks()
+
+            // Notify observers that focus blocks changed
+            NotificationCenter.default.post(name: NSNotification.Name("FocusBlocksChanged"), object: nil)
+
             AppLogger.info("Updated focus block: \(block.title)", category: .focusBlock)
         }
     }
@@ -670,16 +682,20 @@ class FocusBlockManager: ObservableObject {
             // Update calendar event if calendar manager is available
             if let calendarManager = calendarManager {
                 _ = calendarManager.updateFocusBlockInCalendar(updatedBlock)
+                // Refresh calendar events to update conflict detection
+                calendarManager.refreshTodayEvents()
             }
-            
+
             // Save the changes
             saveFocusBlocks()
-            
+
             // Force UI update
             DispatchQueue.main.async {
                 self.objectWillChange.send()
+                // Notify observers that focus blocks changed
+                NotificationCenter.default.post(name: NSNotification.Name("FocusBlocksChanged"), object: nil)
             }
-            
+
             AppLogger.info("Extended focus block '\(updatedBlock.title)' by \(byMinutes) minutes", category: .focusBlock)
             AppLogger.debug("New duration: \(Int(updatedBlock.duration/60)) minutes", category: .focusBlock)
         } else {
@@ -691,10 +707,16 @@ class FocusBlockManager: ObservableObject {
         // Remove from calendar if calendar manager is available
         if let calendarManager = calendarManager {
             _ = calendarManager.removeFocusBlockFromCalendar(block)
+            // Refresh calendar events to update conflict detection
+            calendarManager.refreshTodayEvents()
         }
 
         focusBlocks.removeAll { $0.id == block.id }
         saveFocusBlocks()
+
+        // Notify observers that focus blocks changed
+        NotificationCenter.default.post(name: NSNotification.Name("FocusBlocksChanged"), object: nil)
+
         AppLogger.info("Deleted focus block: \(block.title)", category: .focusBlock)
     }
 
@@ -703,11 +725,17 @@ class FocusBlockManager: ObservableObject {
         if let block = focusBlocks.first(where: { $0.id == id }) {
             if let calendarManager = calendarManager {
                 _ = calendarManager.removeFocusBlockFromCalendar(block)
+                // Refresh calendar events to update conflict detection
+                calendarManager.refreshTodayEvents()
             }
         }
 
         focusBlocks.removeAll { $0.id == id }
         saveFocusBlocks()
+
+        // Notify observers that focus blocks changed
+        NotificationCenter.default.post(name: NSNotification.Name("FocusBlocksChanged"), object: nil)
+
         AppLogger.info("Deleted focus block with ID: \(id)", category: .focusBlock)
     }
     
@@ -751,19 +779,21 @@ class FocusBlockManager: ObservableObject {
         if let calendarManager = calendarManager {
             let success = calendarManager.updateFocusBlockInCalendar(updatedBlock)
             AppLogger.debug("Calendar update result: \(success)", category: .calendar)
+            // Refresh calendar events to update conflict detection
+            calendarManager.refreshTodayEvents()
         }
-        
+
         // Force UI update by triggering objectWillChange after all updates are complete
         DispatchQueue.main.async {
             self.objectWillChange.send()
             // Trigger feedback check in MainAppView
             self.feedbackTrigger += 1
-            
+
             // Also trigger feedback manager if available
             if let feedbackManager = self.feedbackManager {
                 feedbackManager.triggerFeedbackCheck()
             }
-            
+
             // Post notification for GoalManager to check baseline establishment
             AppLogger.debug("Posting FocusBlocksChanged notification after stopping focus block", category: .goals)
             NotificationCenter.default.post(name: NSNotification.Name("FocusBlocksChanged"), object: nil)

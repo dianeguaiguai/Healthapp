@@ -8,6 +8,9 @@ struct SmartActionsSection: View {
 
     @Binding var selectedTab: Tab
 
+    // State to force refresh when focus blocks change
+    @State private var refreshTrigger = 0
+
     var body: some View {
         CardView {
             VStack(spacing: Spacing.md) {
@@ -62,6 +65,12 @@ struct SmartActionsSection: View {
                 }
             }
             .cardPadding()
+        }
+        .id(refreshTrigger) // Force view refresh when trigger changes
+        .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("FocusBlocksChanged"))) { _ in
+            // Increment trigger to force view refresh and regenerate suggestions
+            refreshTrigger += 1
+            AppLogger.debug("[SMART_ACTIONS] Focus blocks changed, refreshing suggestions", category: .ui)
         }
     }
 
