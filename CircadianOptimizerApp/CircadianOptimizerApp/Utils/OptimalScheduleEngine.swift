@@ -125,13 +125,30 @@ struct OptimalScheduleEngine {
         
         // Convert to SuggestedFocusBlock and limit results
         return schedule.prefix(maxSuggestions).map { block in
-            let startTime = calendar.date(bySettingHour: block.startHour, minute: 0, second: 0, of: currentTime)!
-            let duration = TimeInterval((block.endHour - block.startHour) * 3600)
+            // Ensure suggestions start at current time or later
+            let blockStartTime = calendar.date(bySettingHour: block.startHour, minute: 0, second: 0, of: currentTime)!
+            let startTime = max(blockStartTime, currentTime)
+            
+            // Calculate duration with limits (max 120 minutes)
+            let blockDurationHours = block.endHour - block.startHour
+            let maxDurationMinutes = 120 // Maximum 120 minutes per suggestion
+            let maxDurationHours = Double(maxDurationMinutes) / 60.0 // Convert to hours
+            let limitedDurationHours = min(Double(blockDurationHours), maxDurationHours)
+            let duration = TimeInterval(limitedDurationHours * 3600)
+            
+            // If we limited the duration, adjust the start time to be current time or later
+            let adjustedStartTime: Date
+            if startTime < currentTime {
+                // If the original start time is in the past, start from current time
+                adjustedStartTime = currentTime
+            } else {
+                adjustedStartTime = startTime
+            }
             
             return SuggestedFocusBlock(
                 id: UUID(),
                 title: "\(block.activity.rawValue) Block",
-                startTime: startTime,
+                startTime: adjustedStartTime,
                 duration: duration,
                 tcmPhase: SmartRecommendationEngine.getTCMPhaseForHour(block.startHour, focusBlockManager: focusBlockManager),
                 reason: "Optimal \(block.activity.rawValue.lowercased()) window (\(Int(block.score))% match)",
@@ -233,7 +250,13 @@ struct OptimalScheduleEngine {
         // Convert to SuggestedFocusBlock
         return schedule.map { block in
             let startTime = calendar.date(bySettingHour: block.startHour, minute: 0, second: 0, of: tomorrow)!
-            let duration = TimeInterval((block.endHour - block.startHour) * 3600)
+            
+            // Calculate duration with limits (max 120 minutes)
+            let blockDurationHours = block.endHour - block.startHour
+            let maxDurationMinutes = 120 // Maximum 120 minutes per suggestion
+            let maxDurationHours = Double(maxDurationMinutes) / 60.0 // Convert to hours
+            let limitedDurationHours = min(Double(blockDurationHours), maxDurationHours)
+            let duration = TimeInterval(limitedDurationHours * 3600)
             
             return SuggestedFocusBlock(
                 id: UUID(),
