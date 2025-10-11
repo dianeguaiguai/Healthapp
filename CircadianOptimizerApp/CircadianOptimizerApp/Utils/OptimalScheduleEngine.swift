@@ -20,8 +20,27 @@ struct OptimalScheduleEngine {
         
         let calendar = Calendar.current
         let currentHour = calendar.component(.hour, from: currentTime)
+        
+        // Get wake and sleep times
+        let wakeTime = UserPreferencesManager.shared.wakeTime
         let sleepTime = UserPreferencesManager.shared.sleepTime
+        let wakeHour = calendar.component(.hour, from: wakeTime)
         let sleepHour = calendar.component(.hour, from: sleepTime)
+        
+        // Check if current time is within wake-sleep window
+        let isWithinWakeWindow: Bool
+        if sleepHour > wakeHour {
+            // Normal case: wake at 7am, sleep at 11pm
+            isWithinWakeWindow = currentHour >= wakeHour && currentHour < sleepHour
+        } else {
+            // Crosses midnight: wake at 7am, sleep at 2am
+            isWithinWakeWindow = currentHour >= wakeHour || currentHour < sleepHour
+        }
+        
+        // If outside wake-sleep window, return empty array
+        if !isWithinWakeWindow {
+            return []
+        }
         
         // Scan from current hour to sleep time
         let endHour = sleepHour > currentHour ? sleepHour : sleepHour + 24

@@ -32,15 +32,29 @@ struct SmartActionsSection: View {
 
                     if getSmartSuggestions().isEmpty {
                         VStack(spacing: Spacing.sm) {
-                            Image(systemName: "moon.stars.fill")
-                                .font(.h3)
-                                .foregroundColor(.textTertiary)
-                            Text("Great day! No more optimal times today.")
-                                .font(.bodySecondary)
-                                .foregroundColor(.textSecondary)
-                            Text("Check back tomorrow for new suggestions.")
-                                .font(.caption)
-                                .foregroundColor(.textSecondary)
+                            // Check if outside wake-sleep window
+                            if isOutsideWakeSleepWindow() {
+                                Image(systemName: "bed.double.fill")
+                                    .font(.h3)
+                                    .foregroundColor(.textTertiary)
+                                Text("You have very low energy")
+                                    .font(.bodySecondary)
+                                    .foregroundColor(.textSecondary)
+                                    .fontWeight(.semibold)
+                                Text("Take time to rest and recharge.")
+                                    .font(.caption)
+                                    .foregroundColor(.textSecondary)
+                            } else {
+                                Image(systemName: "moon.stars.fill")
+                                    .font(.h3)
+                                    .foregroundColor(.textTertiary)
+                                Text("Great day! No more optimal times today.")
+                                    .font(.bodySecondary)
+                                    .foregroundColor(.textSecondary)
+                                Text("Check back tomorrow for new suggestions.")
+                                    .font(.caption)
+                                    .foregroundColor(.textSecondary)
+                            }
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, Spacing.lg)
@@ -82,6 +96,27 @@ struct SmartActionsSection: View {
             energyDisplayMode: true,
             maxSuggestions: 3
         )
+    }
+    
+    private func isOutsideWakeSleepWindow() -> Bool {
+        let calendar = Calendar.current
+        let currentHour = calendar.component(.hour, from: currentTime)
+        
+        let wakeTime = UserPreferencesManager.shared.wakeTime
+        let sleepTime = UserPreferencesManager.shared.sleepTime
+        let wakeHour = calendar.component(.hour, from: wakeTime)
+        let sleepHour = calendar.component(.hour, from: sleepTime)
+        
+        let isWithinWakeWindow: Bool
+        if sleepHour > wakeHour {
+            // Normal case: wake at 7am, sleep at 11pm
+            isWithinWakeWindow = currentHour >= wakeHour && currentHour < sleepHour
+        } else {
+            // Crosses midnight: wake at 7am, sleep at 2am
+            isWithinWakeWindow = currentHour >= wakeHour || currentHour < sleepHour
+        }
+        
+        return !isWithinWakeWindow
     }
 
     
