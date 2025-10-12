@@ -118,8 +118,22 @@ struct EditFocusBlockView: View {
         }
     }
 
+    // MARK: - Phase 3.1: Migrated to ConflictDetectionService
     private var hasConflict: Bool {
         let durationSeconds = TimeInterval(durationMinutes * 60)
-        return focusBlockManager.hasConflict(startTime: startDate, duration: durationSeconds, excludingId: block.id)
+
+        // Create service instance with required managers
+        let conflictService = ConflictDetectionService(
+            focusBlockManager: focusBlockManager,
+            calendarManager: CalendarManager.shared
+        )
+
+        // Use service for conflict detection
+        return conflictService.hasConflict(
+            startTime: startDate,
+            duration: durationSeconds,
+            excludingBlockId: block.id,
+            excludingEventIds: Set()
+        )
     }
 }
