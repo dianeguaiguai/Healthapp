@@ -2,14 +2,16 @@ import Foundation
 import EventKit
 
 // MARK: - Optimal Schedule Engine
-/// Shared engine for generating optimal focus block schedules
-/// Used by both SmartActionsSection and SmartFocusBlockCreator for consistency
+// ⚠️ DEPRECATED: This engine is replaced by UnifiedSuggestionEngine
+// SmartActionsSection now uses UnifiedSuggestionEngine with .todaySuggestions strategy
+// This code is kept for reference only. Remove in future cleanup.
 struct OptimalScheduleEngine {
-    
+
     // MARK: - Public Interface
-    
+
     /// Generate optimal schedule for today with conflict awareness
     /// Used by SmartActionsSection for quick suggestions
+    @available(*, deprecated, message: "Use UnifiedSuggestionEngine with .todaySuggestions strategy instead")
     static func generateTodayOptimalSchedule(
         currentTime: Date,
         focusBlockManager: FocusBlockManager,
@@ -59,13 +61,17 @@ struct OptimalScheduleEngine {
             
             let hourEnd = calendar.date(byAdding: .hour, value: 1, to: timeAt)!
             
-            // Skip if conflicts with existing focus block
+            // Skip if conflicts with existing focus block (excluding completed blocks)
             let hasExistingBlock = focusBlockManager.focusBlocks.contains { block in
+                // Skip completed blocks - they no longer occupy time
+                guard block.status != .completed else { return false }
+
+                // Use actualEndTime to properly handle blocks stopped early
                 let blockStart = calendar.component(.hour, from: block.startTime)
-                let blockEnd = calendar.component(.hour, from: block.endTime)
+                let blockEnd = calendar.component(.hour, from: block.actualEndTime)
                 return normalizedHour >= blockStart && normalizedHour < blockEnd
             }
-            
+
             if hasExistingBlock { continue }
             
             // Skip if conflicts with calendar event
@@ -348,14 +354,9 @@ struct TimeSlot {
 
 extension CalendarManager {
     /// Get tomorrow's events for planning mode
+    /// DEPRECATED: Use fetchTomorrowEvents() directly instead
+    /// This computed property is kept for backwards compatibility but now uses the correct method
     var tomorrowEvents: [EKEvent] {
-        let calendar = Calendar.current
-        let tomorrow = calendar.date(byAdding: .day, value: 1, to: Date()) ?? Date()
-        let startOfTomorrow = calendar.startOfDay(for: tomorrow)
-        let endOfTomorrow = calendar.date(byAdding: .day, value: 1, to: startOfTomorrow) ?? tomorrow
-        
-        return todayEvents.filter { event in
-            event.startDate >= startOfTomorrow && event.startDate < endOfTomorrow
-        }
+        return fetchTomorrowEvents()
     }
 }

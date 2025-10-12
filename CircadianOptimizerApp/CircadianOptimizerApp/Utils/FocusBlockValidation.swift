@@ -93,8 +93,13 @@ struct FocusBlockValidator {
         // 4. Validate no overlapping blocks
         let blockEndTime = block.startTime.addingTimeInterval(block.duration)
         let hasOverlap = existingBlocks.contains { existingBlock in
+            // Skip completed blocks (they don't occupy time slots anymore)
+            guard existingBlock.status != .completed else { return false }
+            
+            // Use actualEndTime for blocks that were stopped early, otherwise use planned end time
+            let existingEndTime = existingBlock.actualEndTime
+            
             // Check if blocks overlap
-            let existingEndTime = existingBlock.startTime.addingTimeInterval(existingBlock.duration)
             return (block.startTime < existingEndTime && blockEndTime > existingBlock.startTime)
         }
         

@@ -8,6 +8,9 @@ struct SmartActionsSection: View {
 
     @Binding var selectedTab: Tab
 
+    // State to force refresh when focus blocks change
+    @State private var refreshTrigger = 0
+
     var body: some View {
         CardView {
             VStack(spacing: Spacing.md) {
@@ -63,6 +66,12 @@ struct SmartActionsSection: View {
             }
             .cardPadding()
         }
+        .id(refreshTrigger) // Force view refresh when trigger changes
+        .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("FocusBlocksChanged"))) { _ in
+            // Increment trigger to force view refresh and regenerate suggestions
+            refreshTrigger += 1
+            AppLogger.debug("[SMART_ACTIONS] Focus blocks changed, refreshing suggestions", category: .schedule)
+        }
     }
 
     private func addFocusBlockDirectly(from suggestion: SuggestedFocusBlock) {
@@ -88,14 +97,20 @@ struct SmartActionsSection: View {
     }
 
     private func getSmartSuggestions() -> [SuggestedFocusBlock] {
-        // ✅ Use shared optimal schedule engine for consistency
-        return OptimalScheduleEngine.generateTodayOptimalSchedule(
-            currentTime: currentTime,
+        // ✅ Use UnifiedSuggestionEngine for consistency across all entry points
+        let engine = UnifiedSuggestionEngine(
             focusBlockManager: focusBlockManager,
             calendarManager: CalendarManager.shared,
-            energyDisplayMode: true,
-            maxSuggestions: 3
+            energyDisplayMode: true
         )
+
+        let unifiedSuggestions = engine.generateSuggestions(
+            for: .todaySuggestions(maxCount: 3),
+            currentTime: currentTime
+        )
+
+        // Convert to SuggestedFocusBlock for UI compatibility
+        return unifiedSuggestions.map { $0.toSuggestedFocusBlock() }
     }
     
     private func isOutsideWakeSleepWindow() -> Bool {

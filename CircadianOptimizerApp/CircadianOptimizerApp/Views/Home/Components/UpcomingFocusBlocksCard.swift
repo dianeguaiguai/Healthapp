@@ -6,6 +6,28 @@ struct UpcomingFocusBlocksCard: View {
     @EnvironmentObject var focusBlockManager: FocusBlockManager
     @Binding var selectedTab: Tab
     
+    // Computed property that will automatically update when focusBlockManager.focusBlocks changes
+    private var upcomingBlocks: [FocusBlockManager.FocusBlock] {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: currentTime)
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? today
+        let now = currentTime
+        
+        return focusBlockManager.focusBlocks.filter { block in
+            // Only show blocks that are:
+            // 1. Today's blocks
+            // 2. Start in the future (not currently active)
+            // 3. Not completed (endTime > now)
+            // 4. Not stopped early
+            let isToday = block.startTime >= today && block.startTime < tomorrow
+            let isFuture = block.startTime > now
+            let isNotCompleted = block.endTime > now
+            let isNotStoppedEarly = !block.wasStoppedEarly
+            
+            return isToday && isFuture && isNotCompleted && isNotStoppedEarly
+        }.sorted { $0.startTime < $1.startTime }
+    }
+    
     var body: some View {
         CardView {
             VStack(spacing: Spacing.md) {
@@ -32,8 +54,6 @@ struct UpcomingFocusBlocksCard: View {
                 }
                 
                 VStack(spacing: Spacing.sm) {
-                    let upcomingBlocks = getUpcomingBlocksForToday()
-                    
                     if upcomingBlocks.isEmpty {
                         // Empty state
                         VStack(spacing: Spacing.sm) {
@@ -79,16 +99,6 @@ struct UpcomingFocusBlocksCard: View {
             .cardPadding()
         }
     }
-    
-    private func getUpcomingBlocksForToday() -> [FocusBlockManager.FocusBlock] {
-        let calendar = Calendar.current
-        let today = calendar.startOfDay(for: currentTime)
-        let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? today
-        
-        return focusBlockManager.getUpcomingBlocks().filter { block in
-            block.startTime >= today && block.startTime < tomorrow
-        }.sorted { $0.startTime < $1.startTime }
-    }
 }
 
 struct UpcomingFocusBlockRow: View {
@@ -103,7 +113,7 @@ struct UpcomingFocusBlockRow: View {
                     .fontWeight(.semibold)
                     .foregroundColor(.primary)
                 
-                Text(formatDuration(block.duration))
+                Text(FormattingHelpers.formatDuration(block.duration))
                     .font(.caption)
                     .foregroundColor(.textSecondary)
             }
@@ -148,23 +158,13 @@ struct UpcomingFocusBlockRow: View {
     
     private var statusColor: Color {
         let now = Date()
+        // Since we filter out active and completed blocks, all shown blocks should be scheduled
         if now >= block.startTime && now <= block.endTime {
-            return .green // Active
-        } else if now > block.endTime {
-            return .gray // Completed
+            return .green // Active (shouldn't appear due to filtering, but just in case)
+        } else if now > block.endTime || block.wasStoppedEarly {
+            return .gray // Completed (shouldn't appear due to filtering, but just in case)
         } else {
-            return .blue // Scheduled
-        }
-    }
-    
-    private func formatDuration(_ duration: TimeInterval) -> String {
-        let hours = Int(duration) / 3600
-        let minutes = Int(duration) % 3600 / 60
-        
-        if hours > 0 {
-            return "\(hours)h \(minutes)m"
-        } else {
-            return "\(minutes)m"
+            return .blue // Scheduled (this should be the only case now)
         }
     }
 }
