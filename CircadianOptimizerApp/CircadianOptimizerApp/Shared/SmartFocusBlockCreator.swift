@@ -840,34 +840,24 @@ struct SmartSuggestionEngine {
         energyDisplayMode: Bool,
         focusBlockManager: FocusBlockManager
     ) -> Double {
-        // Get raw energy score (0-6 scale) with all learning/adjustments
-        let rawEnergyScore: Double
-        if energyDisplayMode {
-            // Smart mode: Use minute-level personalized energy score (includes all learning + interpolation)
-            rawEnergyScore = focusBlockManager.getUserActivityEnergyScore(for: activity, at: time)
-        } else {
-            // TCM mode: Extract hour and use hour-level
-            let hour = Calendar.current.component(.hour, from: time)
-            let tcmLevel = SmartRecommendationEngine.getTCMEnergyLevel(for: hour, focusBlockManager: focusBlockManager)
-            rawEnergyScore = SmartRecommendationEngine.convertEnergyLevelToScore(tcmLevel)
-        }
+        // Phase 3.3.3: Use EnergyScoringService for centralized energy scoring
+        let energyScoringService = EnergyScoringService(
+            focusBlockManager: focusBlockManager,
+            energyDisplayMode: energyDisplayMode
+        )
 
-        // Convert to activity match percentage (0-100)
-        let activityType = ActivityTypeMapper.activityType(for: activity)
-        return SmartRecommendationEngine.calculateActivityMatch(energyScore: rawEnergyScore, activityType: activityType)
+        return energyScoringService.calculateEnergyScore(for: activity, at: time)
     }
 
     /// Calculate real energy score using the same method as ScheduleView for consistency
     private static func calculateRealEnergyScore(for activity: FocusBlockManager.FocusBlockType, at time: Date, energyDisplayMode: Bool, focusBlockManager: FocusBlockManager) -> Double {
-        let hour = Calendar.current.component(.hour, from: time)
-        let activityType = ActivityTypeMapper.activityType(for: activity)
+        // Phase 3.3.3: Use EnergyScoringService for centralized energy scoring
+        let energyScoringService = EnergyScoringService(
+            focusBlockManager: focusBlockManager,
+            energyDisplayMode: energyDisplayMode
+        )
 
-        // ✅ FIXED: Use minute-level API for consistency across all views
-        let energyScore = energyDisplayMode ?
-            focusBlockManager.getUserActivityEnergyScore(for: activity, at: time) :
-            SmartRecommendationEngine.convertEnergyLevelToScore(SmartRecommendationEngine.getTCMEnergyLevel(for: hour, focusBlockManager: focusBlockManager))
-
-        return SmartRecommendationEngine.calculateActivityMatch(energyScore: energyScore, activityType: activityType)
+        return energyScoringService.calculateEnergyScore(for: activity, at: time)
     }
 
     // MARK: - Helper Functions for Smart Suggestions
