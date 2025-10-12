@@ -63,7 +63,7 @@ struct TimeRecommendation: Identifiable, Equatable {
     let reason: RecommendationReason
     let conflict: ConflictEvaluation
     let alternativeSlots: [AlternativeSlot]
-    let contextLabel: String? // NEW: "Extend Current Session", "After Session Ends", "Tomorrow Morning", etc.
+    let contextLabel: String? // NEW: "After Session Ends", "Tomorrow Morning", "Next Available", etc.
 
     struct RecommendationReason {
         let summary: String
@@ -123,7 +123,6 @@ struct SmartSuggestion: Identifiable, Equatable {
     enum SuggestionAction {
         case startNow
         case startAtTime(Date)
-        case extendCurrent(TimeInterval)
         case scheduleAfter(Date)
         case scheduleBefore(Date)
         case complete
@@ -442,8 +441,7 @@ struct SmartSuggestionEngine {
             guard let topCandidate = topCandidates.first else { continue }
 
             // 4. Convert TimeRecommendation to SmartSuggestion
-            // Check if this is the "Extend Current Session" or "After Session Ends" candidate
-            let isExtendSession = topCandidate.contextLabel == "Extend Current Session"
+            // Check if this is the "After Session Ends" candidate
             let isAfterSession = topCandidate.contextLabel == "After Session Ends"
 
             suggestions.append(SmartSuggestion(
@@ -455,8 +453,8 @@ struct SmartSuggestionEngine {
                 duration: TimeInterval(durationMinutes * 60),
                 reason: topCandidate.contextLabel ?? "Start \(activity.rawValue.lowercased()) after current session",
                 detailedReasons: topCandidate.reason.details,
-                action: isExtendSession ? .extendCurrent(TimeInterval(durationMinutes * 60)) : (isAfterSession ? .scheduleAfter(activeBlock.actualEndTime) : .startAtTime(topCandidate.startTime)),
-                isQuickAction: isExtendSession || isAfterSession,
+                action: isAfterSession ? .scheduleAfter(activeBlock.actualEndTime) : .startAtTime(topCandidate.startTime),
+                isQuickAction: isAfterSession,
                 isActiveBlock: false
             ))
         }
@@ -2239,8 +2237,6 @@ private struct RecommendationCard: View {
     // ══════════════════════════════════════════════════════════════
     private func contextIconName(for label: String) -> String {
         switch label {
-        case "Extend Current Session":
-            return "arrow.right.circle.fill"
         case "After Session Ends":
             return "clock.arrow.circlepath"
         case let str where str.contains("Tomorrow"):
@@ -2637,10 +2633,7 @@ struct SmartRecommendationEngine {
             case .hasActiveBlock(let activeBlock):
                 let timeDiff = abs(candidate.timeIntervalSince(activeBlock.actualEndTime))
 
-                if timeDiff < 60 {
-                    // Within 1 minute of session end time
-                    contextLabel = "Extend Current Session"
-                } else if timeDiff < 16 * 60 && timeDiff > 14 * 60 {
+                if timeDiff < 16 * 60 && timeDiff > 14 * 60 {
                     // Between 14-16 minutes after session (15 min target)
                     contextLabel = "After Session Ends"
                 }
@@ -2722,17 +2715,13 @@ struct SmartRecommendationEngine {
 
         switch config.context {
         case .hasActiveBlock(let activeBlock):
-            // Candidate 1: "Extend Current Session" - Use session END time
-            // This makes it clear the extension starts when current session ends
-            times.append(activeBlock.actualEndTime)
-
-            // Candidate 2: "After Session Ends" - 15 minutes after session
+            // Candidate 1: "After Session Ends" - 15 minutes after session
             // Natural break time before next focus block
             if let afterTime = calendar.date(byAdding: .minute, value: 15, to: activeBlock.actualEndTime) {
                 times.append(afterTime)
             }
 
-            // Candidate 3: Current time (rounded to next 15-min interval)
+            // Candidate 2: Current time (rounded to next 15-min interval)
             // For immediate scheduling during active session
             let currentMinute = calendar.component(.minute, from: now)
             let roundedMinute = ((currentMinute + 14) / 15) * 15

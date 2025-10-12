@@ -152,29 +152,8 @@ struct SmartSuggestionRowNew: View {
                         ))
                         .cornerRadius(12)
                     }
-                } else if suggestion.isQuickAction {
-                    // Only show Extend button, remove Start Now button
-                    if case .extendCurrent = suggestion.action {
-                        Button(action: onQuickAction) {
-                            HStack {
-                                Image(systemName: "arrow.right.circle.fill")
-                                Text("Extend")
-                            }
-                            .font(.subheadline)
-                            .fontWeight(.semibold)
-                            .foregroundColor(.white)
-                            .padding(.vertical, 10)
-                            .frame(maxWidth: .infinity)
-                            .background(LinearGradient(
-                                colors: [.primaryRed, .primaryRed.opacity(0.8)],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            ))
-                            .cornerRadius(12)
-                        }
-                    }
                 }
-                
+
                 if !suggestion.isActiveBlock {
                     Button(action: onTap) {
                         HStack {
