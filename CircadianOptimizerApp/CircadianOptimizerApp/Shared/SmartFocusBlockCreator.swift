@@ -3011,6 +3011,7 @@ struct SmartRecommendationEngine {
 }
 
 // MARK: - Conflict Evaluator
+// Phase 3.3.1: Migrated to ConflictDetectionService
 
 enum ConflictEvaluator {
     static func evaluate(
@@ -3020,20 +3021,25 @@ enum ConflictEvaluator {
         calendarManager: CalendarManager,
         excludingId: UUID? = nil
     ) -> ConflictEvaluation {
-        let hasFocusBlockConflict = focusBlockManager.hasConflict(startTime: start, duration: duration, excludingId: excludingId)
+        // Use ConflictDetectionService for unified conflict detection
+        let service = ConflictDetectionService(
+            focusBlockManager: focusBlockManager,
+            calendarManager: calendarManager
+        )
 
-        // FIXED: Only check calendar conflicts for today's suggestions, not for tomorrow's
-        let hasCalendarConflict: Bool
-        let isToday = Calendar.current.isDateInToday(start)
-        if isToday {
-            hasCalendarConflict = calendarManager.hasCalendarConflict(startTime: start, duration: duration)
-        } else {
-            // For tomorrow's suggestions, we don't have access to tomorrow's calendar events yet
-            // So we skip calendar conflict checking for tomorrow
-            hasCalendarConflict = false
-        }
+        let result = service.detectConflicts(
+            startTime: start,
+            duration: duration,
+            excludingBlockId: excludingId,
+            excludingEventIds: Set()
+        )
 
-        return ConflictEvaluation(hasFocusBlockConflict: hasFocusBlockConflict, hasCalendarConflict: hasCalendarConflict)
+        // Map service result to existing ConflictEvaluation model
+        // Note: This now properly checks tomorrow's calendar events (bug fix!)
+        return ConflictEvaluation(
+            hasFocusBlockConflict: result.hasFocusBlockConflict,
+            hasCalendarConflict: result.hasCalendarConflict
+        )
     }
 }
 
