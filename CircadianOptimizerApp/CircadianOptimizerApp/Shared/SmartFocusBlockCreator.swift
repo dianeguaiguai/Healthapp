@@ -628,8 +628,8 @@ struct SmartSuggestionEngine {
         let isPlanningTomorrow = !calendar.isDate(currentTime, inSameDayAs: now)
 
         if isPlanningTomorrow {
-            // ✅ USE OptimalScheduleEngine for tomorrow planning
-            // This provides consistent schedule generation across the app
+            // Use OptimalScheduleEngine for tomorrow planning
+            // Generates a full day's optimal schedule hour-by-hour
             // Note: OptimalScheduleEngine expects TODAY's date as baseTime
             // It internally adds +1 day to calculate tomorrow
             let optimalSchedule = OptimalScheduleEngine.generateTomorrowOptimalSchedule(
@@ -689,7 +689,7 @@ struct SmartSuggestionEngine {
                 )
             }
         } else {
-            // Today planning: Use OptimalScheduleEngine for today as well
+            // Today planning: Generate remaining optimal schedule for today
             let optimalSchedule = OptimalScheduleEngine.generateTodayOptimalSchedule(
                 currentTime: currentTime,
                 focusBlockManager: focusBlockManager,

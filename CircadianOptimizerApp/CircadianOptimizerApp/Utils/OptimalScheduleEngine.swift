@@ -2,16 +2,25 @@ import Foundation
 import EventKit
 
 // MARK: - Optimal Schedule Engine
-// ⚠️ DEPRECATED: This engine is replaced by UnifiedSuggestionEngine
-// SmartActionsSection now uses UnifiedSuggestionEngine with .todaySuggestions strategy
-// This code is kept for reference only. Remove in future cleanup.
+/// Generates full-day optimal schedules for planning mode
+/// Used by SmartFocusBlockCreator to generate multiple blocks for today/tomorrow
+///
+/// **Active Use Cases:**
+/// - Tomorrow planning: Generate full schedule for next day
+/// - Today planning: Generate remaining schedule for current day
+///
+/// **How it works:**
+/// - Scans hour-by-hour from current/start time to sleep time
+/// - Finds best activity for each hour based on energy levels
+/// - Groups consecutive hours with same activity into blocks
+/// - Filters out conflicts with existing blocks and calendar events
+/// - Returns list of optimal focus blocks for the day
 struct OptimalScheduleEngine {
 
     // MARK: - Public Interface
 
     /// Generate optimal schedule for today with conflict awareness
-    /// Used by SmartActionsSection for quick suggestions
-    @available(*, deprecated, message: "Use UnifiedSuggestionEngine with .todaySuggestions strategy instead")
+    /// Used by SmartFocusBlockCreator's planning mode for today
     static func generateTodayOptimalSchedule(
         currentTime: Date,
         focusBlockManager: FocusBlockManager,
