@@ -225,7 +225,7 @@ struct SmartSuggestionEngine {
                 return true
             }
 
-            // For other suggestions, check if they conflict with existing focus blocks
+            // For other suggestions, check if they conflict with existing focus blocks or calendar events
             // Exclude the active block from conflict checks (so future suggestions don't conflict with it)
             let conflict = ConflictEvaluator.evaluate(
                 start: suggestion.startTime,
@@ -234,7 +234,8 @@ struct SmartSuggestionEngine {
                 calendarManager: calendarManager,
                 excludingId: excludingId
             )
-            return !conflict.hasFocusBlockConflict
+            // Phase 3.3.2: Filter out BOTH focus block conflicts AND calendar conflicts
+            return !conflict.isBlocking  // isBlocking = hasFocusBlockConflict || hasCalendarConflict
         }
 
         // ✅ FIX: Sort chronologically for planning mode, by priority for other contexts

@@ -60,7 +60,7 @@ struct FocusBlockValidator {
     
     static let minimumDurationMinutes = 15
     static let maximumDurationMinutes = 240 // 4 hours
-    static let maximumBlocksPerDay = 12
+    static let maximumBlocksPerDay = 50
     static let minimumTimeAdvanceMinutes = -1 // Allow up to 1 minute in the past
     
     // MARK: - Validation Methods

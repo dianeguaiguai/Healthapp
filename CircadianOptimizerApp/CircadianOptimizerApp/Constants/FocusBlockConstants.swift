@@ -16,7 +16,7 @@ struct FocusBlockConstants {
         static let maximumDurationMinutes = 240
 
         /// Maximum number of focus blocks allowed per day
-        static let maximumBlocksPerDay = 12
+        static let maximumBlocksPerDay = 50
 
         /// Time buffer for past scheduling (allows up to 1 minute in the past)
         static let minimumTimeAdvanceMinutes = -1
