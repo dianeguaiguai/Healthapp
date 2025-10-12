@@ -225,7 +225,7 @@ struct PerformanceInsightsCard: View {
         case .meeting: return 3.5
         case .admin: return 2.5
         case .recovery: return 2.0
-        case .meal: return 3.0
+        // case .meal: return 3.0 // Meal removed from focus blocks
         case .exercise: return 4.0
         }
     }

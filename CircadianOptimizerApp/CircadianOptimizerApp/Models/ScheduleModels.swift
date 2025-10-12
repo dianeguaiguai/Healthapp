@@ -21,7 +21,6 @@ enum ActivityType {
     case social          // Meetings, collaboration, family time
     case learning        // Skill practice, study, knowledge consolidation
     case recovery        // NSDR, meditation, light activities
-    case meal            // Eating periods
 
     var icon: String {
         switch self {
@@ -32,7 +31,6 @@ enum ActivityType {
         case .social: return "person.3.fill"
         case .learning: return "book.fill"
         case .recovery: return "bed.double.fill"
-        case .meal: return "fork.knife"
         }
     }
 
@@ -42,7 +40,7 @@ enum ActivityType {
         case .creative, .social: return "Medium-High"
         case .administrative: return "Medium"
         case .physical: return "Medium-High"
-        case .recovery, .meal: return "Low"
+        case .recovery: return "Low"
         }
     }
 }

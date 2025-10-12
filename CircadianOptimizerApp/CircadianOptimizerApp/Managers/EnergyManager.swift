@@ -36,9 +36,6 @@ class EnergyManager {
         case .recovery:
             // 6-7 hours after wake (natural afternoon dip)
             return [(wakeHour + 6) % 24, (wakeHour + 7) % 24]
-        case .meal:
-            // 1, 2 (breakfast), 5 (lunch), 11, 12 hours after wake (dinner)
-            return [(wakeHour + 1) % 24, (wakeHour + 2) % 24, (wakeHour + 5) % 24, (wakeHour + 11) % 24, (wakeHour + 12) % 24]
         }
     }
 

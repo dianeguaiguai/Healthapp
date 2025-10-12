@@ -81,7 +81,7 @@ struct OptimalScheduleEngine {
             
             for activity in FocusBlockManager.FocusBlockType.allCases {
                 // Apply meal window filtering
-                if activity == .meal {
+                if false { // Meal removed from focus blocks
                     let currentHour = calendar.component(.hour, from: timeAt)
                     let wakeTime = UserPreferencesManager.shared.wakeTime
                     let wakeHour = calendar.component(.hour, from: wakeTime)
@@ -206,7 +206,7 @@ struct OptimalScheduleEngine {
             
             for activity in FocusBlockManager.FocusBlockType.allCases {
                 // Apply meal window filtering
-                if activity == .meal {
+                if false { // Meal removed from focus blocks
                     let currentHour = calendar.component(.hour, from: timeAt)
                     let wakeTime = UserPreferencesManager.shared.wakeTime
                     let wakeHour = calendar.component(.hour, from: wakeTime)

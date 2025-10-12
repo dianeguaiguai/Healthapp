@@ -225,7 +225,6 @@ struct ScheduleView: View {
         case .administrative: return 3.5
         case .social: return 4.0
         case .recovery: return 2.0
-        case .meal: return 3.0
         }
     }
 
@@ -850,7 +849,7 @@ struct ScheduleView: View {
         } else if titleLower.contains("admin") || titleLower.contains("planning") || titleLower.contains("email") {
             return .administrative
         } else if titleLower.contains("meal") || titleLower.contains("breakfast") || titleLower.contains("lunch") || titleLower.contains("dinner") {
-            return .meal
+            return .recovery
         } else if titleLower.contains("rest") || titleLower.contains("recover") || titleLower.contains("meditation") {
             return .recovery
         } else {
@@ -967,7 +966,6 @@ struct ScheduleView: View {
         case .learning: return "book.fill"
         case .exercise: return "figure.run"
         case .recovery: return "leaf.fill"
-        case .meal: return "fork.knife"
         }
     }
 
@@ -1224,7 +1222,7 @@ struct ScheduleView: View {
                 tcmPhase: "1 hour after waking",
                 reason: "Peak digestive fire - largest meal (30-40% calories) - \(dayName)",
                 status: .available,
-                activityType: .meal
+                activityType: .recovery
             )
 
             // Lunch: 4.5 hours after breakfast
@@ -1236,7 +1234,7 @@ struct ScheduleView: View {
                 tcmPhase: "4.5 hours after breakfast",
                 reason: "Social connection optimal - moderate meal (20-30% calories) - \(dayName)",
                 status: .available,
-                activityType: .meal
+                activityType: .recovery
             )
 
             // Dinner: 4 hours before sleep
@@ -1248,7 +1246,7 @@ struct ScheduleView: View {
                 tcmPhase: "4 hours before sleep",
                 reason: "Early evening transition - lightest meal (20-25% calories) - \(dayName)",
                 status: .available,
-                activityType: .meal
+                activityType: .recovery
             )
 
             mealSuggestions.append(contentsOf: [breakfast, lunch, dinner])
@@ -1344,7 +1342,7 @@ struct ScheduleView: View {
                (blockHour < mealStart && blockEndHour > mealEnd) {
 
                 // Allow meal activities during meal times
-                if focusBlock.activityType == .meal {
+                if false { // Meal removed from focus blocks
                     return nil
                 }
 

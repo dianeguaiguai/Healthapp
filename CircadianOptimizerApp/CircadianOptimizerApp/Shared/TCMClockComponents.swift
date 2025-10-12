@@ -178,7 +178,6 @@ struct SmartEnergyDetailContent: View {
             (.learning, "Learning", 5.0),
             (.meeting, "Social Activity", 4.0),
             (.admin, "Administrative Tasks", 3.0),
-            (.meal, "Meal Time", 2.0),
             (.recovery, "Recovery", 1.0)
         ]
         
@@ -214,7 +213,7 @@ struct SmartEnergyDetailContent: View {
     
     private func isActivityAppropriateForTime(_ activityType: FocusBlockManager.FocusBlockType, hour: Int) -> Bool {
         switch activityType {
-        case .meal:
+        case .recovery: // Meal removed, using recovery instead
             // No meals after 20:00 (8 PM) or before 6:00 (6 AM)
             return hour >= 6 && hour <= 20
         case .exercise:
@@ -253,7 +252,6 @@ struct SmartEnergyDetailContent: View {
             case .exercise:
                 // Exercise gets heavily penalized near bedtime
                 adjustedScore = max(0, baseScore - 50)
-            case .meal:
                 // Meals are inappropriate near bedtime
                 adjustedScore = 0
             case .meeting:
@@ -282,7 +280,6 @@ struct SmartEnergyDetailContent: View {
             return "Social energy good"
         case .admin:
             return "Light task time"
-        case .meal:
             return "Meal timing"
         case .recovery:
             return "Rest period"
@@ -579,7 +576,6 @@ struct TCMHourView: View {
         case .administrative: return 3.5 // Medium energy
         case .social: return 4.0        // Medium energy
         case .recovery: return 2.0      // Low energy
-        case .meal: return 3.0          // Medium-low energy
         case .creative: return 6.0      // High energy for creativity
         }
     }
@@ -807,7 +803,6 @@ struct TCMHourDetailView: View {
         case .administrative: return 3.5 // Medium energy
         case .social: return 4.0        // Medium energy
         case .recovery: return 2.0      // Low energy
-        case .meal: return 3.0          // Medium-low energy
         case .creative: return 6.0      // High energy for creativity
         }
     }
@@ -847,7 +842,6 @@ struct TCMHourDetailView: View {
         case .exercise: return "Physical Exercise"
         case .meeting: return "Meetings & Social"
         case .recovery: return "Rest & Recovery"
-        case .meal: return "Meal Time"
         }
     }
 

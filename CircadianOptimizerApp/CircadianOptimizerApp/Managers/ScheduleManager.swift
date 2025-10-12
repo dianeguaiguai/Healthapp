@@ -484,7 +484,6 @@ class ScheduleManager {
         case .admin: return "Administrative Tasks"
         case .exercise: return "Exercise"
         case .recovery: return "Recovery"
-        case .meal: return "Meal"
         }
     }
     
@@ -498,7 +497,6 @@ class ScheduleManager {
         case .admin: return AppConstants.Duration.oneHour
         case .exercise: return AppConstants.Duration.twoHours
         case .recovery: return AppConstants.Duration.oneHour
-        case .meal: return AppConstants.Duration.oneHour
         }
     }
 

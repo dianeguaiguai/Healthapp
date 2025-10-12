@@ -260,7 +260,6 @@ class FocusBlockManager: ObservableObject {
         case meeting = "Meeting"
         case exercise = "Exercise"
         case recovery = "Recovery"
-        case meal = "Meal"
 
         var icon: String {
             switch self {
@@ -271,7 +270,6 @@ class FocusBlockManager: ObservableObject {
             case .meeting: return "person.2.fill"
             case .exercise: return "figure.run"
             case .recovery: return "leaf.fill"
-            case .meal: return "fork.knife"
             }
         }
 
@@ -284,7 +282,6 @@ class FocusBlockManager: ObservableObject {
             case .meeting: return .red
             case .exercise: return .pink
             case .recovery: return .mint
-            case .meal: return .brown
             }
         }
     }
@@ -1945,7 +1942,6 @@ extension ActivityType {
         case .social: return "Social"
         case .learning: return "Learning"
         case .recovery: return "Recovery"
-        case .meal: return "Meals"
         case .creative: return "Creative"
         }
     }

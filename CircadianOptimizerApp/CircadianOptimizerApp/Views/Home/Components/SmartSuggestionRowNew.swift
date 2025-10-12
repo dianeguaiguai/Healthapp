@@ -46,17 +46,8 @@ struct SmartSuggestionRowNew: View {
 
                     Spacer()
 
-                    // Energy Score Badge (using PerformanceBadge style)
-                    HStack(spacing: 4) {
-                        Text("\(Int(suggestion.energyScore))%")
-                            .font(.caption)
-                            .fontWeight(.bold)
-                            .foregroundColor(.white)
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(energyScoreColor)
-                    .cornerRadius(8)
+                    // Match Score Badge (using PerformanceBadge component)
+                    PerformanceBadge(score: suggestion.energyScore)
                 }
 
                 // Energy level + activity + reason
@@ -87,23 +78,27 @@ struct SmartSuggestionRowNew: View {
                     .font(.caption)
                     .foregroundColor(.secondary)
 
-                // Expandable "Why this time?" section
+                // Expandable "Why this time?" section - Enhanced like Find Time view
                 if isExpanded {
                     VStack(alignment: .leading, spacing: 6) {
+                        // Show detailed reasons with info icons (like Find Time view)
+                        ForEach(suggestion.detailedReasons, id: \.self) { detail in
+                            HStack(alignment: .top, spacing: 6) {
+                                Image(systemName: "info.circle")
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary)
+                                Text(detail)
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                        
+                        // Additional technical details
                         HStack(alignment: .top, spacing: 6) {
                             Image(systemName: "clock")
                                 .font(.caption2)
                                 .foregroundColor(.secondary)
                             Text("Duration: \(formatDuration(suggestion.duration))")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-
-                        HStack(alignment: .top, spacing: 6) {
-                            Image(systemName: "chart.line.uptrend.xyaxis")
-                                .font(.caption2)
-                                .foregroundColor(.secondary)
-                            Text("Energy match: \(Int(suggestion.energyScore))%")
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                         }
@@ -158,28 +153,25 @@ struct SmartSuggestionRowNew: View {
                         .cornerRadius(12)
                     }
                 } else if suggestion.isQuickAction {
-                    Button(action: onQuickAction) {
-                        HStack {
-                            // Check if this is an extension action
-                            if case .extendCurrent = suggestion.action {
+                    // Only show Extend button, remove Start Now button
+                    if case .extendCurrent = suggestion.action {
+                        Button(action: onQuickAction) {
+                            HStack {
                                 Image(systemName: "arrow.right.circle.fill")
                                 Text("Extend")
-                            } else {
-                                Image(systemName: "play.fill")
-                                Text("Start Now")
                             }
+                            .font(.subheadline)
+                            .fontWeight(.semibold)
+                            .foregroundColor(.white)
+                            .padding(.vertical, 10)
+                            .frame(maxWidth: .infinity)
+                            .background(LinearGradient(
+                                colors: [.primaryRed, .primaryRed.opacity(0.8)],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            ))
+                            .cornerRadius(12)
                         }
-                        .font(.subheadline)
-                        .fontWeight(.semibold)
-                        .foregroundColor(.white)
-                        .padding(.vertical, 10)
-                        .frame(maxWidth: .infinity)
-                        .background(LinearGradient(
-                            colors: [.primaryRed, .primaryRed.opacity(0.8)],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        ))
-                        .cornerRadius(12)
                     }
                 }
                 

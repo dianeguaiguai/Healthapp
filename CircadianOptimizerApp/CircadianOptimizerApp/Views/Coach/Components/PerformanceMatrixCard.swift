@@ -287,8 +287,7 @@ struct PerformanceMatrixCard: View {
             idealEnergy = 2.0...4.0 // Lower energy acceptable
         case .recovery:
             idealEnergy = 1.0...6.0 // Any energy level
-        case .meal:
-            idealEnergy = 3.0...5.0 // Medium energy
+        // case .meal: // Meal removed from focus blocks
         case .exercise:
             idealEnergy = 4.0...6.0 // High energy needed
         }

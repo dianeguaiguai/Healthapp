@@ -115,6 +115,7 @@ struct SmartSuggestion: Identifiable, Equatable {
     let startTime: Date
     let duration: TimeInterval
     let reason: String
+    let detailedReasons: [String] // NEW: Rich details like Find Time view
     let action: SuggestionAction
     let isQuickAction: Bool
     let isActiveBlock: Bool
@@ -255,10 +256,10 @@ struct SmartSuggestionEngine {
                     return lhs.isQuickAction
                 }
 
-                // Priority 3: Most recent start times first (latest time = highest priority)
+                // Priority 3: Sort chronologically (earliest time first)
                 let timeComparison = lhs.startTime.compare(rhs.startTime)
                 if timeComparison != .orderedSame {
-                    return timeComparison == .orderedDescending // Latest time first
+                    return timeComparison == .orderedAscending // Earliest time first
                 }
 
                 // Priority 4: Higher overall score
@@ -321,7 +322,7 @@ struct SmartSuggestionEngine {
             flow: .adaptiveInterface
         )
 
-        // 3. Define ALL 8 activities to suggest with default durations
+        // 3. Define ALL 7 activities to suggest with default durations
         let activitiesToSuggest: [(activity: FocusBlockManager.FocusBlockType, duration: Int)] = [
             (.deepWork, 60),
             (.creative, 60),
@@ -329,8 +330,7 @@ struct SmartSuggestionEngine {
             (.learning, 45),
             (.meeting, 45),
             (.exercise, 30),
-            (.recovery, 30),
-            (.meal, 45)
+            (.recovery, 30)
         ]
 
         // 4. Get top candidate for each activity using same logic as Custom mode
@@ -346,7 +346,7 @@ struct SmartSuggestionEngine {
                 now: currentTime,
                 count: 1
             )
-
+            
             guard let topCandidate = topCandidates.first else { continue }
 
             // 5. Convert TimeRecommendation to SmartSuggestion
@@ -363,6 +363,7 @@ struct SmartSuggestionEngine {
                 reason: topCandidate.contextLabel ?? (hasActiveConflict
                     ? "Start \(activity.rawValue.lowercased()) after current session"
                     : topCandidate.reason.details.first ?? "Good time for \(activity.rawValue.lowercased())"),
+                detailedReasons: topCandidate.reason.details, // NEW: Pass all details
                 action: isImmediate ? .startNow : .startAtTime(topCandidate.startTime),
                 isQuickAction: isImmediate,
                 isActiveBlock: false
@@ -391,6 +392,11 @@ struct SmartSuggestionEngine {
             startTime: activeBlock.startTime,
             duration: activeBlock.duration,
             reason: "Current \(activeBlock.type.rawValue.lowercased()) session in progress",
+            detailedReasons: [
+                "Session started at \(DateFormatterCache.shortTime.string(from: activeBlock.startTime))",
+                "Planned duration: \(FormattingHelpers.formatDuration(activeBlock.duration))",
+                "Energy alignment: \(Int(calculateRealEnergyScore(for: activeBlock.type, at: activeBlock.startTime, energyDisplayMode: energyDisplayMode, focusBlockManager: focusBlockManager)))%"
+            ],
             action: .complete,
             isQuickAction: true,
             isActiveBlock: true
@@ -418,7 +424,6 @@ struct SmartSuggestionEngine {
             (.meeting, 45),
             (.exercise, 30),
             (.recovery, 30),
-            (.meal, 45)
         ]
 
         // 3. Get top candidate for each activity using SmartRecommendationEngine
@@ -448,6 +453,7 @@ struct SmartSuggestionEngine {
                 startTime: topCandidate.startTime,
                 duration: TimeInterval(durationMinutes * 60),
                 reason: topCandidate.contextLabel ?? "Start \(activity.rawValue.lowercased()) after current session",
+                detailedReasons: topCandidate.reason.details,
                 action: isExtendSession ? .extendCurrent(TimeInterval(durationMinutes * 60)) : (isAfterSession ? .scheduleAfter(activeBlock.actualEndTime) : .startAtTime(topCandidate.startTime)),
                 isQuickAction: isExtendSession || isAfterSession,
                 isActiveBlock: false
@@ -480,7 +486,6 @@ struct SmartSuggestionEngine {
             (.meeting, 45),
             (.exercise, 30),
             (.recovery, 30),
-            (.meal, 45)
         ]
 
         // 0. ✅ PRIORITY: Suggest starting NOW if no immediate conflicts
@@ -494,7 +499,7 @@ struct SmartSuggestionEngine {
             // Current time is free - suggest all activities starting NOW
             for (activity, durationMinutes) in activitiesToSuggest {
                 // ✅ MEAL WINDOW FILTERING
-                if activity == .meal {
+                if false { // Meal removed from focus blocks
                     let mealManager = MealTimingManager.shared
                     let mealTimes = mealManager.calculateMealTimes(
                         wakeTime: UserPreferencesManager.shared.wakeTime,
@@ -529,6 +534,11 @@ struct SmartSuggestionEngine {
                     startTime: currentTime,
                     duration: TimeInterval(durationMinutes * 60),
                     reason: "Start \(activity.rawValue.lowercased()) now - optimal timing",
+                    detailedReasons: [
+                        "Energy level is \(getEnergyLevelText(energyScore)), perfect for \(activity.rawValue.lowercased())",
+                        "No conflicts with your current schedule",
+                        "Performance forecast: \(Int(energyScore))% based on your energy data"
+                    ],
                     action: .startNow,
                     isQuickAction: true, // High priority - immediate action
                     isActiveBlock: false
@@ -541,10 +551,10 @@ struct SmartSuggestionEngine {
            let timeAfterConflict = Calendar.current.date(byAdding: .minute, value: 15, to: nextConflict.endDate),
            timeAfterConflict > currentTime { // Only suggest future times
 
-            // Generate all 8 activities for the slot after this conflict
+            // Generate all 7 activities for the slot after this conflict
             for (activity, durationMinutes) in activitiesToSuggest {
                 // ✅ MEAL WINDOW FILTERING: Skip meal if not in meal window
-                if activity == .meal {
+                if false { // Meal removed from focus blocks
                     let mealManager = MealTimingManager.shared
                     let mealTimes = mealManager.calculateMealTimes(
                         wakeTime: UserPreferencesManager.shared.wakeTime,
@@ -579,6 +589,11 @@ struct SmartSuggestionEngine {
                     startTime: timeAfterConflict,
                     duration: TimeInterval(durationMinutes * 60),
                     reason: "Start \(activity.rawValue.lowercased()) after your \(nextConflict.title ?? "meeting")",
+                    detailedReasons: [
+                        "Energy level will be \(getEnergyLevelText(energyScore)) after your meeting",
+                        "Scheduled after: \(nextConflict.title ?? "meeting") ends at \(DateFormatterCache.shortTime.string(from: nextConflict.endDate))",
+                        "Performance forecast: \(Int(energyScore))% based on your energy data"
+                    ],
                     action: .scheduleAfter(nextConflict.endDate),
                     isQuickAction: false,
                     isActiveBlock: false
@@ -598,12 +613,11 @@ struct SmartSuggestionEngine {
                     (.exercise, 30),
                     (.recovery, 30),
                     (.learning, 45),
-                    (.meal, 45)
                 ]
 
                 for (activity, durationMinutes) in shortActivities {
                     // ✅ MEAL WINDOW FILTERING: Skip meal if not in meal window
-                    if activity == .meal {
+                    if false { // Meal removed from focus blocks
                         let mealManager = MealTimingManager.shared
                         let mealTimes = mealManager.calculateMealTimes(
                             wakeTime: UserPreferencesManager.shared.wakeTime,
@@ -638,6 +652,11 @@ struct SmartSuggestionEngine {
                         startTime: timeBeforeConflict,
                         duration: TimeInterval(durationMinutes * 60),
                         reason: "Quick \(activity.rawValue.lowercased()) before your \(nextConflict.title ?? "meeting")",
+                        detailedReasons: [
+                            "Energy level is \(getEnergyLevelText(energyScore)) before your meeting",
+                            "Scheduled before: \(nextConflict.title ?? "meeting") starts at \(DateFormatterCache.shortTime.string(from: nextConflict.startDate))",
+                            "Performance forecast: \(Int(energyScore))% based on your energy data"
+                        ],
                         action: .scheduleBefore(nextConflict.startDate),
                         isQuickAction: false,
                         isActiveBlock: false
@@ -721,6 +740,11 @@ struct SmartSuggestionEngine {
                     startTime: block.startTime,
                     duration: block.duration,
                     reason: "\(timeDescription) - \(block.reason)",
+                    detailedReasons: [
+                        "Energy level is \(getEnergyLevelText(energyScore)) for \(activityType.rawValue.lowercased())",
+                        "Scheduled for \(timeDescription)",
+                        "Performance forecast: \(Int(energyScore))% based on your energy data"
+                    ],
                     action: .schedule,
                     isQuickAction: false,
                     isActiveBlock: false
@@ -769,6 +793,11 @@ struct SmartSuggestionEngine {
                     startTime: block.startTime,
                     duration: block.duration,
                     reason: "\(timeLabel) - \(block.reason)",
+                    detailedReasons: [
+                        "Energy level is \(getEnergyLevelText(energyScore)) for \(activityType.rawValue.lowercased())",
+                        "Scheduled for \(timeLabel)",
+                        "Performance forecast: \(Int(energyScore))% based on your energy data"
+                    ],
                     action: .schedule,
                     isQuickAction: hoursUntil == 0,
                     isActiveBlock: false
@@ -795,6 +824,11 @@ struct SmartSuggestionEngine {
                 startTime: currentTime,
                 duration: optimalActivity.duration,
                 reason: "Perfect time for \(optimalActivity.type.rawValue.lowercased())",
+                detailedReasons: [
+                    "Energy level is \(getEnergyLevelText(optimalActivity.matchPercentage)) for \(optimalActivity.type.rawValue.lowercased())",
+                    "No conflicts with your current schedule",
+                    "Performance forecast: \(Int(optimalActivity.matchPercentage))% based on your energy data"
+                ],
                 action: .startNow,
                 isQuickAction: true,
                 isActiveBlock: false
@@ -803,6 +837,16 @@ struct SmartSuggestionEngine {
     }
     
     // MARK: - Helper Functions
+    
+    private static func getEnergyLevelText(_ score: Double) -> String {
+        switch score {
+        case 90...100: return "Excellent"
+        case 80..<90: return "Very Good"
+        case 70..<80: return "Good"
+        case 60..<70: return "Fair"
+        default: return "Poor"
+        }
+    }
     
     private static func getOptimalActivityForHour(
         at time: Date,
@@ -900,7 +944,6 @@ struct SmartSuggestionEngine {
         case .admin: return 30
         case .exercise: return 30
         case .recovery: return 30
-        case .meal: return 45
         }
     }
 
@@ -1486,7 +1529,7 @@ struct SmartFocusBlockCreator: View {
 
                                             Spacer()
                                             
-                                            Button("Find Time") {
+                                            Button("Find time for my activity") {
                                                 showAdaptiveInterface = false
                                                 step = .activity // Start the Find Time flow
                                                 HapticManager.shared.impact(style: .light)
@@ -1542,7 +1585,7 @@ struct SmartFocusBlockCreator: View {
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .navigationBarLeading) {
-                            Button("Back") { 
+                            Button("Close") { 
                                 // If opened from action sheet (not showing two-option interface), dismiss the sheet
                                 if !showTwoOptionInterface {
                                     dismiss()
@@ -1765,6 +1808,41 @@ struct SmartFocusBlockCreator: View {
         }
     }
     
+    private func testMealWindowCalculation() {
+        print("🔍 [TEST_MEAL_WINDOWS] ========================================")
+        
+        let mealManager = MealTimingManager.shared
+        let mealTimes = mealManager.calculateMealTimes(
+            wakeTime: UserPreferencesManager.shared.wakeTime,
+            sleepTime: UserPreferencesManager.shared.sleepTime
+        )
+        
+        print("🔍 [TEST_MEAL_WINDOWS] Wake: \(UserPreferencesManager.shared.wakeTime)")
+        print("🔍 [TEST_MEAL_WINDOWS] Sleep: \(UserPreferencesManager.shared.sleepTime)")
+        print("🔍 [TEST_MEAL_WINDOWS] Breakfast: \(mealTimes.breakfastStart) - \(mealTimes.breakfastEnd)")
+        print("🔍 [TEST_MEAL_WINDOWS] Lunch: \(mealTimes.lunchStart) - \(mealTimes.lunchEnd)")
+        print("🔍 [TEST_MEAL_WINDOWS] Dinner: \(mealTimes.dinnerStart) - \(mealTimes.dinnerEnd)")
+        
+        // Test 00:22 specifically
+        let calendar = Calendar.current
+        let testTime = calendar.date(bySettingHour: 0, minute: 22, second: 0, of: Date()) ?? Date()
+        
+        let tolerance: TimeInterval = 15 * 60
+        let isInBreakfastWindow = testTime >= mealTimes.breakfastStart.addingTimeInterval(-tolerance) &&
+                                 testTime <= mealTimes.breakfastEnd.addingTimeInterval(tolerance)
+        let isInLunchWindow = testTime >= mealTimes.lunchStart.addingTimeInterval(-tolerance) &&
+                             testTime <= mealTimes.lunchEnd.addingTimeInterval(tolerance)
+        let isInDinnerWindow = testTime >= mealTimes.dinnerStart.addingTimeInterval(-tolerance) &&
+                              testTime <= mealTimes.dinnerEnd.addingTimeInterval(tolerance)
+        
+        print("🔍 [TEST_MEAL_WINDOWS] Test time 00:22: \(testTime)")
+        print("🔍 [TEST_MEAL_WINDOWS] In breakfast window: \(isInBreakfastWindow)")
+        print("🔍 [TEST_MEAL_WINDOWS] In lunch window: \(isInLunchWindow)")
+        print("🔍 [TEST_MEAL_WINDOWS] In dinner window: \(isInDinnerWindow)")
+        print("🔍 [TEST_MEAL_WINDOWS] Should be filtered: \(!(isInBreakfastWindow || isInLunchWindow || isInDinnerWindow))")
+        print("🔍 [TEST_MEAL_WINDOWS] ========================================")
+    }
+    
     private func handleSuggestionTap(_ suggestion: SmartSuggestion) {
         // Switch to traditional interface with pre-filled values
         selectedType = suggestion.activity
@@ -1844,7 +1922,7 @@ struct SmartFocusBlockCreator: View {
             return 45
         case .recovery:
             return 30
-        case .meal:
+        case .recovery: // Meal removed, using recovery instead
             return 30
         }
     }
@@ -1981,7 +2059,7 @@ private extension FocusBlockManager.FocusBlockType {
             return "Needs physical peak"
         case .recovery:
             return "Low energy restorative"
-        case .meal:
+        case .recovery: // Meal removed, using recovery instead
             return "Moderate energy needed"
         }
     }
@@ -2317,7 +2395,7 @@ private extension FocusBlockManager.FocusBlockType {
             return "Exercise blocks are optimized at 30-60 minutes."
         case .recovery:
             return "Recovery sessions work best in 15-30 minute intervals."
-        case .meal:
+        case .recovery: // Meal removed, using recovery instead
             return "Meal times are typically 15-30 minutes for optimal digestion."
         }
     }
@@ -2589,14 +2667,57 @@ struct SmartRecommendationEngine {
             let performancePercent = SmartRecommendationEngine.calculateActivityMatch(energyScore: personalizedEnergyScore, activityType: activityType)
 
             // ══════════════════════════════════════════════════════════════
+            // CONFLICT CHECK: Filter out conflicted suggestions for Find Time mode
+            // ══════════════════════════════════════════════════════════════
+            let conflict = ConflictEvaluator.evaluate(
+                start: candidate,
+                duration: expectedDuration,
+                focusBlockManager: focusBlockManager,
+                calendarManager: calendarManager
+            )
+            
+            // For "Find Time for My Activity" mode, filter out any conflicted suggestions
+            if conflict.isBlocking {
+                return nil // Skip conflicted suggestions entirely
+            }
+
+            // ══════════════════════════════════════════════════════════════
             // MEAL WINDOW FILTERING: Only suggest meal times within meal windows
             // ══════════════════════════════════════════════════════════════
-            if type == .meal {
+            if false { // Meal removed from focus blocks
                 let mealManager = MealTimingManager.shared
                 let mealTimes = mealManager.calculateMealTimes(
                     wakeTime: UserPreferencesManager.shared.wakeTime,
                     sleepTime: UserPreferencesManager.shared.sleepTime
                 )
+
+                // Debug logging for meal window filtering
+                let candidateHour = Calendar.current.component(.hour, from: candidate)
+                let candidateMinute = Calendar.current.component(.minute, from: candidate)
+                let candidateDate = Calendar.current.dateComponents([.year, .month, .day], from: candidate)
+                
+                let wakeHour = Calendar.current.component(.hour, from: UserPreferencesManager.shared.wakeTime)
+                let sleepHour = Calendar.current.component(.hour, from: UserPreferencesManager.shared.sleepTime)
+                
+                // Check if candidate is 19:00 specifically
+                if candidateHour == 19 {
+                    print("🔍 [MEAL_DEBUG_19:00] ========================================")
+                    print("🔍 [MEAL_DEBUG_19:00] Candidate: \(candidateHour):\(String(format: "%02d", candidateMinute)) on \(candidateDate.month!)/\(candidateDate.day!)")
+                    print("🔍 [MEAL_DEBUG_19:00] Candidate date: \(candidate)")
+                    print("🔍 [MEAL_DEBUG_19:00] Dinner window: \(mealTimes.dinnerStart) - \(mealTimes.dinnerEnd)")
+                    print("🔍 [MEAL_DEBUG_19:00] Wake time: \(UserPreferencesManager.shared.wakeTime)")
+                    print("🔍 [MEAL_DEBUG_19:00] Sleep time: \(UserPreferencesManager.shared.sleepTime)")
+                }
+                
+                print("🔍 [PREFERENCES_DEBUG] Wake time: \(UserPreferencesManager.shared.wakeTime)")
+                print("🔍 [PREFERENCES_DEBUG] Sleep time: \(UserPreferencesManager.shared.sleepTime)")
+                
+                print("🔍 [MEAL_DEBUG] ========================================")
+                print("🔍 [MEAL_DEBUG] Candidate: \(candidateHour):\(String(format: "%02d", candidateMinute)) on \(candidateDate.month!)/\(candidateDate.day!)")
+                print("🔍 [MEAL_DEBUG] Wake time: \(wakeHour):00, Sleep time: \(sleepHour):00")
+                print("🔍 [MEAL_DEBUG] Breakfast: \(mealTimes.breakfastStart) - \(mealTimes.breakfastEnd)")
+                print("🔍 [MEAL_DEBUG] Lunch: \(mealTimes.lunchStart) - \(mealTimes.lunchEnd)")
+                print("🔍 [MEAL_DEBUG] Dinner: \(mealTimes.dinnerStart) - \(mealTimes.dinnerEnd)")
 
                 // Check if candidate time falls within any meal window (with 15-min tolerance)
                 let tolerance: TimeInterval = 15 * 60 // 15 minutes
@@ -2607,18 +2728,17 @@ struct SmartRecommendationEngine {
                 let isInDinnerWindow = candidate >= mealTimes.dinnerStart.addingTimeInterval(-tolerance) &&
                                       candidate <= mealTimes.dinnerEnd.addingTimeInterval(tolerance)
 
+                print("🔍 [MEAL_DEBUG] In windows: breakfast=\(isInBreakfastWindow), lunch=\(isInLunchWindow), dinner=\(isInDinnerWindow)")
+
                 // Skip this candidate if it's NOT within any meal window
                 if !isInBreakfastWindow && !isInLunchWindow && !isInDinnerWindow {
+                    print("🔍 [MEAL_DEBUG] ❌ FILTERING OUT meal suggestion at \(candidateHour):\(String(format: "%02d", candidateMinute))")
                     return nil // Filter out non-meal times for meal activity
+                } else {
+                    print("🔍 [MEAL_DEBUG] ✅ ALLOWING meal suggestion at \(candidateHour):\(String(format: "%02d", candidateMinute))")
                 }
+                print("🔍 [MEAL_DEBUG] ========================================")
             }
-
-            let conflict = ConflictEvaluator.evaluate(
-                start: candidate,
-                duration: expectedDuration,
-                focusBlockManager: focusBlockManager,
-                calendarManager: calendarManager
-            )
 
             let reasons = buildReasons(
                 energyLevel: energyLevel,
@@ -3000,7 +3120,6 @@ struct SmartRecommendationEngine {
         case .administrative: return 3.0
         case .social: return 4.0
         case .recovery: return 1.0
-        case .meal: return 2.0
         }
     }
 
@@ -3052,7 +3171,6 @@ enum ActivityTypeMapper {
         case .meeting: return .social
         case .exercise: return .physical
         case .recovery: return .recovery
-        case .meal: return .meal
         }
     }
 
@@ -3065,7 +3183,6 @@ enum ActivityTypeMapper {
         case .social: return .meeting
         case .learning: return .learning
         case .recovery: return .recovery
-        case .meal: return .meal
         }
     }
 }

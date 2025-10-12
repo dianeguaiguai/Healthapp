@@ -67,9 +67,9 @@ struct HomeView: View {
                 }
 
                 
-                // 4) Today's Suggestion View
-                // Phase 4: Uses @EnvironmentObject, no prop drilling needed
-                SmartActionsSection(
+                // 4) Upcoming Focus Blocks
+                // Shows scheduled focus blocks for today
+                UpcomingFocusBlocksCard(
                     currentTime: currentTime,
                     selectedTab: $selectedTab
                 )
