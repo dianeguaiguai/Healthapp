@@ -630,8 +630,9 @@ struct SmartSuggestionEngine {
         if isPlanningTomorrow {
             // ✅ USE OptimalScheduleEngine for tomorrow planning
             // This provides consistent schedule generation across the app
+            // Use currentTime (tomorrow's date) instead of Date() (today)
             let optimalSchedule = OptimalScheduleEngine.generateTomorrowOptimalSchedule(
-                baseTime: Date(),
+                baseTime: currentTime,
                 focusBlockManager: focusBlockManager,
                 calendarManager: calendarManager,
                 energyDisplayMode: energyDisplayMode
