@@ -498,27 +498,6 @@ struct SmartSuggestionEngine {
         if !hasImmediateConflict {
             // Current time is free - suggest all activities starting NOW
             for (activity, durationMinutes) in activitiesToSuggest {
-                // ✅ MEAL WINDOW FILTERING
-                if false { // Meal removed from focus blocks
-                    let mealManager = MealTimingManager.shared
-                    let mealTimes = mealManager.calculateMealTimes(
-                        wakeTime: UserPreferencesManager.shared.wakeTime,
-                        sleepTime: UserPreferencesManager.shared.sleepTime
-                    )
-
-                    let tolerance: TimeInterval = 15 * 60
-                    let isInMealWindow = (currentTime >= mealTimes.breakfastStart.addingTimeInterval(-tolerance) &&
-                                         currentTime <= mealTimes.breakfastEnd.addingTimeInterval(tolerance)) ||
-                                        (currentTime >= mealTimes.lunchStart.addingTimeInterval(-tolerance) &&
-                                         currentTime <= mealTimes.lunchEnd.addingTimeInterval(tolerance)) ||
-                                        (currentTime >= mealTimes.dinnerStart.addingTimeInterval(-tolerance) &&
-                                         currentTime <= mealTimes.dinnerEnd.addingTimeInterval(tolerance))
-
-                    if !isInMealWindow {
-                        continue
-                    }
-                }
-
                 let energyScore = calculateActivityMatchPercentage(
                     for: activity,
                     at: currentTime,
@@ -553,27 +532,6 @@ struct SmartSuggestionEngine {
 
             // Generate all 7 activities for the slot after this conflict
             for (activity, durationMinutes) in activitiesToSuggest {
-                // ✅ MEAL WINDOW FILTERING: Skip meal if not in meal window
-                if false { // Meal removed from focus blocks
-                    let mealManager = MealTimingManager.shared
-                    let mealTimes = mealManager.calculateMealTimes(
-                        wakeTime: UserPreferencesManager.shared.wakeTime,
-                        sleepTime: UserPreferencesManager.shared.sleepTime
-                    )
-
-                    let tolerance: TimeInterval = 15 * 60
-                    let isInMealWindow = (timeAfterConflict >= mealTimes.breakfastStart.addingTimeInterval(-tolerance) &&
-                                         timeAfterConflict <= mealTimes.breakfastEnd.addingTimeInterval(tolerance)) ||
-                                        (timeAfterConflict >= mealTimes.lunchStart.addingTimeInterval(-tolerance) &&
-                                         timeAfterConflict <= mealTimes.lunchEnd.addingTimeInterval(tolerance)) ||
-                                        (timeAfterConflict >= mealTimes.dinnerStart.addingTimeInterval(-tolerance) &&
-                                         timeAfterConflict <= mealTimes.dinnerEnd.addingTimeInterval(tolerance))
-
-                    if !isInMealWindow {
-                        continue // Skip this meal suggestion
-                    }
-                }
-
                 let energyScore = calculateActivityMatchPercentage(
                     for: activity,
                     at: timeAfterConflict,
@@ -616,27 +574,6 @@ struct SmartSuggestionEngine {
                 ]
 
                 for (activity, durationMinutes) in shortActivities {
-                    // ✅ MEAL WINDOW FILTERING: Skip meal if not in meal window
-                    if false { // Meal removed from focus blocks
-                        let mealManager = MealTimingManager.shared
-                        let mealTimes = mealManager.calculateMealTimes(
-                            wakeTime: UserPreferencesManager.shared.wakeTime,
-                            sleepTime: UserPreferencesManager.shared.sleepTime
-                        )
-
-                        let tolerance: TimeInterval = 15 * 60
-                        let isInMealWindow = (timeBeforeConflict >= mealTimes.breakfastStart.addingTimeInterval(-tolerance) &&
-                                             timeBeforeConflict <= mealTimes.breakfastEnd.addingTimeInterval(tolerance)) ||
-                                            (timeBeforeConflict >= mealTimes.lunchStart.addingTimeInterval(-tolerance) &&
-                                             timeBeforeConflict <= mealTimes.lunchEnd.addingTimeInterval(tolerance)) ||
-                                            (timeBeforeConflict >= mealTimes.dinnerStart.addingTimeInterval(-tolerance) &&
-                                             timeBeforeConflict <= mealTimes.dinnerEnd.addingTimeInterval(tolerance))
-
-                        if !isInMealWindow {
-                            continue // Skip this meal suggestion
-                        }
-                    }
-
                     let energyScore = calculateActivityMatchPercentage(
                         for: activity,
                         at: timeBeforeConflict,
@@ -2681,65 +2618,6 @@ struct SmartRecommendationEngine {
                 return nil // Skip conflicted suggestions entirely
             }
 
-            // ══════════════════════════════════════════════════════════════
-            // MEAL WINDOW FILTERING: Only suggest meal times within meal windows
-            // ══════════════════════════════════════════════════════════════
-            if false { // Meal removed from focus blocks
-                let mealManager = MealTimingManager.shared
-                let mealTimes = mealManager.calculateMealTimes(
-                    wakeTime: UserPreferencesManager.shared.wakeTime,
-                    sleepTime: UserPreferencesManager.shared.sleepTime
-                )
-
-                // Debug logging for meal window filtering
-                let candidateHour = Calendar.current.component(.hour, from: candidate)
-                let candidateMinute = Calendar.current.component(.minute, from: candidate)
-                let candidateDate = Calendar.current.dateComponents([.year, .month, .day], from: candidate)
-                
-                let wakeHour = Calendar.current.component(.hour, from: UserPreferencesManager.shared.wakeTime)
-                let sleepHour = Calendar.current.component(.hour, from: UserPreferencesManager.shared.sleepTime)
-                
-                // Check if candidate is 19:00 specifically
-                if candidateHour == 19 {
-                    print("🔍 [MEAL_DEBUG_19:00] ========================================")
-                    print("🔍 [MEAL_DEBUG_19:00] Candidate: \(candidateHour):\(String(format: "%02d", candidateMinute)) on \(candidateDate.month!)/\(candidateDate.day!)")
-                    print("🔍 [MEAL_DEBUG_19:00] Candidate date: \(candidate)")
-                    print("🔍 [MEAL_DEBUG_19:00] Dinner window: \(mealTimes.dinnerStart) - \(mealTimes.dinnerEnd)")
-                    print("🔍 [MEAL_DEBUG_19:00] Wake time: \(UserPreferencesManager.shared.wakeTime)")
-                    print("🔍 [MEAL_DEBUG_19:00] Sleep time: \(UserPreferencesManager.shared.sleepTime)")
-                }
-                
-                print("🔍 [PREFERENCES_DEBUG] Wake time: \(UserPreferencesManager.shared.wakeTime)")
-                print("🔍 [PREFERENCES_DEBUG] Sleep time: \(UserPreferencesManager.shared.sleepTime)")
-                
-                print("🔍 [MEAL_DEBUG] ========================================")
-                print("🔍 [MEAL_DEBUG] Candidate: \(candidateHour):\(String(format: "%02d", candidateMinute)) on \(candidateDate.month!)/\(candidateDate.day!)")
-                print("🔍 [MEAL_DEBUG] Wake time: \(wakeHour):00, Sleep time: \(sleepHour):00")
-                print("🔍 [MEAL_DEBUG] Breakfast: \(mealTimes.breakfastStart) - \(mealTimes.breakfastEnd)")
-                print("🔍 [MEAL_DEBUG] Lunch: \(mealTimes.lunchStart) - \(mealTimes.lunchEnd)")
-                print("🔍 [MEAL_DEBUG] Dinner: \(mealTimes.dinnerStart) - \(mealTimes.dinnerEnd)")
-
-                // Check if candidate time falls within any meal window (with 15-min tolerance)
-                let tolerance: TimeInterval = 15 * 60 // 15 minutes
-                let isInBreakfastWindow = candidate >= mealTimes.breakfastStart.addingTimeInterval(-tolerance) &&
-                                         candidate <= mealTimes.breakfastEnd.addingTimeInterval(tolerance)
-                let isInLunchWindow = candidate >= mealTimes.lunchStart.addingTimeInterval(-tolerance) &&
-                                     candidate <= mealTimes.lunchEnd.addingTimeInterval(tolerance)
-                let isInDinnerWindow = candidate >= mealTimes.dinnerStart.addingTimeInterval(-tolerance) &&
-                                      candidate <= mealTimes.dinnerEnd.addingTimeInterval(tolerance)
-
-                print("🔍 [MEAL_DEBUG] In windows: breakfast=\(isInBreakfastWindow), lunch=\(isInLunchWindow), dinner=\(isInDinnerWindow)")
-
-                // Skip this candidate if it's NOT within any meal window
-                if !isInBreakfastWindow && !isInLunchWindow && !isInDinnerWindow {
-                    print("🔍 [MEAL_DEBUG] ❌ FILTERING OUT meal suggestion at \(candidateHour):\(String(format: "%02d", candidateMinute))")
-                    return nil // Filter out non-meal times for meal activity
-                } else {
-                    print("🔍 [MEAL_DEBUG] ✅ ALLOWING meal suggestion at \(candidateHour):\(String(format: "%02d", candidateMinute))")
-                }
-                print("🔍 [MEAL_DEBUG] ========================================")
-            }
-
             let reasons = buildReasons(
                 energyLevel: energyLevel,
                 type: type,
@@ -3160,32 +3038,7 @@ enum ConflictEvaluator {
 }
 
 // MARK: - Activity Mapper
-
-enum ActivityTypeMapper {
-    static func activityType(for focusType: FocusBlockManager.FocusBlockType) -> ActivityType {
-        switch focusType {
-        case .deepWork: return .deepWork
-        case .creative: return .creative
-        case .admin: return .administrative
-        case .learning: return .learning
-        case .meeting: return .social
-        case .exercise: return .physical
-        case .recovery: return .recovery
-        }
-    }
-
-    static func focusType(for activityType: ActivityType) -> FocusBlockManager.FocusBlockType {
-        switch activityType {
-        case .deepWork: return .deepWork
-        case .creative: return .creative
-        case .administrative: return .admin
-        case .physical: return .exercise
-        case .social: return .meeting
-        case .learning: return .learning
-        case .recovery: return .recovery
-        }
-    }
-}
+// NOTE: ActivityTypeMapper has been extracted to /Mappers/ActivityTypeMapper.swift
 
 // MARK: - Date Formatter Helpers (DEPRECATED - Use DateFormatterCache instead)
 
