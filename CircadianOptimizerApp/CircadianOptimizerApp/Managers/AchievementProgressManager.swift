@@ -16,10 +16,14 @@ class AchievementProgressManager: ObservableObject {
     @Published var showCelebration: Bool = false
     @Published var currentCelebration: AchievementCelebration?
 
+    // Unified Progress (merged from UnifiedProgressManager)
+    @Published var userProgress: UnifiedUserProgress
+
     // MARK: - Dependencies
     private weak var focusBlockManager: FocusBlockManager?
     private let goalManager = GoalManager.shared
     private let streakManager = StreakManager.shared
+    private let xpSystem = XPLevelSystem.shared
     private var cancellables = Set<AnyCancellable>()
 
     // MARK: - UserDefaults Keys
@@ -32,8 +36,10 @@ class AchievementProgressManager: ObservableObject {
 
     // MARK: - Initialization
     private init() {
+        self.userProgress = UnifiedUserProgress()
         loadAchievements()
         setupObservers()
+        updateUnifiedProgress()
 
         // Check for new achievements on init
         DispatchQueue.main.async {
@@ -59,6 +65,7 @@ class AchievementProgressManager: ObservableObject {
         goalManager.$selectedGoals
             .sink { [weak self] _ in
                 self?.checkAllAchievements()
+                self?.updateUnifiedProgress()
             }
             .store(in: &cancellables)
 
@@ -66,6 +73,27 @@ class AchievementProgressManager: ObservableObject {
         streakManager.$currentStreak
             .sink { [weak self] _ in
                 self?.checkAllAchievements()
+                self?.updateUnifiedProgress()
+            }
+            .store(in: &cancellables)
+
+        // Listen for XP system changes (unified progress)
+        xpSystem.$userProgress
+            .sink { [weak self] _ in
+                self?.updateUnifiedProgress()
+            }
+            .store(in: &cancellables)
+
+        // Listen for achievement changes (unified progress)
+        $primaryAchievements
+            .sink { [weak self] _ in
+                self?.updateUnifiedProgress()
+            }
+            .store(in: &cancellables)
+
+        $supportingAchievements
+            .sink { [weak self] _ in
+                self?.updateUnifiedProgress()
             }
             .store(in: &cancellables)
     }
@@ -460,7 +488,146 @@ class AchievementProgressManager: ObservableObject {
             unlockedFeatures: getUnlockedFeatures().count
         )
     }
+
+    // MARK: - Unified Progress Methods (merged from UnifiedProgressManager)
+
+    /// Update unified progress by aggregating all system data
+    private func updateUnifiedProgress() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+
+            // Update XP and Level info
+            self.userProgress.currentLevel = self.xpSystem.userProgress.currentLevel
+            self.userProgress.currentXP = self.xpSystem.userProgress.currentXP
+            self.userProgress.xpToNextLevel = self.xpSystem.userProgress.xpToNextLevel
+            self.userProgress.progressToNextLevel = self.xpSystem.userProgress.progressToNextLevel
+            self.userProgress.levelName = self.xpSystem.getCurrentLevel().name
+            self.userProgress.levelColor = self.xpSystem.getCurrentLevel().colorValue
+
+            // Update Achievement info
+            self.userProgress.primaryAchievements = self.primaryAchievements
+            self.userProgress.supportingAchievements = self.supportingAchievements
+            self.userProgress.activePrimaryGoals = self.getActivePrimaryGoals()
+            self.userProgress.activeSupportingTools = self.getActiveSupportingTools()
+
+            // Update Streak info
+            self.userProgress.currentStreak = self.streakManager.currentStreak
+            self.userProgress.streakBonus = self.getStreakBonus()
+
+            // Update Learning Journey info
+            self.userProgress.learningStage = self.learningStage
+            self.userProgress.learningProgress = self.getLearningProgress()
+
+            // Update overall progress summary
+            self.userProgress.overallProgress = self.calculateOverallProgress()
+        }
+    }
+
+    private func getActivePrimaryGoals() -> [UnifiedGoalProgress] {
+        return goalManager.selectedGoals.compactMap { goal in
+            guard let progress = goalManager.goalProgresses[goal] else { return nil }
+
+            let improvementPercentage = progress.calculateProgressPercentage()
+            let isBaselineEstablished = progress.baselineEstablished
+
+            return UnifiedGoalProgress(
+                goal: goal,
+                progress: Double(improvementPercentage),
+                isBaselineEstablished: isBaselineEstablished,
+                currentValue: progress.currentMetrics?.energyOptimizationScore ?? 0,
+                baselineValue: progress.baselineMetrics?.energyOptimizationScore ?? 0
+            )
+        }
+    }
+
+    private func getActiveSupportingTools() -> [UnifiedToolProgress] {
+        var tools: [UnifiedToolProgress] = []
+
+        // Data Quality Master - simplified calculation
+        tools.append(UnifiedToolProgress(
+            tool: .dataQuality,
+            progress: 50.0, // Placeholder - will be calculated properly when integrated
+            currentValue: 5,
+            targetValue: 10
+        ))
+
+        // Consistency Builder (Streak)
+        tools.append(UnifiedToolProgress(
+            tool: .consistency,
+            progress: min(100.0, Double(streakManager.currentStreak) / 7.0 * 100.0),
+            currentValue: streakManager.currentStreak,
+            targetValue: 7
+        ))
+
+        // Energy Optimizer - simplified calculation
+        tools.append(UnifiedToolProgress(
+            tool: .energyOptimizer,
+            progress: 60.0, // Placeholder - will be calculated properly when integrated
+            currentValue: 60,
+            targetValue: 80
+        ))
+
+        // System Master (Learning stage)
+        let learningProgress = getLearningProgress()
+        tools.append(UnifiedToolProgress(
+            tool: .systemMaster,
+            progress: learningProgress,
+            currentValue: Int(learningProgress),
+            targetValue: 100
+        ))
+
+        return tools
+    }
+
+    private func getStreakBonus() -> Double {
+        // Streak bonus: 1.0x base, +0.1x per day, max 2.0x
+        return min(2.0, 1.0 + Double(streakManager.currentStreak) * 0.1)
+    }
+
+    private func getLearningProgress() -> Double {
+        // Calculate learning progress based on current stage
+        switch learningStage {
+        case .newcomer: return 0.0
+        case .beginner: return 20.0
+        case .intermediate: return 40.0
+        case .advanced: return 70.0
+        case .expert: return 100.0
+        }
+    }
+
+    private func calculateOverallProgress() -> Double {
+        // Weighted average of all progress components
+        let xpProgress = userProgress.progressToNextLevel * 0.3
+        let goalProgress = userProgress.activePrimaryGoals.isEmpty ? 0.0 :
+            userProgress.activePrimaryGoals.map { $0.progress }.reduce(0, +) / Double(userProgress.activePrimaryGoals.count) * 0.4
+        let toolProgress = userProgress.activeSupportingTools.isEmpty ? 0.0 :
+            userProgress.activeSupportingTools.map { $0.progress }.reduce(0, +) / Double(userProgress.activeSupportingTools.count) * 0.2
+        let learningProgress = userProgress.learningProgress * 0.1
+
+        return xpProgress + goalProgress + toolProgress + learningProgress
+    }
+
+    func refreshProgress() {
+        updateUnifiedProgress()
+    }
+
+    func getNextMilestone() -> String {
+        // Return the next closest milestone across all systems
+        if userProgress.xpToNextLevel <= 50 {
+            return "\(userProgress.xpToNextLevel) XP to Level \(userProgress.currentLevel + 1)"
+        } else if let nextGoal = userProgress.activePrimaryGoals.first(where: { $0.progress < 100 }) {
+            return "\(Int(100 - nextGoal.progress))% to complete \(nextGoal.goal.rawValue)"
+        } else if let nextTool = userProgress.activeSupportingTools.first(where: { $0.progress < 100 }) {
+            return "\(nextTool.targetValue - nextTool.currentValue) more for \(nextTool.tool.displayName)"
+        } else {
+            return "Continue your journey!"
+        }
+    }
 }
+
+// NOTE: Progress models (UnifiedUserProgress, UnifiedGoalProgress, UnifiedToolProgress, SupportingAchievementType extension)
+// are still defined in UnifiedProgressManager.swift and shared between both managers during Session 2.
+// In Session 3, we'll move these models here after deleting UnifiedProgressManager.
 
 // NOTE: Achievement models (Achievement protocol, PrimaryAchievement, SupportingAchievement, etc.)
 // are defined in UnifiedAchievementManager.swift and shared between both managers during migration.
