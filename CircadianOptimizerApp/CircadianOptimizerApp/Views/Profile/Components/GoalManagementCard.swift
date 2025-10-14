@@ -203,7 +203,7 @@ struct AchievementMilestoneMarkers: View {
     let progress: Int
     let geometry: GeometryProxy
     let goal: UserGoal
-    @ObservedObject private var achievementManager = UnifiedAchievementManager.shared
+    @ObservedObject private var achievementManager = AchievementProgressManager.shared
     
     var body: some View {
         HStack(spacing: 0) {

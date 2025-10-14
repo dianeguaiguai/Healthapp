@@ -4,7 +4,7 @@ import SwiftUI
 /// Single card that displays all user progression in a clear, hierarchical manner
 /// Replaces multiple overlapping cards with one cohesive view
 struct UnifiedProgressCard: View {
-    @ObservedObject private var progressManager = UnifiedProgressManager.shared
+    @ObservedObject private var progressManager = AchievementProgressManager.shared
     @State private var showingDetailView = false
     
     var body: some View {
@@ -44,7 +44,7 @@ struct UnifiedProgressCard: View {
 
 // MARK: - Level Header Section
 struct LevelHeaderSection: View {
-    @ObservedObject private var progressManager = UnifiedProgressManager.shared
+    @ObservedObject private var progressManager = AchievementProgressManager.shared
     
     var body: some View {
         HStack(spacing: 20) {
@@ -114,7 +114,7 @@ struct LevelHeaderSection: View {
 
 // MARK: - Primary Goals Section
 struct PrimaryGoalsSection: View {
-    @ObservedObject private var progressManager = UnifiedProgressManager.shared
+    @ObservedObject private var progressManager = AchievementProgressManager.shared
     
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -157,7 +157,7 @@ struct PrimaryGoalsSection: View {
 
 // MARK: - Supporting Tools Section
 struct SupportingToolsSection: View {
-    @ObservedObject private var progressManager = UnifiedProgressManager.shared
+    @ObservedObject private var progressManager = AchievementProgressManager.shared
     
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -200,7 +200,7 @@ struct SupportingToolsSection: View {
 
 // MARK: - Streak Section
 struct StreakAndLearningSection: View {
-    @ObservedObject private var progressManager = UnifiedProgressManager.shared
+    @ObservedObject private var progressManager = AchievementProgressManager.shared
     
     var body: some View {
         HStack {
@@ -235,7 +235,7 @@ struct StreakAndLearningSection: View {
 
 // MARK: - Next Milestone Section
 struct NextMilestoneSection: View {
-    @ObservedObject private var progressManager = UnifiedProgressManager.shared
+    @ObservedObject private var progressManager = AchievementProgressManager.shared
     
     var body: some View {
         HStack {
@@ -370,7 +370,7 @@ extension LearningJourneyStage {
 
 // MARK: - Unified Progress Detail View
 struct UnifiedProgressDetailView: View {
-    @ObservedObject private var progressManager = UnifiedProgressManager.shared
+    @ObservedObject private var progressManager = AchievementProgressManager.shared
     @Environment(\.dismiss) private var dismiss
     
     var body: some View {
@@ -413,7 +413,7 @@ struct UnifiedProgressDetailView: View {
 
 // MARK: - Detail Sections (Simplified for now)
 struct LevelDetailSection: View {
-    @ObservedObject private var progressManager = UnifiedProgressManager.shared
+    @ObservedObject private var progressManager = AchievementProgressManager.shared
     
     var body: some View {
         CardView {
@@ -440,7 +440,7 @@ struct LevelDetailSection: View {
 }
 
 struct PrimaryGoalsDetailSection: View {
-    @ObservedObject private var progressManager = UnifiedProgressManager.shared
+    @ObservedObject private var progressManager = AchievementProgressManager.shared
     
     var body: some View {
         CardView {
@@ -459,7 +459,7 @@ struct PrimaryGoalsDetailSection: View {
 }
 
 struct SupportingToolsDetailSection: View {
-    @ObservedObject private var progressManager = UnifiedProgressManager.shared
+    @ObservedObject private var progressManager = AchievementProgressManager.shared
     
     var body: some View {
         CardView {
@@ -478,7 +478,7 @@ struct SupportingToolsDetailSection: View {
 }
 
 struct StreakDetailSection: View {
-    @ObservedObject private var progressManager = UnifiedProgressManager.shared
+    @ObservedObject private var progressManager = AchievementProgressManager.shared
     
     var body: some View {
         CardView {
@@ -500,7 +500,7 @@ struct StreakDetailSection: View {
 }
 
 struct LearningJourneyDetailSection: View {
-    @ObservedObject private var progressManager = UnifiedProgressManager.shared
+    @ObservedObject private var progressManager = AchievementProgressManager.shared
     
     var body: some View {
         CardView {

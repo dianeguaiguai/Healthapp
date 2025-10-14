@@ -5,7 +5,7 @@ import SwiftUI
 /// Displays prominently in the Home tab to motivate continued engagement
 struct AchievementProgressBanner: View {
     @EnvironmentObject var focusBlockManager: FocusBlockManager
-    @ObservedObject private var achievementManager = UnifiedAchievementManager.shared
+    @ObservedObject private var achievementManager = AchievementProgressManager.shared
     @ObservedObject private var goalManager = GoalManager.shared
     @State private var showingAchievementGallery = false
     
@@ -223,7 +223,7 @@ struct AchievementProgressBanner: View {
 struct AchievementGalleryView: View {
     @Environment(\.dismiss) var dismiss
     @EnvironmentObject var focusBlockManager: FocusBlockManager
-    @ObservedObject private var achievementManager = UnifiedAchievementManager.shared
+    @ObservedObject private var achievementManager = AchievementProgressManager.shared
     @ObservedObject private var goalManager = GoalManager.shared
     
     var body: some View {
@@ -294,7 +294,7 @@ struct AchievementGalleryView: View {
 // MARK: - Goal Achievement Section
 struct GoalAchievementSection: View {
     let goal: UserGoal
-    @ObservedObject private var achievementManager = UnifiedAchievementManager.shared
+    @ObservedObject private var achievementManager = AchievementProgressManager.shared
     @ObservedObject private var goalManager = GoalManager.shared
     
     var body: some View {
@@ -338,7 +338,7 @@ struct GoalAchievementSection: View {
 struct GoalMilestoneRow: View {
     let goal: UserGoal
     let milestone: Int
-    @ObservedObject private var achievementManager = UnifiedAchievementManager.shared
+    @ObservedObject private var achievementManager = AchievementProgressManager.shared
     @ObservedObject private var goalManager = GoalManager.shared
     
     var body: some View {
@@ -388,7 +388,7 @@ struct GoalMilestoneRow: View {
 // MARK: - Supporting Achievement Section
 struct SupportingAchievementSection: View {
     @EnvironmentObject var focusBlockManager: FocusBlockManager
-    @ObservedObject private var achievementManager = UnifiedAchievementManager.shared
+    @ObservedObject private var achievementManager = AchievementProgressManager.shared
     
     var body: some View {
         VStack(spacing: 12) {

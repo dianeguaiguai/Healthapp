@@ -166,7 +166,7 @@ struct AchievementCelebrationView: View {
 
 // MARK: - Achievement Celebration Overlay
 struct AchievementCelebrationOverlay: View {
-    @ObservedObject private var achievementManager = UnifiedAchievementManager.shared
+    @ObservedObject private var achievementManager = AchievementProgressManager.shared
     
     var body: some View {
         if achievementManager.showCelebration,

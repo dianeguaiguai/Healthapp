@@ -625,10 +625,122 @@ class AchievementProgressManager: ObservableObject {
     }
 }
 
-// NOTE: Progress models (UnifiedUserProgress, UnifiedGoalProgress, UnifiedToolProgress, SupportingAchievementType extension)
-// are still defined in UnifiedProgressManager.swift and shared between both managers during Session 2.
-// In Session 3, we'll move these models here after deleting UnifiedProgressManager.
+// MARK: - Unified User Progress Model
 
-// NOTE: Achievement models (Achievement protocol, PrimaryAchievement, SupportingAchievement, etc.)
-// are defined in UnifiedAchievementManager.swift and shared between both managers during migration.
-// In Session 3, we'll extract these to a separate file or keep them here after deleting UnifiedAchievementManager.
+struct UnifiedUserProgress {
+    // XP and Level
+    var currentLevel: Int = 1
+    var currentXP: Int = 0
+    var xpToNextLevel: Int = 100
+    var progressToNextLevel: Double = 0.0
+    var levelName: String = "Newcomer"
+    var levelColor: Color = .gray
+
+    // Achievements
+    var primaryAchievements: [PrimaryAchievement] = []
+    var supportingAchievements: [SupportingAchievement] = []
+    var activePrimaryGoals: [UnifiedGoalProgress] = []
+    var activeSupportingTools: [UnifiedToolProgress] = []
+
+    // Streak
+    var currentStreak: Int = 0
+    var streakBonus: Double = 1.0
+
+    // Learning Journey
+    var learningStage: LearningJourneyStage = .newcomer
+    var learningProgress: Double = 0.0
+
+    // Overall Progress
+    var overallProgress: Double = 0.0
+}
+
+// MARK: - Unified Goal Progress
+
+struct UnifiedGoalProgress {
+    let goal: UserGoal
+    let progress: Double
+    let isBaselineEstablished: Bool
+    let currentValue: Double
+    let baselineValue: Double
+}
+
+// MARK: - Unified Tool Progress
+
+struct UnifiedToolProgress {
+    let tool: SupportingAchievementType
+    let progress: Double
+    let currentValue: Int
+    let targetValue: Int
+}
+
+// MARK: - Achievement Models
+
+protocol Achievement: Identifiable, Codable {
+    var id: String { get }
+    var title: String { get }
+    var description: String { get }
+    var progress: Double { get }
+    var isUnlocked: Bool { get }
+    var unlockedAt: Date { get }
+    var unlocksFeature: String? { get }
+}
+
+struct PrimaryAchievement: Achievement {
+    let id: String
+    let type: PrimaryAchievementType
+    let title: String
+    let description: String
+    let progress: Double
+    let isUnlocked: Bool
+    let unlockedAt: Date
+    let unlocksFeature: String?
+}
+
+struct SupportingAchievement: Achievement {
+    let id: String
+    let type: SupportingAchievementType
+    let title: String
+    let description: String
+    let progress: Double
+    let isUnlocked: Bool
+    let unlockedAt: Date
+    let unlocksFeature: String?
+}
+
+struct PrimaryAchievementType: Codable {
+    let goal: UserGoal
+
+    init(goal: UserGoal) {
+        self.goal = goal
+    }
+}
+
+enum SupportingAchievementType: String, Codable {
+    case dataQuality = "data_quality"
+    case consistency = "consistency"
+    case energyOptimizer = "energy_optimizer"
+    case systemMaster = "system_master"
+}
+
+extension SupportingAchievementType {
+    var displayName: String {
+        switch self {
+        case .dataQuality: return "Data Quality Master"
+        case .consistency: return "Consistency Builder"
+        case .energyOptimizer: return "Energy Optimizer"
+        case .systemMaster: return "System Master"
+        }
+    }
+}
+
+struct AchievementCelebration {
+    let achievement: any Achievement
+    let timestamp: Date
+}
+
+struct AchievementSummary {
+    let primaryAchievements: Int
+    let supportingAchievements: Int
+    let learningStage: LearningJourneyStage
+    let unlockedFeatures: Int
+}

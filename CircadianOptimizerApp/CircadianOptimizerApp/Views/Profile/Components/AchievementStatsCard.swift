@@ -498,7 +498,7 @@ struct DetailStatBox: View {
 // MARK: - Achievement Progress Section
 struct AchievementProgressSection: View {
     @EnvironmentObject var focusBlockManager: FocusBlockManager
-    @ObservedObject private var achievementManager = UnifiedAchievementManager.shared
+    @ObservedObject private var achievementManager = AchievementProgressManager.shared
     @ObservedObject private var goalManager = GoalManager.shared
     
     var body: some View {
