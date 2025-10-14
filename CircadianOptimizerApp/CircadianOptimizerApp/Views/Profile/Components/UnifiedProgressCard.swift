@@ -261,36 +261,38 @@ struct NextMilestoneSection: View {
 // MARK: - Unified Goal Progress Row
 struct UnifiedGoalProgressRow: View {
     let goalProgress: UnifiedGoalProgress
-    
+
     var body: some View {
-        HStack(spacing: 12) {
-            // Goal Icon
-            Image(systemName: goalProgress.goal.icon)
-                .foregroundColor(goalProgress.goal.color)
-                .font(.subheadline)
-                .frame(width: 20)
-            
-            // Goal Name
-            Text(goalProgress.goal.rawValue)
-                .font(.subheadline)
-                .foregroundColor(.primary)
-                .lineLimit(1)
-            
-            Spacer()
-            
-            // Progress
+        VStack(spacing: 6) {
+            // Top Row: Icon, Name, Percentage
             HStack(spacing: 8) {
-                ProgressView(value: goalProgress.progress, total: 100.0)
-                    .progressViewStyle(LinearProgressViewStyle(tint: goalProgress.goal.color))
-                    .frame(width: 80, height: 6)
-                    .cornerRadius(3)
-                
+                // Goal Icon
+                Image(systemName: goalProgress.goal.icon)
+                    .foregroundColor(goalProgress.goal.color)
+                    .font(.subheadline)
+                    .frame(width: 20)
+
+                // Goal Name (no truncation)
+                Text(goalProgress.goal.rawValue)
+                    .font(.subheadline)
+                    .foregroundColor(.primary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Spacer()
+
+                // Percentage
                 Text("\(Int(goalProgress.progress))%")
                     .font(.caption)
                     .fontWeight(.semibold)
                     .foregroundColor(goalProgress.goal.color)
-                    .frame(width: 35, alignment: .trailing)
             }
+
+            // Bottom Row: Progress Bar (full width)
+            ProgressView(value: goalProgress.progress, total: 100.0)
+                .progressViewStyle(LinearProgressViewStyle(tint: goalProgress.goal.color))
+                .frame(height: 6)
+                .cornerRadius(3)
         }
         .padding(.vertical, 4)
     }
@@ -299,36 +301,38 @@ struct UnifiedGoalProgressRow: View {
 // MARK: - Unified Tool Progress Row
 struct UnifiedToolProgressRow: View {
     let toolProgress: UnifiedToolProgress
-    
+
     var body: some View {
-        HStack(spacing: 12) {
-            // Tool Icon
-            Image(systemName: toolProgress.tool.icon)
-                .foregroundColor(toolProgress.tool.color)
-                .font(.subheadline)
-                .frame(width: 20)
-            
-            // Tool Name
-            Text(toolProgress.tool.displayName)
-                .font(.subheadline)
-                .foregroundColor(.primary)
-                .lineLimit(1)
-            
-            Spacer()
-            
-            // Progress
+        VStack(spacing: 6) {
+            // Top Row: Icon, Name, Percentage
             HStack(spacing: 8) {
-                ProgressView(value: toolProgress.progress, total: 100.0)
-                    .progressViewStyle(LinearProgressViewStyle(tint: toolProgress.tool.color))
-                    .frame(width: 80, height: 6)
-                    .cornerRadius(3)
-                
+                // Tool Icon
+                Image(systemName: toolProgress.tool.icon)
+                    .foregroundColor(toolProgress.tool.color)
+                    .font(.subheadline)
+                    .frame(width: 20)
+
+                // Tool Name (no truncation)
+                Text(toolProgress.tool.displayName)
+                    .font(.subheadline)
+                    .foregroundColor(.primary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Spacer()
+
+                // Percentage
                 Text("\(Int(toolProgress.progress))%")
                     .font(.caption)
                     .fontWeight(.semibold)
                     .foregroundColor(toolProgress.tool.color)
-                    .frame(width: 35, alignment: .trailing)
             }
+
+            // Bottom Row: Progress Bar (full width)
+            ProgressView(value: toolProgress.progress, total: 100.0)
+                .progressViewStyle(LinearProgressViewStyle(tint: toolProgress.tool.color))
+                .frame(height: 6)
+                .cornerRadius(3)
         }
         .padding(.vertical, 4)
     }
