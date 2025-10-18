@@ -153,13 +153,6 @@ struct WeekSummaryCard: View {
                     }
                 }
 
-                Divider()
-                
-                // Activity Performance (integrated)
-                ActivityPerformanceChart(
-                    focusBlockManager: focusBlockManager,
-                    selectedPeriod: selectedPeriod
-                )
             }
             .padding(20)
         }
