@@ -6,7 +6,7 @@ import SwiftUI
 /// Color intensity shows energy level at each time block
 struct EnergyHeatmapCard: View {
     @EnvironmentObject var focusBlockManager: FocusBlockManager
-    let timeRange: CoachView.InsightsTimeRange
+    let timeRangeDays: Int
 
     @State private var selectedCell: HeatmapCell?
     @State private var heatmapData: [[HeatmapCell]] = []
@@ -52,7 +52,7 @@ struct EnergyHeatmapCard: View {
                             .font(.headline)
                             .fontWeight(.semibold)
 
-                        Text("Your energy patterns over \(timeRange.displayName.lowercased())")
+                        Text("Your energy patterns over the past \(timeRangeDays) days")
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
@@ -172,9 +172,6 @@ struct EnergyHeatmapCard: View {
         .onAppear {
             generateHeatmapData()
         }
-        .onChange(of: timeRange) { _, _ in
-            generateHeatmapData()
-        }
         .onChange(of: focusBlockManager.focusBlocks.count) { _, _ in
             generateHeatmapData()
         }
@@ -208,7 +205,7 @@ struct EnergyHeatmapCard: View {
     private func generateHeatmapData() {
         let calendar = Calendar.current
         let endDate = Date()
-        guard let startDate = calendar.date(byAdding: .day, value: -timeRange.days, to: endDate) else { return }
+        guard let startDate = calendar.date(byAdding: .day, value: -timeRangeDays, to: endDate) else { return }
 
         // Get all blocks in time range with energy feedback
         let allBlocks = focusBlockManager.focusBlocks.filter { block in
@@ -229,7 +226,7 @@ struct EnergyHeatmapCard: View {
         }
         
         AppLogger.debug("Energy Heatmap Data Generation:", category: .goals)
-        AppLogger.debug("  Time range: \(timeRange.rawValue) (\(timeRange.days) days)", category: .goals)
+        AppLogger.debug("  Time range: \(timeRangeDays) days", category: .goals)
         AppLogger.debug("  Total blocks with energy: \(allBlocks.count)", category: .goals)
         AppLogger.debug("  Quality blocks (≥\(QualityConfiguration.shared.minimumDurationMinutes) min): \(qualityBlocks.count)", category: .goals)
         AppLogger.debug("  Quality assessment - tier1Eligible: \(qualityAssessment.tier1Eligible)", category: .goals)
@@ -315,10 +312,18 @@ struct LearningStageContextBanner: View {
                     .font(.subheadline)
                     .fontWeight(.bold)
                     .foregroundColor(stageData.color)
-                
+
                 Text("Confidence")
                     .font(.caption2)
                     .foregroundColor(.secondary)
+
+                // Progress to next stage (if not at max)
+                if let nextStage = stageData.nextStageInfo {
+                    Text("\(nextStage.blocksRemaining) to \(nextStage.stageName)")
+                        .font(.caption2)
+                        .foregroundColor(stageData.color)
+                        .padding(.top, 2)
+                }
             }
         }
         .padding(.horizontal, 16)
@@ -342,39 +347,50 @@ struct LearningStageContextBanner: View {
         let description: String
         let color: Color
         let confidence: Int
-        
+        var nextStageInfo: NextStageInfo? = nil
+
         if totalFeedback >= 50 && activeHours >= 12 {
             stage = "Expert"
             description = "Comprehensive energy patterns detected"
             color = .green
             confidence = 95
+            // At max level - no next stage
         } else if totalFeedback >= 20 && activeHours >= 8 {
             stage = "Advanced"
             description = "Strong patterns emerging across time periods"
             color = .purple
             confidence = 85
+            let blocksNeeded = max(0, 50 - totalFeedback)
+            nextStageInfo = NextStageInfo(stageName: "Expert", blocksRemaining: blocksNeeded)
         } else if totalFeedback >= 10 && activeHours >= 5 {
             stage = "Intermediate"
             description = "Building reliable energy insights"
             color = .orange
             confidence = 70
+            let blocksNeeded = max(0, 20 - totalFeedback)
+            nextStageInfo = NextStageInfo(stageName: "Advanced", blocksRemaining: blocksNeeded)
         } else if totalFeedback >= 3 {
             stage = "Beginner"
             description = "Learning your energy patterns"
             color = .blue
             confidence = 50
+            let blocksNeeded = max(0, 10 - totalFeedback)
+            nextStageInfo = NextStageInfo(stageName: "Intermediate", blocksRemaining: blocksNeeded)
         } else {
             stage = "Newcomer"
             description = "Start tracking to unlock insights"
             color = .gray
             confidence = 25
+            let blocksNeeded = max(0, 3 - totalFeedback)
+            nextStageInfo = NextStageInfo(stageName: "Beginner", blocksRemaining: blocksNeeded)
         }
-        
+
         return StageData(
             stage: stage,
             description: description,
             color: color,
-            confidence: confidence
+            confidence: confidence,
+            nextStageInfo: nextStageInfo
         )
     }
 }
@@ -384,13 +400,19 @@ struct StageData {
     let description: String
     let color: Color
     let confidence: Int
+    let nextStageInfo: NextStageInfo?
+}
+
+struct NextStageInfo {
+    let stageName: String
+    let blocksRemaining: Int
 }
 
 // MARK: - Preview
 struct EnergyHeatmapCard_Previews: PreviewProvider {
     static var previews: some View {
         ScrollView {
-            EnergyHeatmapCard(timeRange: .week)
+            EnergyHeatmapCard(timeRangeDays: 7)
                 .environmentObject(FocusBlockManager())
         }
         .background(Color(.systemGroupedBackground))

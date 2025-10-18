@@ -16,6 +16,9 @@ struct MainAppView: View {
     @StateObject private var energyScoringEngine: EnergyScoringEngine
     @StateObject private var feedbackManager = FeedbackManager()
 
+    // Coach action handler for smart suggestions
+    @StateObject private var coachActionHandler = CoachActionHandler()
+
     @Environment(\.colorScheme) var colorScheme
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("isDarkMode") private var isDarkMode = false
@@ -73,12 +76,24 @@ struct MainAppView: View {
 
                 // Content
                 TabView(selection: $selectedTab) {
-                    HomeView(locationManager: locationManager, healthKitManager: healthKitManager, focusBlockManager: focusBlockManager, selectedTab: $selectedTab, energyDisplayMode: energyDisplayMode)
-                        .tag(Tab.home)
+                    HomeView(
+                        locationManager: locationManager,
+                        healthKitManager: healthKitManager,
+                        focusBlockManager: focusBlockManager,
+                        selectedTab: $selectedTab,
+                        energyDisplayMode: energyDisplayMode,
+                        coachActionHandler: coachActionHandler,
+                        onShowBlockCreator: { showFocusBlockCreator = true }
+                    )
+                    .tag(Tab.home)
 
                     // Phase 4: Uses @EnvironmentObject for focusBlockManager
-                    ScheduleView(calendarManager: calendarManager, energyDisplayMode: energyDisplayMode)
-                        .tag(Tab.schedule)
+                    ScheduleView(
+                        calendarManager: calendarManager,
+                        energyDisplayMode: energyDisplayMode,
+                        coachActionHandler: coachActionHandler
+                    )
+                    .tag(Tab.schedule)
 
                     // .create tab shows previous tab content while action sheet is presented
                     Group {
@@ -86,11 +101,23 @@ struct MainAppView: View {
                             // Show the previous tab's content
                             switch previousTab {
                             case .home:
-                                HomeView(locationManager: locationManager, healthKitManager: healthKitManager, focusBlockManager: focusBlockManager, selectedTab: $selectedTab, energyDisplayMode: energyDisplayMode)
+                                HomeView(
+                                    locationManager: locationManager,
+                                    healthKitManager: healthKitManager,
+                                    focusBlockManager: focusBlockManager,
+                                    selectedTab: $selectedTab,
+                                    energyDisplayMode: energyDisplayMode,
+                                    coachActionHandler: coachActionHandler,
+                                    onShowBlockCreator: { showFocusBlockCreator = true }
+                                )
                             case .schedule:
-                                ScheduleView(calendarManager: calendarManager, energyDisplayMode: energyDisplayMode)
-                            case .coach:
-                                CoachView(energyDisplayMode: energyDisplayMode)
+                                ScheduleView(
+                                    calendarManager: calendarManager,
+                                    energyDisplayMode: energyDisplayMode,
+                                    coachActionHandler: coachActionHandler
+                                )
+                            case .insights:
+                                InsightsView(energyDisplayMode: energyDisplayMode)
                             case .profile:
                                 ProfileView(focusBlockManager: focusBlockManager, healthKitManager: healthKitManager)
                                     .environmentObject(focusBlockManager)
@@ -104,8 +131,8 @@ struct MainAppView: View {
                     .tag(Tab.create)
 
                     // Phase 4: Uses @EnvironmentObject for focusBlockManager
-                    CoachView(energyDisplayMode: energyDisplayMode)
-                        .tag(Tab.coach)
+                    InsightsView(energyDisplayMode: energyDisplayMode)
+                        .tag(Tab.insights)
 
                     ProfileView(focusBlockManager: focusBlockManager, healthKitManager: healthKitManager)
                         .environmentObject(focusBlockManager)
@@ -344,9 +371,21 @@ struct MainAppView: View {
             context = .noActiveBlock
         }
 
+        // Check for pending coach action context
+        let preselectedType = coachActionHandler.pendingBlockCreation?.activity
+        let preferredStartTime = coachActionHandler.pendingBlockCreation?.time
+
+        // Clear the pending context after consuming it
+        if coachActionHandler.pendingBlockCreation != nil {
+            // Defer clearing to allow sheet to read values
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                coachActionHandler.clearPendingContext()
+            }
+        }
+
         return SmartFocusBlockCreatorConfig(
-            preselectedType: nil,
-            preferredStartTime: nil,
+            preselectedType: preselectedType,
+            preferredStartTime: preferredStartTime,
             source: .user,
             context: context,
             flow: flow

@@ -32,7 +32,7 @@ enum Tab: String, CaseIterable {
     case home = "Home"
     case schedule = "Schedule"
     case create = "Create"
-    case coach = "Coach"
+    case insights = "Insights"
     case profile = "Profile"
 
     var icon: String {
@@ -40,7 +40,7 @@ enum Tab: String, CaseIterable {
         case .home: return "house.fill"
         case .schedule: return "calendar"
         case .create: return "plus.circle.fill"
-        case .coach: return "person.badge.plus"
+        case .insights: return "chart.line.uptrend.xyaxis"
         case .profile: return "person.fill"
         }
     }

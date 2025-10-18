@@ -6,7 +6,7 @@ import SwiftUI
 struct WeeklyProgressCard: View {
     @EnvironmentObject var focusBlockManager: FocusBlockManager
     @ObservedObject var streakManager = StreakManager.shared
-    let timeRange: CoachView.InsightsTimeRange
+    let timeRangeDays: Int
 
     @State private var weeklyData: WeeklyData?
 
@@ -85,59 +85,63 @@ struct WeeklyProgressCard: View {
                         Divider()
 
                         // Best Performance
-                        VStack(alignment: .leading, spacing: 12) {
-                            HStack(spacing: 8) {
-                                Image(systemName: "star.fill")
-                                    .font(.caption)
-                                    .foregroundColor(.yellow)
+                        HStack(spacing: 12) {
+                            Image(systemName: "star.fill")
+                                .font(.title3)
+                                .foregroundColor(.yellow)
+                                .frame(width: 28)
 
+                            VStack(alignment: .leading, spacing: 8) {
                                 Text("Best Performance")
                                     .font(.subheadline)
                                     .fontWeight(.semibold)
-                            }
 
-                            HStack(spacing: 16) {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text("Day")
-                                        .font(.caption2)
-                                        .foregroundColor(.secondary)
-                                        .textCase(.uppercase)
+                                HStack(spacing: 16) {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text("DAY")
+                                            .font(.caption2)
+                                            .foregroundColor(.secondary)
 
-                                    Text(data.bestDay)
-                                        .font(.subheadline)
-                                        .fontWeight(.medium)
-                                }
+                                        Text(data.bestDay)
+                                            .font(.subheadline)
+                                            .fontWeight(.medium)
+                                    }
 
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text("Time")
-                                        .font(.caption2)
-                                        .foregroundColor(.secondary)
-                                        .textCase(.uppercase)
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text("TIME")
+                                            .font(.caption2)
+                                            .foregroundColor(.secondary)
 
-                                    Text(data.bestTime)
-                                        .font(.subheadline)
-                                        .fontWeight(.medium)
+                                        Text(data.bestTime)
+                                            .font(.subheadline)
+                                            .fontWeight(.medium)
+                                    }
                                 }
                             }
+
+                            Spacer()
                         }
 
                         Divider()
 
                         // Next Week Preview
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack(spacing: 8) {
-                                Image(systemName: "calendar")
-                                    .font(.caption)
-                                    .foregroundColor(.blue)
+                        HStack(spacing: 12) {
+                            Image(systemName: "calendar")
+                                .font(.title3)
+                                .foregroundColor(.blue)
+                                .frame(width: 28)
 
+                            VStack(alignment: .leading, spacing: 6) {
                                 Text("Next Week Preview")
                                     .font(.subheadline)
                                     .fontWeight(.semibold)
+
+                                Text("Peak hours: \(data.nextWeekPeakHours)")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
                             }
 
-                            Text("Peak hours: \(data.nextWeekPeakHours)")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
+                            Spacer()
                         }
                     }
                 } else {
@@ -155,7 +159,6 @@ struct WeeklyProgressCard: View {
             }
             .padding(20)
         }
-        .padding(.horizontal, 24)
         .onAppear {
             generateWeeklyData()
         }
@@ -167,18 +170,14 @@ struct WeeklyProgressCard: View {
     // MARK: - Helper Methods
 
     private func getPeriodTitle() -> String {
-        switch timeRange {
-        case .week: return "Week in Review"
-        case .month: return "Month in Review"
-        case .threeMonths: return "Quarter in Review"
-        }
+        return "Week in Review"
     }
 
     private func getPeriodDateRange() -> String {
         let calendar = Calendar.current
         let now = Date()
         let endDate = now
-        let startDate = calendar.date(byAdding: .day, value: -timeRange.days, to: endDate) ?? endDate
+        let startDate = calendar.date(byAdding: .day, value: -timeRangeDays, to: endDate) ?? endDate
 
         let formatter = DateFormatter()
         formatter.dateFormat = "MMM d"
@@ -187,11 +186,7 @@ struct WeeklyProgressCard: View {
     }
 
     private func getGoalBlocksForPeriod() -> Int {
-        switch timeRange {
-        case .week: return 20 // Weekly goal
-        case .month: return 80 // Monthly goal (4 weeks * 20)
-        case .threeMonths: return 240 // Quarterly goal (3 months * 80)
-        }
+        return 20 // Weekly goal
     }
 
     private func getBlocksSubtitle(data: WeeklyData) -> String {
@@ -224,7 +219,7 @@ struct WeeklyProgressCard: View {
         let calendar = Calendar.current
         let now = Date()
         let endDate = now
-        let startDate = calendar.date(byAdding: .day, value: -timeRange.days, to: endDate) ?? endDate
+        let startDate = calendar.date(byAdding: .day, value: -timeRangeDays, to: endDate) ?? endDate
 
         // Get current period's blocks
         let currentPeriodBlocks = focusBlockManager.focusBlocks.filter { block in
@@ -234,7 +229,7 @@ struct WeeklyProgressCard: View {
         }
 
         // Get previous period's blocks for comparison
-        let previousPeriodStart = calendar.date(byAdding: .day, value: -timeRange.days, to: startDate) ?? startDate
+        let previousPeriodStart = calendar.date(byAdding: .day, value: -timeRangeDays, to: startDate) ?? startDate
 
         let previousPeriodBlocks = focusBlockManager.focusBlocks.filter { block in
             block.startTime >= previousPeriodStart &&
@@ -397,7 +392,7 @@ struct StatRow: View {
 struct WeeklyProgressCard_Previews: PreviewProvider {
     static var previews: some View {
         ScrollView {
-            WeeklyProgressCard(timeRange: .week)
+            WeeklyProgressCard(timeRangeDays: 7)
                 .environmentObject(FocusBlockManager())
         }
         .background(Color(.systemGroupedBackground))

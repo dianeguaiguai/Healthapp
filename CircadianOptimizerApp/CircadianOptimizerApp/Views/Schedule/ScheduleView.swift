@@ -7,6 +7,7 @@ struct ScheduleView: View {
     // Phase 4: Use @EnvironmentObject instead of prop drilling
     @EnvironmentObject var focusBlockManager: FocusBlockManager
     let energyDisplayMode: Bool // false = TCM, true = Smart
+    @ObservedObject var coachActionHandler: CoachActionHandler
     @State private var currentTime = Date()
     @State private var selectedDay = 0 // 0 = Today, 1 = Tomorrow
     @State private var showingClockView = false
@@ -166,7 +167,8 @@ struct ScheduleView: View {
                                 ScheduleItemView(
                                     item: item,
                                     currentTime: currentTime,
-                                    energyDisplayMode: energyDisplayMode
+                                    energyDisplayMode: energyDisplayMode,
+                                    needsOptimization: isBlockPendingOptimization(item.id)
                                 )
                             }
                         }
@@ -195,7 +197,23 @@ struct ScheduleView: View {
         }
         .onAppear {
             loadDismissedConflicts()
+
+            // Clear optimization context after a short delay (user has seen the highlights)
+            if coachActionHandler.pendingOptimization != nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
+                    coachActionHandler.clearPendingContext()
+                }
+            }
         }
+    }
+
+    // MARK: - Optimization Highlighting
+
+    /// Check if a schedule item needs optimization (from coach action)
+    private func isBlockPendingOptimization(_ itemId: String) -> Bool {
+        guard let pendingBlocks = coachActionHandler.pendingOptimization else { return false }
+        guard let uuid = UUID(uuidString: itemId) else { return false }
+        return pendingBlocks.contains(uuid)
     }
 
     // MARK: - Tomorrow Planning Config

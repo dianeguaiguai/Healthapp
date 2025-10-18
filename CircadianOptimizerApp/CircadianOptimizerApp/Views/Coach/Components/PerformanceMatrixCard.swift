@@ -6,7 +6,7 @@ import SwiftUI
 /// Color coding: Green = high performance, Red = poor
 struct PerformanceMatrixCard: View {
     @EnvironmentObject var focusBlockManager: FocusBlockManager
-    let timeRange: CoachView.InsightsTimeRange
+    let timeRangeDays: Int
 
     @State private var matrixData: [ActivityPerformance] = []
 
@@ -100,16 +100,36 @@ struct PerformanceMatrixCard: View {
                 UserContributionBanner()
 
                 if matrixData.isEmpty {
-                    // Empty state
+                    // Empty state with progress
+                    let totalBlocks = focusBlockManager.focusBlocks.filter { !$0.wasStoppedEarly }.count
+                    let minimumBlocksNeeded = 3
+
                     VStack(spacing: 12) {
                         Image(systemName: "chart.bar.doc.horizontal")
                             .font(.largeTitle)
                             .foregroundColor(.secondary.opacity(0.5))
 
-                        Text("Complete 3+ blocks per activity to unlock insights")
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
-                            .multilineTextAlignment(.center)
+                        if totalBlocks > 0 {
+                            Text("Complete \(minimumBlocksNeeded - totalBlocks) more block\(minimumBlocksNeeded - totalBlocks == 1 ? "" : "s") per activity for performance insights")
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                                .multilineTextAlignment(.center)
+
+                            Text("You've completed \(totalBlocks) block\(totalBlocks == 1 ? "" : "s") so far - keep going!")
+                                .font(.caption)
+                                .foregroundColor(.emeraldGreen)
+                                .multilineTextAlignment(.center)
+                        } else {
+                            Text("Complete 3+ blocks per activity to unlock insights")
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                                .multilineTextAlignment(.center)
+
+                            Text("Start your first focus block to begin tracking")
+                                .font(.caption)
+                                .foregroundColor(.blue)
+                                .multilineTextAlignment(.center)
+                        }
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 40)
@@ -202,9 +222,6 @@ struct PerformanceMatrixCard: View {
         .onAppear {
             generateMatrixData()
         }
-        .onChange(of: timeRange) { _, _ in
-            generateMatrixData()
-        }
         .onChange(of: focusBlockManager.focusBlocks.count) { _, _ in
             generateMatrixData()
         }
@@ -215,7 +232,7 @@ struct PerformanceMatrixCard: View {
     private func generateMatrixData() {
         let calendar = Calendar.current
         let endDate = Date()
-        guard let startDate = calendar.date(byAdding: .day, value: -timeRange.days, to: endDate) else { return }
+        guard let startDate = calendar.date(byAdding: .day, value: -timeRangeDays, to: endDate) else { return }
 
         // Get completed blocks with energy ratings in time range
         let blocks = focusBlockManager.focusBlocks.filter { block in
@@ -396,7 +413,7 @@ struct ContributionData {
 struct PerformanceMatrixCard_Previews: PreviewProvider {
     static var previews: some View {
         ScrollView {
-            PerformanceMatrixCard(timeRange: .week)
+            PerformanceMatrixCard(timeRangeDays: 7)
                 .environmentObject(FocusBlockManager())
         }
         .background(Color(.systemGroupedBackground))

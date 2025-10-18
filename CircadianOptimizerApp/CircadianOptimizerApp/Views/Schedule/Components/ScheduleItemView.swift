@@ -7,6 +7,7 @@ struct ScheduleItemView: View {
     // Phase 4: Use @EnvironmentObject instead of prop drilling
     @EnvironmentObject var focusBlockManager: FocusBlockManager
     let energyDisplayMode: Bool // false = TCM, true = Smart
+    var needsOptimization: Bool = false  // Highlight from coach action
     @State private var showingEditSheet = false
     @State private var showingDeleteAlert = false
 
@@ -100,7 +101,17 @@ struct ScheduleItemView: View {
         .opacity(isCompleted ? 0.6 : 1.0)
         .overlay(
             RoundedRectangle(cornerRadius: 16)
-                .stroke(item.isActive ? Color.primaryRed : Color.clear, lineWidth: 2)
+                .stroke(
+                    needsOptimization ? Color.orange : (item.isActive ? Color.primaryRed : Color.clear),
+                    lineWidth: needsOptimization ? 3 : 2
+                )
+        )
+        .background(
+            // Subtle background highlight for optimization-needed blocks
+            needsOptimization ?
+                RoundedRectangle(cornerRadius: 16)
+                    .fill(Color.orange.opacity(0.05))
+                : nil
         )
         .contextMenu {
             if item.type == .focusBlock && !isCompleted {

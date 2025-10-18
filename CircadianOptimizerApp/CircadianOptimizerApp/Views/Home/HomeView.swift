@@ -9,17 +9,25 @@ struct HomeView: View {
     @ObservedObject var milestoneManager = MilestoneManager.shared
     @Binding var selectedTab: Tab
     let energyDisplayMode: Bool // false = TCM, true = Smart
+    @ObservedObject var coachActionHandler: CoachActionHandler
+    let onShowBlockCreator: () -> Void
     @State private var currentTime = Date()
     @State private var greeting = ""
     @State private var showingClockView = false
+    @State private var selectedHomeSection: HomeSection = .now
 
     let timer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
 
+    enum HomeSection: String, CaseIterable {
+        case now = "Now"
+        case whatsNext = "What's Next"
+        case progress = "Progress"
+    }
+
     var body: some View {
         ZStack {
-            ScrollView {
-                VStack(spacing: Spacing.md) {
-                // 1) Header (Greeting + Name) - Same as current version
+            VStack(spacing: 0) {
+                // Header with tab selection
                 VStack(alignment: .leading, spacing: Spacing.sm) {
                     Text("\(greeting), \(getUserName())")
                         .font(.h1)
@@ -27,69 +35,40 @@ struct HomeView: View {
                     Text("Ready to optimize your day?")
                         .font(.bodySecondary)
                         .foregroundColor(.textSecondary)
+
+                    // Section Picker
+                    Picker("Home Section", selection: $selectedHomeSection) {
+                        ForEach(HomeSection.allCases, id: \.self) { section in
+                            Text(section.rawValue)
+                                .tag(section)
+                        }
+                    }
+                    .pickerStyle(SegmentedPickerStyle())
+                    .padding(.top, Spacing.sm)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .screenPadding()
                 .padding(.top, 20)
+                .padding(.bottom, 12)
+                .background(Color(UIColor.systemBackground))
 
-                // 2) Active Context - User can choose to close it (Same as current version)
-                // Morning Briefing Card (Shown 6 AM - 10 AM)
-                if shouldShowMorningBriefing() {
-                    // Phase 4: Uses @EnvironmentObject, no prop drilling needed
-                    MorningBriefingCard()
-                    .screenPadding()
-                }
-
-                // Current Meal Guidance (Context-Aware - Only Shows During Meal Windows)
-                CurrentMealGuidanceCard(currentTime: currentTime)
-                    .screenPadding()
-
-                // Evening Reflection Card (7 PM - 1 AM)
-                if shouldShowEveningReflection() {
-                    // Phase 4: Uses @EnvironmentObject, no prop drilling needed
-                    EveningReflectionCard()
-                        .screenPadding()
-                }
-
-                // 3) Daily Status Card - Energy status + countdown (if active focus block) + learn more links
-                if shouldShowEnergyNowCard() {
-                    // Phase 4: Uses @EnvironmentObject for focusBlockManager
-                    EnergyNowCard(
-                        currentTime: currentTime,
-                        locationManager: locationManager,
-                        healthKitManager: healthKitManager,
-                        energyDisplayMode: energyDisplayMode,
-                        shouldShowMorningBriefing: shouldShowMorningBriefing(),
-                        onNavigateToSchedule: {
-                            selectedTab = .schedule
+                // Content based on selected section
+                ScrollView {
+                    VStack(spacing: Spacing.md) {
+                        switch selectedHomeSection {
+                        case .now:
+                            nowSection
+                        case .whatsNext:
+                            whatsNextSection
+                        case .progress:
+                            progressSection
                         }
-                    )
+                    }
+                    .padding(.top, 12)
+                    .padding(.bottom, 100)
                 }
-
-                
-                // 4) Upcoming Focus Blocks
-                // Shows scheduled focus blocks for today
-                UpcomingFocusBlocksCard(
-                    currentTime: currentTime,
-                    selectedTab: $selectedTab
-                )
-
-                // 5) Energy Alignment - Daily Progress and Feedback
-                // Section 3.5: Quick Feedback Widget (Shows blocks needing feedback)
-                // Phase 2: Uses @EnvironmentObject, no prop drilling needed
-                QuickFeedbackWidget()
-
-                // Section 3.6: Contextual Cards (Sprint 2: Dynamic Coaching)
-                // Proactive coaching cards (max 2) - smart priority ordering
-                // REMOVED: ContextualCardsSection() - Low energy notifications disabled per user request
-
-                // Section 4: Goal Management (Moved from Profile)
-                // Displays user goals and progress
-                GoalManagementCard()
             }
-            .screenPadding()
-            .padding(.bottom, 100)
-            }
+
 
             // Milestone Celebration Overlay
             if milestoneManager.showCelebration, let milestone = milestoneManager.currentMilestone {
@@ -110,6 +89,75 @@ struct HomeView: View {
         .onReceive(timer) { _ in
             currentTime = Date()
             updateGreeting()
+        }
+    }
+
+    // MARK: - Section Views
+
+    private var nowSection: some View {
+        Group {
+            // Morning Briefing Card (Shown 6 AM - 10 AM)
+            if shouldShowMorningBriefing() {
+                MorningBriefingCard()
+                    .screenPadding()
+            }
+
+            // Current Meal Guidance (Context-Aware)
+            CurrentMealGuidanceCard(currentTime: currentTime)
+                .screenPadding()
+
+            // Evening Reflection Card (7 PM - 1 AM)
+            if shouldShowEveningReflection() {
+                EveningReflectionCard()
+                    .screenPadding()
+            }
+
+            // Energy Now Card - Current energy status
+            if shouldShowEnergyNowCard() {
+                EnergyNowCard(
+                    currentTime: currentTime,
+                    locationManager: locationManager,
+                    healthKitManager: healthKitManager,
+                    energyDisplayMode: energyDisplayMode,
+                    shouldShowMorningBriefing: shouldShowMorningBriefing(),
+                    onNavigateToSchedule: {
+                        selectedTab = .schedule
+                    }
+                )
+                .screenPadding()
+            }
+
+            // Smart Suggestion Card - Actionable suggestion based on current context
+            SmartSuggestionCard(
+                selectedTab: $selectedTab,
+                onShowBlockCreator: onShowBlockCreator,
+                actionHandler: coachActionHandler
+            )
+        }
+    }
+
+    private var whatsNextSection: some View {
+        Group {
+            // Upcoming Focus Blocks
+            UpcomingFocusBlocksCard(
+                currentTime: currentTime,
+                selectedTab: $selectedTab
+            )
+            .screenPadding()
+        }
+    }
+
+    private var progressSection: some View {
+        Group {
+            // Goal Management Card
+            GoalManagementCard()
+                .screenPadding()
+
+            // Today at a Glance - Simple today summary
+            TodayAtAGlanceCard(selectedTab: $selectedTab)
+
+            // Quick Feedback Widget
+            QuickFeedbackWidget()
         }
     }
     
