@@ -1,0 +1,686 @@
+//
+//  OptimizationSummaryView.swift
+//  CircadianOptimizerApp
+//
+//  Displays optimization summary with comparison table and visual timeline
+//
+
+import SwiftUI
+
+// MARK: - Data Models for Comparison
+
+struct HealthHabitComparison {
+    let icon: String
+    let label: String
+    let currentValue: String
+    let optimalValue: String
+    let color: Color
+    let hasImprovement: Bool
+}
+
+struct ScheduleComparison {
+    let activities: [OptimizedActivity]
+    let workStartHour: Int
+    let workEndHour: Int
+    let wakeHour: Int
+    let bedHour: Int
+    
+    init(activities: [OptimizedActivity], workStartHour: Int, workEndHour: Int, wakeHour: Int? = nil, bedHour: Int? = nil) {
+        self.activities = activities
+        self.workStartHour = workStartHour
+        self.workEndHour = workEndHour
+        self.wakeHour = wakeHour ?? workStartHour
+        self.bedHour = bedHour ?? workEndHour
+    }
+}
+
+// MARK: - Main View
+
+struct OptimizationSummaryView: View {
+    let healthComparisons: [HealthHabitComparison]
+    let scheduleComparison: ScheduleComparison?
+    let overallImprovement: Double
+    
+    var body: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            // Header with overall improvement
+            OverallImprovementHeader(improvement: overallImprovement)
+            
+            // Health Habits Comparison Table
+            HealthHabitsComparisonTable(comparisons: healthComparisons)
+            
+            // Schedule Timeline (if schedule changes exist)
+            if let schedule = scheduleComparison, !schedule.activities.isEmpty {
+                ScheduleComparisonSection(schedule: schedule)
+            }
+        }
+        .padding(24)
+        .background(Color.white)
+        .cornerRadius(20)
+        .shadow(color: Color.black.opacity(0.1), radius: 10)
+    }
+}
+
+// MARK: - Overall Improvement Header
+
+struct OverallImprovementHeader: View {
+    let improvement: Double
+    
+    var body: some View {
+        HStack(spacing: 16) {
+            // Energy boost circle
+            ZStack {
+                Circle()
+                    .fill(
+                        LinearGradient(
+                            colors: [Color.green.opacity(0.8), Color.green],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .frame(width: 70, height: 70)
+                
+                VStack(spacing: 0) {
+                    Text("+\(Int(improvement))%")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundColor(.white)
+                    Text("Energy")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundColor(.white.opacity(0.9))
+                }
+            }
+            
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Your Personalized Plan")
+                    .font(.title2)
+                    .fontWeight(.bold)
+                
+                Text("Based on your circadian rhythm and habits")
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+            }
+            
+            Spacer()
+        }
+    }
+}
+
+// MARK: - Health Habits Comparison Table
+
+struct HealthHabitsComparisonTable: View {
+    let comparisons: [HealthHabitComparison]
+    
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            // Section header
+            HStack {
+                Image(systemName: "heart.fill")
+                    .foregroundColor(.pink)
+                Text("Health Habits")
+                    .font(.headline)
+                    .fontWeight(.semibold)
+            }
+            
+            // Table header
+            HStack(spacing: 8) {
+                Text("")
+                    .frame(width: 28)
+                Text("")
+                    .frame(width: 70, alignment: .leading)
+                Spacer()
+                Text("Current")
+                    .font(.caption)
+                    .fontWeight(.semibold)
+                    .foregroundColor(.secondary)
+                    .frame(width: 70, alignment: .trailing)
+                Text("Optimal")
+                    .font(.caption)
+                    .fontWeight(.semibold)
+                    .foregroundColor(.green)
+                    .frame(width: 80, alignment: .trailing)
+            }
+            .padding(.horizontal, 8)
+            
+            // Comparison rows
+            ForEach(Array(comparisons.enumerated()), id: \.offset) { _, comparison in
+                HealthHabitRow(comparison: comparison)
+            }
+        }
+        .padding(16)
+        .background(Color.gray.opacity(0.05))
+        .cornerRadius(16)
+    }
+}
+
+struct HealthHabitRow: View {
+    let comparison: HealthHabitComparison
+    
+    var body: some View {
+        HStack(spacing: 8) {
+            // Icon
+            Image(systemName: comparison.icon)
+                .foregroundColor(comparison.color)
+                .frame(width: 28)
+            
+            // Label - fixed width, no wrapping
+            Text(comparison.label)
+                .font(.subheadline)
+                .lineLimit(1)
+                .frame(width: 70, alignment: .leading)
+            
+            Spacer()
+            
+            // Current value
+            Text(comparison.currentValue)
+                .font(.subheadline)
+                .foregroundColor(.secondary)
+                .lineLimit(1)
+                .frame(width: 70, alignment: .trailing)
+            
+            // Optimal value with checkmark
+            HStack(spacing: 4) {
+                Text(comparison.optimalValue)
+                    .font(.subheadline)
+                    .fontWeight(.medium)
+                    .foregroundColor(comparison.hasImprovement ? .green : .primary)
+                    .lineLimit(1)
+                
+                if comparison.hasImprovement {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.caption2)
+                        .foregroundColor(.green)
+                }
+            }
+            .frame(width: 80, alignment: .trailing)
+        }
+        .padding(.vertical, 6)
+        .padding(.horizontal, 8)
+        .background(
+            comparison.hasImprovement ? comparison.color.opacity(0.05) : Color.clear
+        )
+        .cornerRadius(8)
+    }
+}
+
+// MARK: - Schedule Comparison Section
+
+struct ScheduleComparisonSection: View {
+    let schedule: ScheduleComparison
+    
+    /// Activities that actually moved (for Key Changes section)
+    private var activitiesThatMoved: [OptimizedActivity] {
+        schedule.activities.filter { $0.shouldMove }
+    }
+    
+    /// Sort activities by optimized start hour for display
+    private var sortedActivities: [OptimizedActivity] {
+        schedule.activities.sorted { $0.optimizedStartHour < $1.optimizedStartHour }
+    }
+    
+    /// Total number of activities in the schedule
+    private var totalActivities: Int {
+        schedule.activities.count
+    }
+    
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            // Section header
+            HStack {
+                Image(systemName: "calendar")
+                    .foregroundColor(.blue)
+                Text("Schedule Optimization")
+                    .font(.headline)
+                    .fontWeight(.semibold)
+                
+                Spacer()
+                
+                Text("\(totalActivities) activities")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+            
+            if schedule.activities.isEmpty {
+                // No activities
+                HStack {
+                    Image(systemName: "calendar.badge.exclamationmark")
+                        .foregroundColor(.orange)
+                    Text("No activities scheduled")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                }
+                .padding()
+                .frame(maxWidth: .infinity)
+                .background(Color.orange.opacity(0.1))
+                .cornerRadius(12)
+            } else {
+                // Vertical schedule comparison
+                VerticalScheduleComparison(activities: sortedActivities, wakeHour: schedule.wakeHour, bedHour: schedule.bedHour)
+                
+                // Only show Key Changes if there are activities that moved
+                if !activitiesThatMoved.isEmpty {
+                    // Divider
+                    Rectangle()
+                        .fill(Color.gray.opacity(0.2))
+                        .frame(height: 1)
+                        .padding(.vertical, 4)
+                    
+                    // Key changes summary
+                    HStack {
+                        Text("Key Changes")
+                            .font(.subheadline)
+                            .fontWeight(.semibold)
+                            .foregroundColor(.secondary)
+                        
+                        Spacer()
+                        
+                        Text("\(activitiesThatMoved.count) optimized")
+                            .font(.caption)
+                            .foregroundColor(.green)
+                    }
+                    
+                    VStack(spacing: 8) {
+                        ForEach(Array(activitiesThatMoved.prefix(3).enumerated()), id: \.offset) { _, activity in
+                            ScheduleChangeRow(activity: activity)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .background(Color.gray.opacity(0.05))
+        .cornerRadius(16)
+    }
+}
+
+// MARK: - Vertical Schedule Comparison
+
+struct VerticalScheduleComparison: View {
+    let activities: [OptimizedActivity]
+    let wakeHour: Int
+    let bedHour: Int
+    
+    private var displayHours: [Int] {
+        if wakeHour < bedHour {
+            return Array(wakeHour..<bedHour)
+        } else {
+            return Array(wakeHour..<24) + Array(0..<bedHour)
+        }
+    }
+    
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                Text("Time")
+                    .font(.caption)
+                    .fontWeight(.semibold)
+                    .foregroundColor(.secondary)
+                    .frame(width: 50, alignment: .leading)
+                
+                Text("Current")
+                    .font(.caption)
+                    .fontWeight(.semibold)
+                    .foregroundColor(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                
+                Text("Optimized")
+                    .font(.caption)
+                    .fontWeight(.semibold)
+                    .foregroundColor(.green)
+                    .frame(maxWidth: .infinity, alignment: .center)
+            }
+            .padding(.vertical, 8)
+            .padding(.horizontal, 4)
+            .background(Color.gray.opacity(0.1))
+            .cornerRadius(8)
+            
+            ForEach(Array(getTimeSlotRows().enumerated()), id: \.offset) { index, row in
+                TimeSlotRowView(row: row, isEven: index % 2 == 0)
+            }
+        }
+    }
+    
+    private func buildScheduleMaps() -> (current: [Int: OptimizedActivity], optimized: [Int: OptimizedActivity]) {
+        var currentMap: [Int: OptimizedActivity] = [:]
+        var optimizedMap: [Int: OptimizedActivity] = [:]
+        
+        for activity in activities {
+            for i in 0..<activity.durationHours {
+                let hour = (activity.originalStartHour + i) % 24
+                currentMap[hour] = activity
+            }
+            
+            for i in 0..<activity.durationHours {
+                let hour = (activity.optimizedStartHour + i) % 24
+                optimizedMap[hour] = activity
+            }
+        }
+        
+        return (currentMap, optimizedMap)
+    }
+    
+    private func getTimeSlotRows() -> [TimeSlotRow] {
+        let (currentMap, optimizedMap) = buildScheduleMaps()
+        
+        var rows: [TimeSlotRow] = []
+        
+        for hour in displayHours {
+            let currentActivity = currentMap[hour]
+            let optimizedActivity = optimizedMap[hour]
+            
+            let isCurrentStart = currentActivity != nil && currentActivity!.originalStartHour == hour
+            let isOptimizedStart = optimizedActivity != nil && optimizedActivity!.optimizedStartHour == hour
+            
+            rows.append(TimeSlotRow(
+                hour: hour,
+                currentActivity: currentActivity,
+                optimizedActivity: optimizedActivity,
+                isCurrentBlockStart: isCurrentStart,
+                isOptimizedBlockStart: isOptimizedStart
+            ))
+        }
+        
+        return rows
+    }
+}
+
+/// Represents a time slot row with activities from both schedules
+struct TimeSlotRow: Identifiable {
+    let id = UUID()
+    let hour: Int
+    let currentActivity: OptimizedActivity?
+    let optimizedActivity: OptimizedActivity?
+    let isCurrentBlockStart: Bool
+    let isOptimizedBlockStart: Bool
+    
+    var timeLabel: String {
+        formatHour(hour)
+    }
+    
+    private func formatHour(_ hour: Int) -> String {
+        let period = hour >= 12 ? "PM" : "AM"
+        let displayHour = hour == 0 ? 12 : (hour > 12 ? hour - 12 : hour)
+        return "\(displayHour)\(period)"
+    }
+}
+
+struct TimeSlotRowView: View {
+    let row: TimeSlotRow
+    let isEven: Bool
+    
+    var body: some View {
+        HStack(spacing: 0) {
+            // Time column
+            Text(row.timeLabel)
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .frame(width: 50, alignment: .leading)
+            
+            // Current schedule column
+            if let activity = row.currentActivity {
+                ScheduleActivityPill(
+                    activity: activity,
+                    isOptimized: false,
+                    isBlockStart: row.isCurrentBlockStart
+                )
+                .frame(maxWidth: .infinity)
+            } else {
+                Text("—")
+                    .font(.caption)
+                    .foregroundColor(.gray.opacity(0.3))
+                    .frame(maxWidth: .infinity)
+            }
+            
+            // Optimized schedule column
+            if let activity = row.optimizedActivity {
+                ScheduleActivityPill(
+                    activity: activity,
+                    isOptimized: true,
+                    isBlockStart: row.isOptimizedBlockStart
+                )
+                .frame(maxWidth: .infinity)
+            } else {
+                Text("—")
+                    .font(.caption)
+                    .foregroundColor(.gray.opacity(0.3))
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .padding(.vertical, 6)
+        .padding(.horizontal, 4)
+        .background(isEven ? Color.clear : Color.gray.opacity(0.03))
+    }
+}
+
+/// Simple activity pill for schedule comparison - same display for all hours
+struct ScheduleActivityPill: View {
+    let activity: OptimizedActivity
+    let isOptimized: Bool
+    let isBlockStart: Bool  // Kept for API compatibility but not used
+    
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: activity.type.icon)
+                .font(.system(size: 10))
+            Text(activity.type.displayName)
+                .font(.caption)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(
+            RoundedRectangle(cornerRadius: 6)
+                .fill(activity.type.color.opacity(0.15))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 6)
+                .strokeBorder(
+                    isOptimized && activity.shouldMove ? Color.green : Color.clear,
+                    lineWidth: 1.5
+                )
+        )
+        .foregroundColor(activity.type.color)
+    }
+}
+
+// MARK: - Schedule Change Row
+
+struct ScheduleChangeRow: View {
+    let activity: OptimizedActivity
+    
+    var body: some View {
+        HStack(spacing: 12) {
+            // Activity icon
+            Image(systemName: activity.type.icon)
+                .foregroundColor(activity.type.color)
+                .frame(width: 24)
+            
+            // Activity name and reason
+            VStack(alignment: .leading, spacing: 2) {
+                Text(activity.type.displayName)
+                    .font(.subheadline)
+                    .fontWeight(.medium)
+                
+                Text(getSimpleReason())
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+            
+            Spacer()
+            
+            // Time change
+            VStack(alignment: .trailing, spacing: 2) {
+                HStack(spacing: 4) {
+                    Text(formatHour(activity.originalStartHour))
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .strikethrough()
+                    
+                    Image(systemName: "arrow.right")
+                        .font(.system(size: 8))
+                        .foregroundColor(.secondary)
+                    
+                    Text(formatHour(activity.optimizedStartHour))
+                        .font(.caption)
+                        .fontWeight(.semibold)
+                        .foregroundColor(.green)
+                }
+                
+                if activity.improvementPercent > 0 {
+                    Text("+\(Int(activity.improvementPercent))%")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(.green)
+                }
+            }
+        }
+        .padding(.vertical, 8)
+        .padding(.horizontal, 12)
+        .background(activity.type.color.opacity(0.1))
+        .cornerRadius(10)
+    }
+    
+    private func getSimpleReason() -> String {
+        switch activity.type {
+        case .deepWork:
+            return "Peak focus time"
+        case .creative:
+            return "Creativity peaks"
+        case .meeting:
+            return "Social energy high"
+        case .admin:
+            return "Save focus hours"
+        case .learning:
+            return "Better retention"
+        case .exercise:
+            return "Energy boost"
+        case .recovery:
+            return "Natural dip time"
+        default:
+            return ""
+        }
+    }
+    
+    private func formatHour(_ hour: Int) -> String {
+        let period = hour >= 12 ? "PM" : "AM"
+        let displayHour = hour == 0 ? 12 : (hour > 12 ? hour - 12 : hour)
+        return "\(displayHour)\(period)"
+    }
+}
+
+// MARK: - Extensions
+
+extension OnboardingActivityType {
+    var shortName: String {
+        switch self {
+        case .deepWork: return "Focus"
+        case .creative: return "Create"
+        case .meeting: return "Meet"
+        case .admin: return "Admin"
+        case .learning: return "Learn"
+        case .exercise: return "Exercise"
+        case .recovery: return "Rest"
+        case .familyTime: return "Family"
+        case .childcare: return "Kids"
+        case .commute: return "Travel"
+        }
+    }
+}
+
+// MARK: - Preview
+
+struct OptimizationSummaryView_Previews: PreviewProvider {
+    static var previews: some View {
+        ScrollView {
+            OptimizationSummaryView(
+                healthComparisons: [
+                    HealthHabitComparison(
+                        icon: "bed.double.fill",
+                        label: "Sleep",
+                        currentValue: "5.6h",
+                        optimalValue: "8h",
+                        color: .purple,
+                        hasImprovement: true
+                    ),
+                    HealthHabitComparison(
+                        icon: "cup.and.saucer.fill",
+                        label: "Coffee",
+                        currentValue: "7 AM",
+                        optimalValue: "9 AM",
+                        color: .brown,
+                        hasImprovement: true
+                    ),
+                    HealthHabitComparison(
+                        icon: "fork.knife",
+                        label: "Meals",
+                        currentValue: "⭐⭐",
+                        optimalValue: "⭐⭐⭐⭐⭐",
+                        color: .orange,
+                        hasImprovement: true
+                    ),
+                    HealthHabitComparison(
+                        icon: "figure.walk",
+                        label: "Walk",
+                        currentValue: "No",
+                        optimalValue: "Yes",
+                        color: .green,
+                        hasImprovement: true
+                    ),
+                    HealthHabitComparison(
+                        icon: "drop.fill",
+                        label: "Hydration",
+                        currentValue: "1L",
+                        optimalValue: "2L",
+                        color: .blue,
+                        hasImprovement: true
+                    ),
+                    HealthHabitComparison(
+                        icon: "sun.max.fill",
+                        label: "Light",
+                        currentValue: "5 min",
+                        optimalValue: "30 min",
+                        color: .yellow,
+                        hasImprovement: true
+                    )
+                ],
+                scheduleComparison: ScheduleComparison(
+                    activities: [
+                        OptimizedActivity(
+                            type: .deepWork,
+                            originalStartHour: 10,
+                            optimizedStartHour: 9,
+                            durationHours: 2,
+                            improvement: 0.5,
+                            improvementPercent: 38,
+                            reason: "Peak focus time",
+                            isFixed: false
+                        ),
+                        OptimizedActivity(
+                            type: .admin,
+                            originalStartHour: 13,
+                            optimizedStartHour: 14,
+                            durationHours: 1,
+                            improvement: 0.1,
+                            improvementPercent: 8,
+                            reason: "Save peak hours",
+                            isFixed: false
+                        ),
+                        OptimizedActivity(
+                            type: .creative,
+                            originalStartHour: 14,
+                            optimizedStartHour: 13,
+                            durationHours: 2,
+                            improvement: 0.08,
+                            improvementPercent: 6,
+                            reason: "Creativity peaks",
+                            isFixed: false
+                        )
+                    ],
+                    workStartHour: 8,
+                    workEndHour: 18
+                ),
+                overallImprovement: 36.0
+            )
+            .padding()
+        }
+        .background(Color.gray.opacity(0.1))
+    }
+}

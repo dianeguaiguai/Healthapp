@@ -1,0 +1,27 @@
+# Archived UI Components
+
+This folder contains UI components that are no longer in use in the active app.
+
+## Archived Components
+
+### HealthBarCard.swift
+- **Status**: Removed from HomeView (functionality migrated to HabitatHeroCard)
+- **Removed**: Line 124 in HomeView.swift - `// REMOVED: HealthBarCard - functionality migrated to HabitatHeroCard`
+- **Reason**: Replaced by HabitatHeroCard which provides the same functionality with better performance
+
+### EnergyNowCard.swift
+- **Status**: Not used in any active views
+- **Reason**: Replaced by HabitatHeroCard and EnergyEvolutionChart
+
+### EnergyClockFAB.swift
+- **Status**: Not used in any active views
+- **Reason**: Not included in HomeFABContainer or any active view
+
+### PerformanceOptimizedEnergyNowCard.swift
+- **Status**: Not used in any active views
+- **Reason**: Experimental component that was never integrated
+
+## Note
+
+These components used the switch-based `convertEnergyScoreToPercentage()` function, which is different from the linear conversion used in `EnergyScoreRing`. They are kept here for reference but should not be used in new code.
+

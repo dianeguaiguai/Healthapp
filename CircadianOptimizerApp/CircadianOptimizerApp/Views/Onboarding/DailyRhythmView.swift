@@ -1,0 +1,1750 @@
+//
+//  DailyRhythmView.swift
+//  CircadianOptimizerApp
+//
+//  Combined daily rhythm setup with swipeable cards for hydration, coffee, meals, sleep, and exercise
+//
+
+import SwiftUI
+import HealthKit
+
+// MARK: - Daily Rhythm View
+struct DailyRhythmView: View {
+    let onNext: () -> Void
+    let onBack: () -> Void
+    
+    @ObservedObject private var userPreferences = UserPreferencesManager.shared
+    @State private var currentCard: Int = 0
+    
+    // Card data states
+    @State private var hasGoodHydrationHabits: Bool = true
+    @State private var hasCoffee: Bool = true
+    @State private var numberOfCups: Int = 2
+    @State private var firstCoffeeTime: Date = {
+        let calendar = Calendar.current
+        let wakeTime = UserPreferencesManager.shared.wakeTime
+        let wakeHour = calendar.component(.hour, from: wakeTime)
+        return calendar.date(bySettingHour: (wakeHour + 2) % 24, minute: 0, second: 0, of: Date()) ?? Date()
+    }()
+    @State private var lastCoffeeTime: Date = {
+        let calendar = Calendar.current
+        return calendar.date(bySettingHour: 14, minute: 0, second: 0, of: Date()) ?? Date()
+    }()
+    @State private var showingFirstTimePicker = false
+    @State private var showingLastTimePicker = false
+    
+    @State private var mealQuality: MealQualityLevel = .minimallyProcessed
+    @State private var breakfastTime: Date = {
+        let calendar = Calendar.current
+        let wakeTime = UserPreferencesManager.shared.wakeTime
+        let wakeHour = calendar.component(.hour, from: wakeTime)
+        return calendar.date(bySettingHour: (wakeHour + 1) % 24, minute: 0, second: 0, of: Date()) ?? Date()
+    }()
+    @State private var lunchTime: Date = {
+        let calendar = Calendar.current
+        let wakeTime = UserPreferencesManager.shared.wakeTime
+        let wakeHour = calendar.component(.hour, from: wakeTime)
+        return calendar.date(bySettingHour: (wakeHour + 6) % 24, minute: 0, second: 0, of: Date()) ?? Date()
+    }()
+    @State private var dinnerTime: Date = {
+        let calendar = Calendar.current
+        let wakeTime = UserPreferencesManager.shared.wakeTime
+        let wakeHour = calendar.component(.hour, from: wakeTime)
+        return calendar.date(bySettingHour: (wakeHour + 12) % 24, minute: 0, second: 0, of: Date()) ?? Date()
+    }()
+    @State private var showingBreakfastPicker = false
+    @State private var showingLunchPicker = false
+    @State private var showingDinnerPicker = false
+    
+    @State private var wakeTime: Date
+    @State private var sleepTime: Date
+    
+    @State private var workStartTime: Date
+    @State private var workEndTime: Date
+    
+    @State private var weeklyExerciseFrequency: Int = 0
+    @State private var preferredWorkoutHour: Int = 8
+    
+    // HealthKit pre-population tracking
+    @State private var sleepPrePopulated: Bool = false
+    @State private var exercisePrePopulated: Bool = false
+    
+    private let calendar = Calendar.current
+    private let totalCards = 7  // hydration, coffee, meals, sleep, work hours, exercise, daylight
+    
+    init(onNext: @escaping () -> Void, onBack: @escaping () -> Void) {
+        self.onNext = onNext
+        self.onBack = onBack
+        
+        let manager = UserPreferencesManager.shared
+        _wakeTime = State(initialValue: manager.wakeTime)
+        _sleepTime = State(initialValue: manager.sleepTime)
+        _workStartTime = State(initialValue: manager.workStartTime)
+        _workEndTime = State(initialValue: manager.workEndTime)
+    }
+    
+    var body: some View {
+        VStack(spacing: 24) {
+            // Header
+            HStack {
+                Button(action: onBack) {
+                    Circle()
+                        .fill(Color.white)
+                        .frame(width: 40, height: 40)
+                        .shadow(radius: 4)
+                        .overlay(
+                            Image(systemName: "chevron.left")
+                                .foregroundColor(.primary)
+                        )
+                }
+                Spacer()
+            }
+            .padding(.horizontal)
+            
+            // Title
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Your daily rhythm")
+                    .font(.largeTitle)
+                    .fontWeight(.bold)
+                Text("Swipe through to set your preferences")
+                    .foregroundColor(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal)
+            
+            // Page indicators
+            HStack(spacing: 8) {
+                ForEach(0..<totalCards) { index in
+                    Capsule()
+                        .fill(currentCard == index ? Color.purple : Color.gray.opacity(0.3))
+                        .frame(width: currentCard == index ? 32 : 8, height: 8)
+                        .animation(.spring(response: 0.3, dampingFraction: 0.6), value: currentCard)
+                }
+            }
+            .padding(.vertical)
+            
+            // Cards
+            TabView(selection: $currentCard) {
+                HydrationCard(hasGoodHydrationHabits: $hasGoodHydrationHabits)
+                    .tag(0)
+                
+                CoffeeCard(
+                    hasCoffee: $hasCoffee,
+                    numberOfCups: $numberOfCups,
+                    firstCoffeeTime: $firstCoffeeTime,
+                    lastCoffeeTime: $lastCoffeeTime,
+                    showingFirstTimePicker: $showingFirstTimePicker,
+                    showingLastTimePicker: $showingLastTimePicker
+                )
+                .tag(1)
+                
+                MealsCard(
+                    mealQuality: $mealQuality,
+                    breakfastTime: $breakfastTime,
+                    lunchTime: $lunchTime,
+                    dinnerTime: $dinnerTime,
+                    showingBreakfastPicker: $showingBreakfastPicker,
+                    showingLunchPicker: $showingLunchPicker,
+                    showingDinnerPicker: $showingDinnerPicker
+                )
+                .tag(2)
+                
+                SleepCard(
+                    wakeTime: $wakeTime,
+                    sleepTime: $sleepTime,
+                    prePopulated: $sleepPrePopulated
+                )
+                .tag(3)
+                
+                WorkHoursCard(workStartTime: $workStartTime, workEndTime: $workEndTime)
+                    .tag(4)
+                
+                ExerciseCard(
+                    weeklyExerciseFrequency: $weeklyExerciseFrequency,
+                    preferredWorkoutHour: $preferredWorkoutHour,
+                    prePopulated: $exercisePrePopulated
+                )
+                .tag(5)
+                
+                DaylightEducationCard()
+                    .tag(6)
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .animation(.spring(response: 0.4, dampingFraction: 0.8), value: currentCard)
+            
+            // Navigation buttons
+            HStack(spacing: 12) {
+                if currentCard > 0 {
+                    Button(action: {
+                        withAnimation {
+                            currentCard -= 1
+                        }
+                        HapticManager.shared.impact(style: .light)
+                    }) {
+                        Text("Previous")
+                            .fontWeight(.semibold)
+                            .foregroundColor(.primary)
+                            .frame(maxWidth: .infinity)
+                            .padding()
+                            .background(Color.gray.opacity(0.2))
+                            .cornerRadius(16)
+                    }
+                }
+                
+                Button(action: {
+                    if currentCard < totalCards - 1 {
+                        withAnimation {
+                            currentCard += 1
+                        }
+                        HapticManager.shared.impact(style: .light)
+                    } else {
+                        saveAllData()
+                        HapticManager.shared.notification(type: .success)
+                        onNext()
+                    }
+                }) {
+                    Text(currentCard < totalCards - 1 ? "Next Card" : "Continue")
+                        .fontWeight(.semibold)
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding()
+                        .background(
+                            LinearGradient(
+                                colors: [Color.primaryRed, Color.blue],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .cornerRadius(16)
+                        .shadow(radius: 8)
+                }
+            }
+            .padding(.horizontal)
+        }
+        .background(
+            LinearGradient(
+                colors: [Color.blue.opacity(0.05), Color.purple.opacity(0.05), Color.pink.opacity(0.05)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            .ignoresSafeArea()
+        )
+        .sheet(isPresented: $showingFirstTimePicker) {
+            CoffeeTimePickerSheet(
+                selectedTime: $firstCoffeeTime,
+                onSave: {
+                    HapticManager.shared.notification(type: .success)
+                }
+            )
+        }
+        .sheet(isPresented: $showingLastTimePicker) {
+            CoffeeTimePickerSheet(
+                selectedTime: $lastCoffeeTime,
+                title: "Last Coffee Time",
+                onSave: {
+                    HapticManager.shared.notification(type: .success)
+                }
+            )
+        }
+        .sheet(isPresented: $showingBreakfastPicker) {
+            MealTimePickerSheet(
+                title: "Breakfast Time",
+                selectedTime: $breakfastTime,
+                onSave: {
+                    HapticManager.shared.notification(type: .success)
+                }
+            )
+        }
+        .sheet(isPresented: $showingLunchPicker) {
+            MealTimePickerSheet(
+                title: "Lunch Time",
+                selectedTime: $lunchTime,
+                onSave: {
+                    HapticManager.shared.notification(type: .success)
+                }
+            )
+        }
+        .sheet(isPresented: $showingDinnerPicker) {
+            MealTimePickerSheet(
+                title: "Dinner Time",
+                selectedTime: $dinnerTime,
+                onSave: {
+                    HapticManager.shared.notification(type: .success)
+                }
+            )
+        }
+        .onAppear {
+            loadExistingData()
+        }
+    }
+    
+    // MARK: - Data Management
+    
+    private func saveAllData() {
+        var healthHabitsData = UserDefaults.standard.dictionary(forKey: "onboardingHealthHabits.v2") ?? [:]
+        healthHabitsData["hasGoodHydrationHabits"] = hasGoodHydrationHabits
+        
+        healthHabitsData["hasCoffee"] = hasCoffee
+        if hasCoffee {
+            healthHabitsData["numberOfCups"] = numberOfCups
+            healthHabitsData["firstCoffeeTime"] = firstCoffeeTime.timeIntervalSince1970
+            if numberOfCups > 1 {
+                healthHabitsData["lastCoffeeTime"] = lastCoffeeTime.timeIntervalSince1970
+            } else {
+                healthHabitsData["lastCoffeeTime"] = firstCoffeeTime.timeIntervalSince1970
+            }
+        } else {
+            healthHabitsData["numberOfCups"] = 0
+            healthHabitsData["firstCoffeeTime"] = nil
+            healthHabitsData["lastCoffeeTime"] = nil
+        }
+        
+        healthHabitsData["mealQuality"] = mealQuality.rawValue
+        healthHabitsData["breakfastTime"] = breakfastTime.timeIntervalSince1970
+        healthHabitsData["lunchTime"] = lunchTime.timeIntervalSince1970
+        healthHabitsData["dinnerTime"] = dinnerTime.timeIntervalSince1970
+        
+        healthHabitsData["weeklyExerciseFrequency"] = weeklyExerciseFrequency
+        healthHabitsData["preferredWorkoutHour"] = preferredWorkoutHour
+        
+        healthHabitsData["workStartTime"] = workStartTime.timeIntervalSince1970
+        healthHabitsData["workEndTime"] = workEndTime.timeIntervalSince1970
+        
+        UserDefaults.standard.set(healthHabitsData, forKey: "onboardingHealthHabits.v2")
+        
+        userPreferences.wakeTime = wakeTime
+        userPreferences.sleepTime = sleepTime
+        userPreferences.workStartTime = workStartTime
+        userPreferences.workEndTime = workEndTime
+        userPreferences.saveEssentialData()
+        
+        AppLogger.info("[ONBOARDING] Saved all daily rhythm data", category: .general)
+    }
+    
+    private func loadExistingData() {
+        // First, try to pre-populate from HealthKit analysis (from previous HealthKit permission step)
+        loadHealthKitPrePopulation()
+        
+        if let healthHabitsData = UserDefaults.standard.dictionary(forKey: "onboardingHealthHabits.v2") {
+            hasGoodHydrationHabits = healthHabitsData["hasGoodHydrationHabits"] as? Bool ?? true
+            hasCoffee = healthHabitsData["hasCoffee"] as? Bool ?? true
+            numberOfCups = healthHabitsData["numberOfCups"] as? Int ?? 2
+            if let firstTimestamp = healthHabitsData["firstCoffeeTime"] as? TimeInterval {
+                firstCoffeeTime = Date(timeIntervalSince1970: firstTimestamp)
+            }
+            if let lastTimestamp = healthHabitsData["lastCoffeeTime"] as? TimeInterval {
+                lastCoffeeTime = Date(timeIntervalSince1970: lastTimestamp)
+            }
+            if let qualityValue = healthHabitsData["mealQuality"] as? Int,
+               let quality = MealQualityLevel(rawValue: qualityValue) {
+                mealQuality = quality
+            }
+            if let breakfastTimestamp = healthHabitsData["breakfastTime"] as? TimeInterval {
+                breakfastTime = Date(timeIntervalSince1970: breakfastTimestamp)
+            }
+            if let lunchTimestamp = healthHabitsData["lunchTime"] as? TimeInterval {
+                lunchTime = Date(timeIntervalSince1970: lunchTimestamp)
+            }
+            if let dinnerTimestamp = healthHabitsData["dinnerTime"] as? TimeInterval {
+                dinnerTime = Date(timeIntervalSince1970: dinnerTimestamp)
+            }
+            weeklyExerciseFrequency = healthHabitsData["weeklyExerciseFrequency"] as? Int ?? weeklyExerciseFrequency
+            preferredWorkoutHour = healthHabitsData["preferredWorkoutHour"] as? Int ?? preferredWorkoutHour
+            if let startTimeTimestamp = healthHabitsData["workStartTime"] as? TimeInterval {
+                workStartTime = Date(timeIntervalSince1970: startTimeTimestamp)
+            }
+            if let endTimeTimestamp = healthHabitsData["workEndTime"] as? TimeInterval {
+                workEndTime = Date(timeIntervalSince1970: endTimeTimestamp)
+            }
+        } else if let healthHabitsData = UserDefaults.standard.dictionary(forKey: "onboardingHealthHabits.v1") {
+            hasGoodHydrationHabits = healthHabitsData["hydrationRegular"] as? Bool ?? true
+            hasCoffee = healthHabitsData["hasCoffee"] as? Bool ?? true
+            let hasAfternoonCoffee = healthHabitsData["hasAfternoonCoffee"] as? Bool ?? false
+            numberOfCups = hasCoffee ? (hasAfternoonCoffee ? 2 : 1) : 0
+            if hasCoffee, let firstTimestamp = healthHabitsData["firstCoffeeTime"] as? TimeInterval {
+                firstCoffeeTime = Date(timeIntervalSince1970: firstTimestamp)
+                if hasAfternoonCoffee {
+                    lastCoffeeTime = calendar.date(bySettingHour: 14, minute: 0, second: 0, of: Date()) ?? firstCoffeeTime
+                } else {
+                    lastCoffeeTime = firstCoffeeTime
+                }
+            }
+            if let qualityValue = healthHabitsData["mealQuality"] as? Int,
+               let quality = MealQualityLevel(rawValue: qualityValue) {
+                mealQuality = quality
+            }
+        }
+    }
+    
+    /// Load HealthKit 30-day analysis results to pre-populate sleep and exercise fields
+    private func loadHealthKitPrePopulation() {
+        guard let analysis = UserDefaults.standard.dictionary(forKey: "onboardingHealthKitAnalysis") else { return }
+        
+        // Pre-populate sleep times
+        if analysis["sleepHasData"] as? Bool == true {
+            if let wakeTimestamp = analysis["sleepAvgWakeTime"] as? TimeInterval {
+                let avgWake = Date(timeIntervalSince1970: wakeTimestamp)
+                let hour = calendar.component(.hour, from: avgWake)
+                let minute = calendar.component(.minute, from: avgWake)
+                if let newWake = calendar.date(bySettingHour: hour, minute: minute, second: 0, of: Date()) {
+                    wakeTime = newWake
+                    sleepPrePopulated = true
+                }
+            }
+            if let bedTimestamp = analysis["sleepAvgBedtime"] as? TimeInterval {
+                let avgBed = Date(timeIntervalSince1970: bedTimestamp)
+                let hour = calendar.component(.hour, from: avgBed)
+                let minute = calendar.component(.minute, from: avgBed)
+                if let newSleep = calendar.date(bySettingHour: hour, minute: minute, second: 0, of: Date()) {
+                    sleepTime = newSleep
+                    sleepPrePopulated = true
+                }
+            }
+            AppLogger.info("[ONBOARDING] Pre-populated sleep from HealthKit", category: .general)
+        }
+        
+        // Pre-populate exercise frequency and timing
+        if analysis["exerciseHasData"] as? Bool == true {
+            if let avgPerWeek = analysis["exerciseAvgWorkoutsPerWeek"] as? Double {
+                weeklyExerciseFrequency = Self.mapWorkoutsToFrequency(avgPerWeek)
+                exercisePrePopulated = true
+            }
+            if let avgHour = analysis["exerciseAvgWorkoutHour"] as? Int {
+                preferredWorkoutHour = avgHour
+            }
+            AppLogger.info("[ONBOARDING] Pre-populated exercise from HealthKit: freq=\(weeklyExerciseFrequency), hour=\(preferredWorkoutHour)", category: .general)
+        }
+    }
+    
+    /// Map a floating-point workouts-per-week value to the nearest picker option
+    static func mapWorkoutsToFrequency(_ avg: Double) -> Int {
+        if avg < 0.5 { return 0 }
+        if avg < 2.0 { return 1 }
+        if avg < 4.0 { return 3 }
+        if avg < 6.0 { return 5 }
+        return 7
+    }
+}
+
+// MARK: - Hydration Card
+struct HydrationCard: View {
+    @Binding var hasGoodHydrationHabits: Bool
+    
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 24) {
+                // Icon and title
+                VStack(spacing: 16) {
+                    Text("💧")
+                        .font(.system(size: 60))
+                    
+                    Text("Hydration")
+                        .font(.title)
+                        .fontWeight(.bold)
+                    
+                    Text("Do you have good drinking habits?")
+                        .foregroundColor(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                
+                // Options
+                VStack(spacing: 12) {
+                    Button(action: {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) {
+                            hasGoodHydrationHabits = true
+                        }
+                        HapticManager.shared.impact(style: .light)
+                    }) {
+                        HStack {
+                            Image(systemName: hasGoodHydrationHabits ? "checkmark.circle.fill" : "circle")
+                                .foregroundColor(hasGoodHydrationHabits ? .cyan : .gray)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Yes, I drink water regularly")
+                                    .fontWeight(hasGoodHydrationHabits ? .semibold : .regular)
+                                Text("Throughout the day")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                            Spacer()
+                        }
+                        .foregroundColor(.primary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 16)
+                        .padding(.horizontal, 16)
+                        .background(hasGoodHydrationHabits ? Color.cyan.opacity(0.1) : Color.clear)
+                        .cornerRadius(12)
+                    }
+                    .buttonStyle(PlainButtonStyle())
+                    
+                    Button(action: {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) {
+                            hasGoodHydrationHabits = false
+                        }
+                        HapticManager.shared.impact(style: .light)
+                    }) {
+                        HStack {
+                            Image(systemName: !hasGoodHydrationHabits ? "checkmark.circle.fill" : "circle")
+                                .foregroundColor(!hasGoodHydrationHabits ? .cyan : .gray)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("No, I struggle with hydration")
+                                    .fontWeight(!hasGoodHydrationHabits ? .semibold : .regular)
+                                Text("I often forget to drink water")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                            Spacer()
+                        }
+                        .foregroundColor(.primary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 16)
+                        .padding(.horizontal, 16)
+                        .background(!hasGoodHydrationHabits ? Color.cyan.opacity(0.1) : Color.clear)
+                        .cornerRadius(12)
+                    }
+                    .buttonStyle(PlainButtonStyle())
+                }
+            }
+            .padding()
+        }
+        .background(Color.white)
+        .cornerRadius(24)
+        .shadow(color: .black.opacity(0.1), radius: 16, y: 8)
+        .padding()
+    }
+}
+
+// MARK: - Coffee Card
+struct CoffeeCard: View {
+    @Binding var hasCoffee: Bool
+    @Binding var numberOfCups: Int
+    @Binding var firstCoffeeTime: Date
+    @Binding var lastCoffeeTime: Date
+    @Binding var showingFirstTimePicker: Bool
+    @Binding var showingLastTimePicker: Bool
+    
+    private let calendar = Calendar.current
+    
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 24) {
+                // Icon and title
+                VStack(spacing: 16) {
+                    Text("☕")
+                        .font(.system(size: 60))
+                    
+                    Text("Coffee")
+                        .font(.title)
+                        .fontWeight(.bold)
+                    
+                    Text("Do you drink coffee?")
+                        .foregroundColor(.secondary)
+                }
+                
+                // Yes/No toggle
+                HStack {
+                    Button(action: {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) {
+                            hasCoffee = true
+                        }
+                        HapticManager.shared.impact(style: .light)
+                    }) {
+                        HStack {
+                            Image(systemName: hasCoffee ? "checkmark.circle.fill" : "circle")
+                                .foregroundColor(hasCoffee ? .brown : .gray)
+                            Text("Yes")
+                                .fontWeight(hasCoffee ? .semibold : .regular)
+                        }
+                        .foregroundColor(.primary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(hasCoffee ? Color.brown.opacity(0.1) : Color.clear)
+                        .cornerRadius(10)
+                    }
+                    .buttonStyle(PlainButtonStyle())
+                    
+                    Button(action: {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) {
+                            hasCoffee = false
+                        }
+                        HapticManager.shared.impact(style: .light)
+                    }) {
+                        HStack {
+                            Image(systemName: !hasCoffee ? "checkmark.circle.fill" : "circle")
+                                .foregroundColor(!hasCoffee ? .brown : .gray)
+                            Text("No")
+                                .fontWeight(!hasCoffee ? .semibold : .regular)
+                        }
+                        .foregroundColor(.primary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(!hasCoffee ? Color.brown.opacity(0.1) : Color.clear)
+                        .cornerRadius(10)
+                    }
+                    .buttonStyle(PlainButtonStyle())
+                }
+                
+                if hasCoffee {
+                    // Number of cups
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("How many cups per day?")
+                            .font(.subheadline)
+                            .fontWeight(.medium)
+                        
+                        Picker("Number of cups", selection: $numberOfCups) {
+                            ForEach(1...10, id: \.self) { cups in
+                                Text("\(cups) \(cups == 1 ? "cup" : "cups")").tag(cups)
+                            }
+                        }
+                        .pickerStyle(.wheel)
+                        .frame(height: 120)
+                    }
+                    
+                    // First coffee time
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("When do you have your first coffee?")
+                            .font(.subheadline)
+                            .fontWeight(.medium)
+                        
+                        HStack {
+                            let previewDate = calendar.date(bySettingHour: calendar.component(.hour, from: firstCoffeeTime), minute: 0, second: 0, of: Date()) ?? Date()
+                            Text(previewDate, style: .time)
+                                .font(.title3)
+                                .fontWeight(.semibold)
+                                .foregroundColor(.brown)
+                            Spacer()
+                            Button("Change") {
+                                showingFirstTimePicker = true
+                                HapticManager.shared.impact(style: .light)
+                            }
+                            .font(.subheadline)
+                            .foregroundColor(.brown)
+                        }
+                        .padding()
+                        .background(Color.white)
+                        .cornerRadius(12)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12)
+                                .stroke(Color.gray.opacity(0.3), lineWidth: 2)
+                        )
+                    }
+                    
+                    // Last coffee time (if more than 1 cup)
+                    if numberOfCups > 1 {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("When do you have your last coffee?")
+                                .font(.subheadline)
+                                .fontWeight(.medium)
+                            
+                            HStack {
+                                let previewDate = calendar.date(bySettingHour: calendar.component(.hour, from: lastCoffeeTime), minute: 0, second: 0, of: Date()) ?? Date()
+                                Text(previewDate, style: .time)
+                                    .font(.title3)
+                                    .fontWeight(.semibold)
+                                    .foregroundColor(.brown)
+                                Spacer()
+                                Button("Change") {
+                                    showingLastTimePicker = true
+                                    HapticManager.shared.impact(style: .light)
+                                }
+                                .font(.subheadline)
+                                .foregroundColor(.brown)
+                            }
+                            .padding()
+                            .background(Color.white)
+                            .cornerRadius(12)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12)
+                                    .stroke(Color.gray.opacity(0.3), lineWidth: 2)
+                            )
+                        }
+                    }
+                }
+            }
+            .padding()
+        }
+        .background(Color.white)
+        .cornerRadius(24)
+        .shadow(color: .black.opacity(0.1), radius: 16, y: 8)
+        .padding()
+    }
+}
+
+// MARK: - Meals Card
+struct MealsCard: View {
+    @Binding var mealQuality: MealQualityLevel
+    @Binding var breakfastTime: Date
+    @Binding var lunchTime: Date
+    @Binding var dinnerTime: Date
+    @Binding var showingBreakfastPicker: Bool
+    @Binding var showingLunchPicker: Bool
+    @Binding var showingDinnerPicker: Bool
+    
+    private let calendar = Calendar.current
+    
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 24) {
+                // Icon and title
+                VStack(spacing: 16) {
+                    Text("🍽️")
+                        .font(.system(size: 60))
+                    
+                    Text("Meals")
+                        .font(.title)
+                        .fontWeight(.bold)
+                    
+                    Text("When do you typically eat?")
+                        .foregroundColor(.secondary)
+                }
+                
+                // Meal times
+                VStack(spacing: 12) {
+                    MealTimeRow(
+                        title: "Breakfast",
+                        time: breakfastTime,
+                        onTap: { showingBreakfastPicker = true }
+                    )
+                    
+                    MealTimeRow(
+                        title: "Lunch",
+                        time: lunchTime,
+                        onTap: { showingLunchPicker = true }
+                    )
+                    
+                    MealTimeRow(
+                        title: "Dinner",
+                        time: dinnerTime,
+                        onTap: { showingDinnerPicker = true }
+                    )
+                }
+                
+                // Meal Quality
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("How would you rate your typical meal quality?")
+                        .font(.headline)
+                    
+                    VStack(spacing: 12) {
+                        ForEach(MealQualityLevel.allCases, id: \.rawValue) { quality in
+                            Button(action: {
+                                withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+                                    HapticManager.shared.impact(style: .light)
+                                    mealQuality = quality
+                                }
+                            }) {
+                                HStack(spacing: 12) {
+                                    Text(quality.emoji)
+                                        .font(.system(size: 28))
+                                        .frame(width: 40, height: 40)
+                                    
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(quality.description)
+                                            .font(.subheadline)
+                                            .fontWeight(.medium)
+                                            .foregroundColor(.primary)
+                                        
+                                        Text("Level \(quality.rawValue)")
+                                            .font(.caption)
+                                            .foregroundColor(.secondary)
+                                    }
+                                    
+                                    Spacer()
+                                    
+                                    if mealQuality == quality {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .font(.title3)
+                                            .foregroundColor(qualityColor(quality))
+                                    } else {
+                                        Image(systemName: "circle")
+                                            .font(.title3)
+                                            .foregroundColor(.gray.opacity(0.3))
+                                    }
+                                }
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 14)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 12)
+                                        .fill(mealQuality == quality ? qualityColor(quality).opacity(0.15) : Color.gray.opacity(0.05))
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12)
+                                        .stroke(mealQuality == quality ? qualityColor(quality) : Color.clear, lineWidth: 2)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+            .padding()
+        }
+        .background(Color.white)
+        .cornerRadius(24)
+        .shadow(color: .black.opacity(0.1), radius: 16, y: 8)
+        .padding()
+    }
+    
+    private func qualityColor(_ quality: MealQualityLevel) -> Color {
+        switch quality {
+        case .ultraProcessed: return .red
+        case .processed: return .orange
+        case .minimallyProcessed: return .yellow
+        case .wholeFoods: return .green
+        case .nutrientDense: return .blue
+        }
+    }
+}
+
+// MARK: - Sleep Card
+struct SleepCard: View {
+    @Binding var wakeTime: Date
+    @Binding var sleepTime: Date
+    @Binding var prePopulated: Bool
+    
+    @ObservedObject private var permissionManager = PermissionManagerV2.shared
+    @ObservedObject private var healthKitManager = HealthKitManager.shared
+    @State private var isRequestingHealthKit = false
+    @State private var healthKitDenied = false
+    
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 24) {
+                VStack(spacing: 16) {
+                    Text("🌙")
+                        .font(.system(size: 60))
+                    
+                    Text("Sleep Schedule")
+                        .font(.title)
+                        .fontWeight(.bold)
+                    
+                    Text("When do you typically sleep?")
+                        .foregroundColor(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                
+                // HealthKit import section
+                if prePopulated {
+                    HStack(spacing: 8) {
+                        Image(systemName: "heart.fill")
+                            .foregroundColor(.pink)
+                        Text("Imported from Apple Health. Adjust if needed.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(Color.pink.opacity(0.08))
+                    .cornerRadius(10)
+                } else if !permissionManager.healthKitEnabled && !healthKitDenied {
+                    VStack(spacing: 10) {
+                        HStack(spacing: 10) {
+                            Image(systemName: "heart.fill")
+                                .foregroundColor(.pink)
+                                .font(.title3)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Auto-fill from Apple Health")
+                                    .font(.subheadline)
+                                    .fontWeight(.semibold)
+                                Text("We'll use your recent sleep data to set times automatically.")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                        
+                        if isRequestingHealthKit {
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                    .tint(.white)
+                                Text("Connecting...")
+                                    .font(.subheadline)
+                                    .fontWeight(.medium)
+                                    .foregroundColor(.white)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(
+                                LinearGradient(colors: [.pink, .purple], startPoint: .leading, endPoint: .trailing)
+                            )
+                            .cornerRadius(10)
+                        } else {
+                            Button(action: requestHealthKit) {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "arrow.down.heart.fill")
+                                    Text("Import from Apple Health")
+                                        .fontWeight(.medium)
+                                }
+                                .font(.subheadline)
+                                .foregroundColor(.white)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 10)
+                                .background(
+                                    LinearGradient(colors: [.pink, .purple], startPoint: .leading, endPoint: .trailing)
+                                )
+                                .cornerRadius(10)
+                            }
+                        }
+                    }
+                    .padding(14)
+                    .background(Color.pink.opacity(0.04))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14)
+                            .stroke(Color.pink.opacity(0.2), lineWidth: 1)
+                    )
+                    .cornerRadius(14)
+                } else if healthKitDenied {
+                    HStack(spacing: 8) {
+                        Image(systemName: "info.circle")
+                            .foregroundColor(.orange)
+                        Text("No worries — set your times manually below.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(Color.orange.opacity(0.06))
+                    .cornerRadius(10)
+                }
+                
+                VStack(spacing: 16) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Wake Time")
+                            .font(.subheadline)
+                            .fontWeight(.medium)
+                        
+                        DatePicker(
+                            "",
+                            selection: $wakeTime,
+                            displayedComponents: .hourAndMinute
+                        )
+                        .datePickerStyle(.compact)
+                        .labelsHidden()
+                        .padding()
+                        .background(Color.white)
+                        .cornerRadius(12)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12)
+                                .stroke(prePopulated ? Color.pink.opacity(0.4) : Color.gray.opacity(0.3), lineWidth: 2)
+                        )
+                    }
+                    
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Bed Time")
+                            .font(.subheadline)
+                            .fontWeight(.medium)
+                        
+                        DatePicker(
+                            "",
+                            selection: $sleepTime,
+                            displayedComponents: .hourAndMinute
+                        )
+                        .datePickerStyle(.compact)
+                        .labelsHidden()
+                        .padding()
+                        .background(Color.white)
+                        .cornerRadius(12)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12)
+                                .stroke(prePopulated ? Color.pink.opacity(0.4) : Color.gray.opacity(0.3), lineWidth: 2)
+                        )
+                    }
+                }
+                
+                HStack {
+                    Image(systemName: "bed.double.fill")
+                        .foregroundColor(.purple)
+                    
+                    Text("Sleep Duration: \(calculateSleepDuration())")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                    
+                    Spacer()
+                }
+                .padding()
+                .background(Color.purple.opacity(0.1))
+                .cornerRadius(12)
+            }
+            .padding()
+        }
+        .background(Color.white)
+        .cornerRadius(24)
+        .shadow(color: .black.opacity(0.1), radius: 16, y: 8)
+        .padding()
+        .onAppear {
+            if permissionManager.healthKitEnabled {
+                loadHealthKitSleepData()
+            }
+        }
+    }
+    
+    private func requestHealthKit() {
+        guard !isRequestingHealthKit else { return }
+        isRequestingHealthKit = true
+        
+        Task {
+            let granted = await permissionManager.requestHealthKitSleepPermission()
+            
+            await MainActor.run {
+                isRequestingHealthKit = false
+                
+                if granted {
+                    permissionManager.healthKitEnabled = true
+                    loadHealthKitSleepData()
+                    AppLogger.info("[SleepCard] HealthKit sleep permission granted inline", category: .permissions)
+                } else {
+                    healthKitDenied = true
+                    AppLogger.info("[SleepCard] HealthKit sleep permission denied inline", category: .permissions)
+                }
+            }
+        }
+    }
+    
+    private func loadHealthKitSleepData() {
+        Task {
+            let analyzer = PermissionDataAnalyzer.shared
+            
+            // Fetch sleep and exercise analyses in parallel
+            async let sleepResult = analyzer.analyzeSleep30Days()
+            async let exerciseResult = analyzer.analyzeExercise30Days()
+            
+            let sleepAnalysis = await sleepResult
+            let exerciseAnalysis = await exerciseResult
+            
+            var saved: [String: Any] = UserDefaults.standard.dictionary(forKey: "onboardingHealthKitAnalysis") ?? [:]
+            
+            if sleepAnalysis.hasData {
+                saved["sleepHasData"] = true
+                saved["sleepMedianHours"] = sleepAnalysis.medianHours
+                if let wake = sleepAnalysis.averageWakeTime { saved["sleepAvgWakeTime"] = wake.timeIntervalSince1970 }
+                if let bed = sleepAnalysis.averageBedtime { saved["sleepAvgBedtime"] = bed.timeIntervalSince1970 }
+            }
+            
+            if exerciseAnalysis.hasData {
+                saved["exerciseHasData"] = true
+                saved["exerciseAvgWorkoutsPerWeek"] = exerciseAnalysis.averageWorkoutsPerWeek
+                if let avgHour = exerciseAnalysis.averageWorkoutHour {
+                    saved["exerciseAvgWorkoutHour"] = avgHour
+                }
+            }
+            
+            UserDefaults.standard.set(saved, forKey: "onboardingHealthKitAnalysis")
+            
+            guard sleepAnalysis.hasData else { return }
+            
+            await MainActor.run {
+                let cal = Calendar.current
+                if let avgWake = sleepAnalysis.averageWakeTime,
+                   let newWake = cal.date(bySettingHour: cal.component(.hour, from: avgWake), minute: cal.component(.minute, from: avgWake), second: 0, of: Date()) {
+                    wakeTime = newWake
+                }
+                if let avgBed = sleepAnalysis.averageBedtime,
+                   let newSleep = cal.date(bySettingHour: cal.component(.hour, from: avgBed), minute: cal.component(.minute, from: avgBed), second: 0, of: Date()) {
+                    sleepTime = newSleep
+                }
+                prePopulated = true
+            }
+        }
+    }
+    
+    private func calculateSleepDuration() -> String {
+        let calendar = Calendar.current
+        let wakeComponents = calendar.dateComponents([.hour, .minute], from: wakeTime)
+        let sleepComponents = calendar.dateComponents([.hour, .minute], from: sleepTime)
+        
+        guard let wakeHour = wakeComponents.hour,
+              let wakeMinute = wakeComponents.minute,
+              let sleepHour = sleepComponents.hour,
+              let sleepMinute = sleepComponents.minute else {
+            return "Calculating..."
+        }
+        
+        var hours = wakeHour - sleepHour
+        var minutes = wakeMinute - sleepMinute
+        
+        if minutes < 0 {
+            minutes += 60
+            hours -= 1
+        }
+        
+        if hours < 0 {
+            hours += 24
+        }
+        
+        return String(format: "%d hours %d minutes", hours, minutes)
+    }
+}
+
+// MARK: - Work Hours Card
+struct WorkHoursCard: View {
+    @Binding var workStartTime: Date
+    @Binding var workEndTime: Date
+    
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 24) {
+                // Icon and title
+                VStack(spacing: 16) {
+                    Text("💼")
+                        .font(.system(size: 60))
+                    
+                    Text("Work Hours")
+                        .font(.title)
+                        .fontWeight(.bold)
+                    
+                    Text("When do you typically work?")
+                        .foregroundColor(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                
+                // Time pickers
+                VStack(spacing: 16) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Work Start")
+                            .font(.subheadline)
+                            .fontWeight(.medium)
+                        
+                        DatePicker(
+                            "",
+                            selection: $workStartTime,
+                            displayedComponents: .hourAndMinute
+                        )
+                        .datePickerStyle(.compact)
+                        .labelsHidden()
+                        .padding()
+                        .background(Color.white)
+                        .cornerRadius(12)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12)
+                                .stroke(Color.gray.opacity(0.3), lineWidth: 2)
+                        )
+                    }
+                    
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Work End")
+                            .font(.subheadline)
+                            .fontWeight(.medium)
+                        
+                        DatePicker(
+                            "",
+                            selection: $workEndTime,
+                            displayedComponents: .hourAndMinute
+                        )
+                        .datePickerStyle(.compact)
+                        .labelsHidden()
+                        .padding()
+                        .background(Color.white)
+                        .cornerRadius(12)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12)
+                                .stroke(Color.gray.opacity(0.3), lineWidth: 2)
+                        )
+                    }
+                }
+                
+                // Work duration display
+                HStack {
+                    Image(systemName: "clock.fill")
+                        .foregroundColor(.blue)
+                    
+                    Text("Work Duration: \(calculateWorkDuration())")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                    
+                    Spacer()
+                }
+                .padding()
+                .background(Color.blue.opacity(0.1))
+                .cornerRadius(12)
+            }
+            .padding()
+        }
+        .background(Color.white)
+        .cornerRadius(24)
+        .shadow(color: .black.opacity(0.1), radius: 16, y: 8)
+        .padding()
+    }
+    
+    private func calculateWorkDuration() -> String {
+        let calendar = Calendar.current
+        let startComponents = calendar.dateComponents([.hour, .minute], from: workStartTime)
+        let endComponents = calendar.dateComponents([.hour, .minute], from: workEndTime)
+        
+        guard let startHour = startComponents.hour,
+              let startMinute = startComponents.minute,
+              let endHour = endComponents.hour,
+              let endMinute = endComponents.minute else {
+            return "Calculating..."
+        }
+        
+        var hours = endHour - startHour
+        var minutes = endMinute - startMinute
+        
+        if minutes < 0 {
+            minutes += 60
+            hours -= 1
+        }
+        
+        if hours < 0 {
+            hours += 24
+        }
+        
+        return String(format: "%d hours %d minutes", hours, minutes)
+    }
+}
+
+// MARK: - Exercise Card
+struct ExerciseCard: View {
+    @Binding var weeklyExerciseFrequency: Int
+    @Binding var preferredWorkoutHour: Int
+    @Binding var prePopulated: Bool
+    
+    @ObservedObject private var permissionManager = PermissionManagerV2.shared
+    @State private var isRequestingHealthKit = false
+    @State private var healthKitDenied = false
+    @State private var healthKitChecked = false
+    @State private var exercisePermissionRequested = false
+    
+    let exerciseOptions = [
+        (value: 0, label: "0 times", description: "No regular exercise"),
+        (value: 1, label: "1-2 times", description: "Occasional exercise"),
+        (value: 3, label: "3-4 times", description: "Regular exercise"),
+        (value: 5, label: "5-6 times", description: "Frequent exercise"),
+        (value: 7, label: "7+ times", description: "Daily exercise")
+    ]
+    
+    let timingOptions = [
+        (hour: 6, label: "Early Morning", description: "5 AM – 8 AM", icon: "sunrise"),
+        (hour: 9, label: "Morning", description: "8 AM – 11 AM", icon: "sun.and.horizon"),
+        (hour: 12, label: "Midday", description: "11 AM – 2 PM", icon: "sun.max"),
+        (hour: 15, label: "Afternoon", description: "2 PM – 5 PM", icon: "sun.haze"),
+        (hour: 18, label: "Evening", description: "5 PM – 8 PM", icon: "sunset"),
+        (hour: 21, label: "Night", description: "After 8 PM", icon: "moon")
+    ]
+    
+    private var matchedTimingHour: Int {
+        let sorted = timingOptions.sorted { abs($0.hour - preferredWorkoutHour) < abs($1.hour - preferredWorkoutHour) }
+        return sorted.first?.hour ?? 9
+    }
+    
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 20) {
+                VStack(spacing: 16) {
+                    Text("🏃")
+                        .font(.system(size: 60))
+                    
+                    Text("Exercise")
+                        .font(.title)
+                        .fontWeight(.bold)
+                    
+                    Text("Your workout habits")
+                        .foregroundColor(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                
+                // HealthKit import section
+                if prePopulated {
+                    HStack(spacing: 8) {
+                        Image(systemName: "heart.fill")
+                            .foregroundColor(.pink)
+                        Text("Imported from Apple Health. Adjust if needed.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(Color.pink.opacity(0.08))
+                    .cornerRadius(10)
+                } else if !exercisePermissionRequested && !healthKitDenied {
+                    VStack(spacing: 10) {
+                        HStack(spacing: 10) {
+                            Image(systemName: "heart.fill")
+                                .foregroundColor(.pink)
+                                .font(.title3)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Auto-fill from Apple Health")
+                                    .font(.subheadline)
+                                    .fontWeight(.semibold)
+                                Text("We'll use your recent workout data to fill this in.")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                        
+                        if isRequestingHealthKit {
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                    .tint(.white)
+                                Text("Connecting...")
+                                    .font(.subheadline)
+                                    .fontWeight(.medium)
+                                    .foregroundColor(.white)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(
+                                LinearGradient(colors: [.pink, .purple], startPoint: .leading, endPoint: .trailing)
+                            )
+                            .cornerRadius(10)
+                        } else {
+                            Button(action: requestHealthKit) {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "arrow.down.heart.fill")
+                                    Text("Import from Apple Health")
+                                        .fontWeight(.medium)
+                                }
+                                .font(.subheadline)
+                                .foregroundColor(.white)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 10)
+                                .background(
+                                    LinearGradient(colors: [.pink, .purple], startPoint: .leading, endPoint: .trailing)
+                                )
+                                .cornerRadius(10)
+                            }
+                        }
+                    }
+                    .padding(14)
+                    .background(Color.pink.opacity(0.04))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14)
+                            .stroke(Color.pink.opacity(0.2), lineWidth: 1)
+                    )
+                    .cornerRadius(14)
+                } else if healthKitDenied || (healthKitChecked && !prePopulated) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "info.circle")
+                            .foregroundColor(.orange)
+                        Text(healthKitDenied ? "No worries — set your exercise habits manually below." : "No workout data found — set your exercise habits below.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(Color.orange.opacity(0.06))
+                    .cornerRadius(10)
+                }
+                
+                // Frequency section
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("How often do you exercise per week?")
+                        .font(.subheadline)
+                        .fontWeight(.medium)
+                    
+                    VStack(spacing: 8) {
+                        ForEach(exerciseOptions, id: \.value) { option in
+                            Button(action: {
+                                withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) {
+                                    weeklyExerciseFrequency = option.value
+                                }
+                                HapticManager.shared.impact(style: .light)
+                            }) {
+                                HStack(spacing: 12) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(option.label)
+                                            .fontWeight(.semibold)
+                                            .foregroundColor(.primary)
+                                        Text(option.description)
+                                            .font(.caption)
+                                            .foregroundColor(.secondary)
+                                    }
+                                    
+                                    Spacer()
+                                    
+                                    if weeklyExerciseFrequency == option.value {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .foregroundColor(.purple)
+                                    }
+                                }
+                                .contentShape(Rectangle())
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 10)
+                                .background(weeklyExerciseFrequency == option.value ? Color.purple.opacity(0.1) : Color.clear)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10)
+                                        .stroke(weeklyExerciseFrequency == option.value ? Color.purple : Color.gray.opacity(0.3), lineWidth: 1.5)
+                                )
+                                .cornerRadius(10)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                
+                // Timing section (only if exercising)
+                if weeklyExerciseFrequency > 0 {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("When do you usually work out?")
+                            .font(.subheadline)
+                            .fontWeight(.medium)
+                        
+                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                            ForEach(timingOptions, id: \.hour) { option in
+                                Button(action: {
+                                    withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) {
+                                        preferredWorkoutHour = option.hour
+                                    }
+                                    HapticManager.shared.impact(style: .light)
+                                }) {
+                                    VStack(spacing: 4) {
+                                        Image(systemName: option.icon)
+                                            .font(.title3)
+                                            .foregroundColor(matchedTimingHour == option.hour ? .purple : .secondary)
+                                        Text(option.label)
+                                            .font(.caption)
+                                            .fontWeight(.semibold)
+                                            .foregroundColor(.primary)
+                                        Text(option.description)
+                                            .font(.caption2)
+                                            .foregroundColor(.secondary)
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 10)
+                                    .background(matchedTimingHour == option.hour ? Color.purple.opacity(0.1) : Color.clear)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 10)
+                                            .stroke(matchedTimingHour == option.hour ? Color.purple : Color.gray.opacity(0.3), lineWidth: 1.5)
+                                    )
+                                    .cornerRadius(10)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding()
+        }
+        .background(Color.white)
+        .cornerRadius(24)
+        .shadow(color: .black.opacity(0.1), radius: 16, y: 8)
+        .padding()
+        .onAppear {
+            if prePopulated { return }
+            
+            // Check if exercise data was already cached by SleepCard's HealthKit fetch
+            if let saved = UserDefaults.standard.dictionary(forKey: "onboardingHealthKitAnalysis"),
+               saved["exerciseHasData"] as? Bool == true,
+               let avgWorkouts = saved["exerciseAvgWorkoutsPerWeek"] as? Double {
+                weeklyExerciseFrequency = DailyRhythmView.mapWorkoutsToFrequency(avgWorkouts)
+                if let avgHour = saved["exerciseAvgWorkoutHour"] as? Int {
+                    preferredWorkoutHour = avgHour
+                }
+                prePopulated = true
+                exercisePermissionRequested = true
+                return
+            }
+        }
+    }
+    
+    private func requestHealthKit() {
+        guard !isRequestingHealthKit else { return }
+        isRequestingHealthKit = true
+        exercisePermissionRequested = true
+        
+        Task {
+            let granted = await permissionManager.requestHealthKitExercisePermission()
+            
+            await MainActor.run {
+                isRequestingHealthKit = false
+                
+                if granted {
+                    permissionManager.healthKitEnabled = true
+                    loadHealthKitExerciseData()
+                    AppLogger.info("[ExerciseCard] HealthKit exercise permission granted inline", category: .permissions)
+                } else {
+                    healthKitDenied = true
+                    AppLogger.info("[ExerciseCard] HealthKit permission denied inline", category: .permissions)
+                }
+            }
+        }
+    }
+    
+    private func loadHealthKitExerciseData() {
+        Task {
+            let analysis = await PermissionDataAnalyzer.shared.analyzeExercise30Days()
+            
+            guard analysis.hasData else {
+                await MainActor.run {
+                    healthKitChecked = true
+                }
+                return
+            }
+            
+            var saved: [String: Any] = UserDefaults.standard.dictionary(forKey: "onboardingHealthKitAnalysis") ?? [:]
+            saved["exerciseHasData"] = true
+            saved["exerciseAvgWorkoutsPerWeek"] = analysis.averageWorkoutsPerWeek
+            if let avgHour = analysis.averageWorkoutHour {
+                saved["exerciseAvgWorkoutHour"] = avgHour
+            }
+            UserDefaults.standard.set(saved, forKey: "onboardingHealthKitAnalysis")
+            
+            await MainActor.run {
+                weeklyExerciseFrequency = DailyRhythmView.mapWorkoutsToFrequency(analysis.averageWorkoutsPerWeek)
+                if let avgHour = analysis.averageWorkoutHour {
+                    preferredWorkoutHour = avgHour
+                }
+                prePopulated = true
+                healthKitChecked = true
+                AppLogger.info("[ExerciseCard] Pre-populated exercise from HealthKit: freq=\(weeklyExerciseFrequency), hour=\(preferredWorkoutHour)", category: .general)
+            }
+        }
+    }
+}
+
+// MARK: - Daylight Education Card
+struct DaylightEducationCard: View {
+    @ObservedObject private var permissionManager = PermissionManagerV2.shared
+    @State private var isRequestingLocation = false
+    @State private var locationGranted = false
+    @State private var locationDenied = false
+    
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 24) {
+                VStack(spacing: 16) {
+                    Text("☀️")
+                        .font(.system(size: 60))
+                    
+                    Text("Daylight Exposure")
+                        .font(.title)
+                        .fontWeight(.bold)
+                    
+                    Text("A key habit for your circadian rhythm")
+                        .foregroundColor(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                
+                // Why it matters
+                VStack(alignment: .leading, spacing: 12) {
+                    InfoBullet(
+                        icon: "sun.max.fill",
+                        color: .orange,
+                        title: "Resets your internal clock",
+                        description: "Morning sunlight within 1 hour of waking signals your brain to start the day, improving alertness and mood."
+                    )
+                    
+                    InfoBullet(
+                        icon: "moon.zzz.fill",
+                        color: .indigo,
+                        title: "Improves sleep quality",
+                        description: "Early light exposure triggers melatonin release 14–16 hours later, helping you fall asleep naturally."
+                    )
+                    
+                    InfoBullet(
+                        icon: "bolt.heart.fill",
+                        color: .red,
+                        title: "Boosts energy & focus",
+                        description: "Consistent daylight exposure correlates with higher daytime energy and better cognitive performance."
+                    )
+                }
+                
+                Divider()
+                
+                // Location permission — enables sunrise/sunset & timezone
+                if locationGranted || permissionManager.locationEnabled {
+                    HStack(spacing: 8) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundColor(.green)
+                        Text("Location enabled — we'll show sunrise & sunset times for your area.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(Color.green.opacity(0.06))
+                    .cornerRadius(10)
+                } else if !locationDenied {
+                    VStack(spacing: 10) {
+                        HStack(spacing: 10) {
+                            Image(systemName: "location.fill")
+                                .foregroundColor(.blue)
+                                .font(.title3)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Enable Location for Smarter Insights")
+                                    .font(.subheadline)
+                                    .fontWeight(.semibold)
+                                Text("Your location helps us calculate sunrise & sunset times, detect your timezone, and personalize daylight recommendations.")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                        
+                        if isRequestingLocation {
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                    .tint(.white)
+                                Text("Connecting...")
+                                    .font(.subheadline)
+                                    .fontWeight(.medium)
+                                    .foregroundColor(.white)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(
+                                LinearGradient(colors: [.blue, .cyan], startPoint: .leading, endPoint: .trailing)
+                            )
+                            .cornerRadius(10)
+                        } else {
+                            Button(action: requestLocation) {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "location.fill")
+                                    Text("Enable Location")
+                                        .fontWeight(.medium)
+                                }
+                                .font(.subheadline)
+                                .foregroundColor(.white)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 10)
+                                .background(
+                                    LinearGradient(colors: [.blue, .cyan], startPoint: .leading, endPoint: .trailing)
+                                )
+                                .cornerRadius(10)
+                            }
+                        }
+                    }
+                    .padding(14)
+                    .background(Color.blue.opacity(0.04))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14)
+                            .stroke(Color.blue.opacity(0.2), lineWidth: 1)
+                    )
+                    .cornerRadius(14)
+                } else {
+                    HStack(spacing: 8) {
+                        Image(systemName: "info.circle")
+                            .foregroundColor(.orange)
+                        Text("No worries — you can enable location later in Settings.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(Color.orange.opacity(0.06))
+                    .cornerRadius(10)
+                }
+                
+                // What the app tracks
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("What we'll track")
+                        .font(.headline)
+                    
+                    HStack(spacing: 12) {
+                        Image(systemName: "applewatch")
+                            .font(.title2)
+                            .foregroundColor(.blue)
+                            .frame(width: 32)
+                        
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Time in Daylight")
+                                .font(.subheadline)
+                                .fontWeight(.medium)
+                            Text("Measured automatically by Apple Watch (iOS 17+), or estimated from your outdoor activity.")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                    
+                    HStack(spacing: 12) {
+                        Image(systemName: "figure.walk")
+                            .font(.title2)
+                            .foregroundColor(.green)
+                            .frame(width: 32)
+                        
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Post-Meal Walks")
+                                .font(.subheadline)
+                                .fontWeight(.medium)
+                            Text("Short walks after meals help blood sugar regulation and add to your daily light exposure.")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                }
+                
+                // Goal suggestion
+                HStack(spacing: 12) {
+                    Image(systemName: "target")
+                        .font(.title2)
+                        .foregroundColor(.orange)
+                    
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Recommended: 20–30 min morning sunlight")
+                            .font(.subheadline)
+                            .fontWeight(.semibold)
+                        Text("We'll help you build this habit with gentle reminders.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
+                .padding()
+                .background(Color.orange.opacity(0.08))
+                .cornerRadius(12)
+            }
+            .padding()
+        }
+        .background(Color.white)
+        .cornerRadius(24)
+        .shadow(color: .black.opacity(0.1), radius: 16, y: 8)
+        .padding()
+        .onAppear {
+            if permissionManager.locationEnabled || permissionManager.locationState == .granted {
+                locationGranted = true
+            }
+        }
+    }
+    
+    private func requestLocation() {
+        guard !isRequestingLocation else { return }
+        isRequestingLocation = true
+        
+        Task {
+            let granted = await permissionManager.requestLocationPermission()
+            
+            // Also request light exposure HealthKit type (Time in Daylight)
+            let _ = await permissionManager.requestHealthKitLightPermission()
+            
+            await MainActor.run {
+                isRequestingLocation = false
+                
+                if granted {
+                    locationGranted = true
+                    permissionManager.locationEnabled = true
+                    LocationManager.shared.forceLocationUpdate()
+                    AppLogger.info("[DaylightCard] Location permission granted inline", category: .permissions)
+                } else {
+                    locationDenied = true
+                    permissionManager.locationEnabled = false
+                    AppLogger.info("[DaylightCard] Location permission denied inline", category: .permissions)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Info Bullet
+private struct InfoBullet: View {
+    let icon: String
+    let color: Color
+    let title: String
+    let description: String
+    
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: icon)
+                .font(.title3)
+                .foregroundColor(color)
+                .frame(width: 28, height: 28)
+            
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                Text(description)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
+

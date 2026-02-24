@@ -1,0 +1,833 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		2DED13C02ECF1F57003924EB /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2DED13BF2ECF1F57003924EB /* WidgetKit.framework */; };
+		2DED13C22ECF1F57003924EB /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2DED13C12ECF1F57003924EB /* SwiftUI.framework */; };
+		2DED13D12ECF1F59003924EB /* EnergyWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 2DED13BD2ECF1F54003924EB /* EnergyWidgetExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		2D3BA8722E7D97BD00C2AF37 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 2D3BA85C2E7D97BB00C2AF37 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 2D3BA8632E7D97BB00C2AF37;
+			remoteInfo = CircadianOptimizerApp;
+		};
+		2D3BA87C2E7D97BD00C2AF37 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 2D3BA85C2E7D97BB00C2AF37 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 2D3BA8632E7D97BB00C2AF37;
+			remoteInfo = CircadianOptimizerApp;
+		};
+		2DED13CF2ECF1F59003924EB /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 2D3BA85C2E7D97BB00C2AF37 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 2DED13BC2ECF1F54003924EB;
+			remoteInfo = EnergyWidgetExtension;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		2DED13D62ECF1F59003924EB /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				2DED13D12ECF1F59003924EB /* EnergyWidgetExtension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		2D3BA8642E7D97BB00C2AF37 /* CircadianOptimizerApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CircadianOptimizerApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		2D3BA8712E7D97BD00C2AF37 /* CircadianOptimizerAppTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CircadianOptimizerAppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		2D3BA87B2E7D97BD00C2AF37 /* CircadianOptimizerAppUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CircadianOptimizerAppUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		2DED13BD2ECF1F54003924EB /* EnergyWidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = EnergyWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		2DED13BF2ECF1F57003924EB /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
+		2DED13C12ECF1F57003924EB /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
+		2DED13DD2ECF2175003924EB /* EnergyWidgetExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = EnergyWidgetExtension.entitlements; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		2D3BA8902E7DF33900C2AF37 /* Exceptions for "CircadianOptimizerApp" folder in "CircadianOptimizerApp" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Archived/Insights_v1/Documentation/InsightsTabArchitecture.md,
+				Archived/Insights_v1/Services/EnergyMismatchAnalyzer.swift,
+				Archived/Insights_v1/Services/EnergyProblemDetector.swift,
+				Archived/Insights_v1/Services/ProtocolOptimizationEngine.swift,
+				Archived/Insights_v1/Services/RootCauseDiagnosticEngine.swift,
+				Archived/Insights_v1/Views/Components/AIInsightsCard.swift,
+				Archived/Insights_v1/Views/Components/AnalyticsEnergyVisualizationHub.swift,
+				Archived/Insights_v1/Views/Components/ChronotypeInsightCard.swift,
+				Archived/Insights_v1/Views/Components/CircadianScienceCard.swift,
+				Archived/Insights_v1/Views/Components/DistractionInsightsCard.swift,
+				Archived/Insights_v1/Views/Components/EnergyActivityOptimizationCard.swift,
+				Archived/Insights_v1/Views/Components/EnergyHeatmapCard.swift,
+				Archived/Insights_v1/Views/Components/EnergyMealWindowGraph.swift,
+				Archived/Insights_v1/Views/Components/EnergyPatternsCard.swift,
+				Archived/Insights_v1/Views/Components/EnergyPerformanceChart.swift,
+				Archived/Insights_v1/Views/Components/EnergyVisualizationHub.swift,
+				Archived/Insights_v1/Views/Components/LearningJourneyCard.swift,
+				Archived/Insights_v1/Views/Components/MetricExplanationSheet.swift,
+				Archived/Insights_v1/Views/Components/OrganTimeSlot.swift,
+				Archived/Insights_v1/Views/Components/OrganTimeSlotView.swift,
+				Archived/Insights_v1/Views/Components/ProtocolOptimizationCard.swift,
+				Archived/Insights_v1/Views/Components/SimplifiedOrganTimeSlotView.swift,
+				Archived/Insights_v1/Views/Components/SleepMetricCard.swift,
+				Archived/Insights_v1/Views/Components/WeeklyProgressCard.swift,
+				Archived/Insights_v1/Views/Components/WeekSummaryCard.swift,
+				Archived/Insights_v1/Views/InsightsView.swift,
+				Core/ALL_COMPILATION_ERRORS_FIXED.md,
+				Core/MIGRATION_COMPLETE_SUCCESS.md,
+				Core/PHASE_1_COMPLETED_SUMMARY.md,
+				Core/PHASE_1_MIGRATION_GUIDE.md,
+				Documentation/API_KEY_SETUP.md,
+				"Documentation/Energy-Scoring-Algorithm-Documentation.md",
+				Documentation/EnergyScoringArchitecture.md,
+				Documentation/InsightsTabArchitecture.md,
+				Documentation/LEGAL_DOCUMENTS_SETUP.md,
+				Documentation/PRIVACY_POLICY.md,
+				Documentation/SECURE_API_KEY_SETUP.md,
+				Documentation/TERMS_OF_SERVICE.md,
+				Info.plist,
+				Services/README.md,
+				Views/Onboarding/Components/Archived/ActivityEnergyOnboardingView.swift,
+				Views/Onboarding/Components/Archived/AgeStepView.swift,
+				Views/Onboarding/Components/Archived/ConsolidatedEnergyPatternsStepView.swift,
+				Views/Onboarding/Components/Archived/DopamineOnboardingView.swift,
+				Views/Onboarding/Components/Archived/FirstWeekPreviewStepView.swift,
+				Views/Onboarding/Components/Archived/NameStepView.swift,
+				Views/Onboarding/Components/Archived/OnboardingCoffeeView.swift,
+				Views/Onboarding/Components/Archived/OnboardingDataProcessingView.swift,
+				Views/Onboarding/Components/Archived/OnboardingHealthHabitsView.swift,
+				Views/Onboarding/Components/Archived/OnboardingHealthReportView.swift,
+				Views/Onboarding/Components/Archived/OnboardingHydrationView.swift,
+				Views/Onboarding/Components/Archived/OnboardingIntermittentFastingStepView.swift,
+				Views/Onboarding/Components/Archived/OnboardingManualSleepScheduleView.swift,
+				Views/Onboarding/Components/Archived/OnboardingMealView.swift,
+				Views/Onboarding/Components/Archived/PrivacyStepView.swift,
+				Views/Onboarding/Components/Archived/SetupCompleteStepView.swift,
+				Views/Onboarding/Components/Archived/SimplifiedActivityEnergyBaselinesView.swift,
+				Views/Onboarding/Components/Archived/WelcomeStepView.swift,
+			);
+			target = 2D3BA8632E7D97BB00C2AF37 /* CircadianOptimizerApp */;
+		};
+		2DED13D52ECF1F59003924EB /* Exceptions for "EnergyWidget" folder in "EnergyWidgetExtension" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 2DED13BC2ECF1F54003924EB /* EnergyWidgetExtension */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		2D3BA8662E7D97BB00C2AF37 /* CircadianOptimizerApp */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				2D3BA8902E7DF33900C2AF37 /* Exceptions for "CircadianOptimizerApp" folder in "CircadianOptimizerApp" target */,
+			);
+			path = CircadianOptimizerApp;
+			sourceTree = "<group>";
+		};
+		2D3BA8742E7D97BD00C2AF37 /* CircadianOptimizerAppTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = CircadianOptimizerAppTests;
+			sourceTree = "<group>";
+		};
+		2D3BA87E2E7D97BD00C2AF37 /* CircadianOptimizerAppUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = CircadianOptimizerAppUITests;
+			sourceTree = "<group>";
+		};
+		2DED13C32ECF1F57003924EB /* EnergyWidget */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				2DED13D52ECF1F59003924EB /* Exceptions for "EnergyWidget" folder in "EnergyWidgetExtension" target */,
+			);
+			path = EnergyWidget;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		2D3BA8612E7D97BB00C2AF37 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		2D3BA86E2E7D97BD00C2AF37 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		2D3BA8782E7D97BD00C2AF37 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		2DED13BA2ECF1F54003924EB /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2DED13C22ECF1F57003924EB /* SwiftUI.framework in Frameworks */,
+				2DED13C02ECF1F57003924EB /* WidgetKit.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		2D3BA85B2E7D97BB00C2AF37 = {
+			isa = PBXGroup;
+			children = (
+				2DED13DD2ECF2175003924EB /* EnergyWidgetExtension.entitlements */,
+				2D3BA8662E7D97BB00C2AF37 /* CircadianOptimizerApp */,
+				2D3BA8742E7D97BD00C2AF37 /* CircadianOptimizerAppTests */,
+				2D3BA87E2E7D97BD00C2AF37 /* CircadianOptimizerAppUITests */,
+				2DED13C32ECF1F57003924EB /* EnergyWidget */,
+				2DED13BE2ECF1F57003924EB /* Frameworks */,
+				2D3BA8652E7D97BB00C2AF37 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		2D3BA8652E7D97BB00C2AF37 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				2D3BA8642E7D97BB00C2AF37 /* CircadianOptimizerApp.app */,
+				2D3BA8712E7D97BD00C2AF37 /* CircadianOptimizerAppTests.xctest */,
+				2D3BA87B2E7D97BD00C2AF37 /* CircadianOptimizerAppUITests.xctest */,
+				2DED13BD2ECF1F54003924EB /* EnergyWidgetExtension.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		2DED13BE2ECF1F57003924EB /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				2DED13BF2ECF1F57003924EB /* WidgetKit.framework */,
+				2DED13C12ECF1F57003924EB /* SwiftUI.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		2D3BA8632E7D97BB00C2AF37 /* CircadianOptimizerApp */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 2D3BA8852E7D97BD00C2AF37 /* Build configuration list for PBXNativeTarget "CircadianOptimizerApp" */;
+			buildPhases = (
+				2D3BA8602E7D97BB00C2AF37 /* Sources */,
+				2D3BA8612E7D97BB00C2AF37 /* Frameworks */,
+				2D3BA8622E7D97BB00C2AF37 /* Resources */,
+				2DED13D62ECF1F59003924EB /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				2DED13D02ECF1F59003924EB /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				2D3BA8662E7D97BB00C2AF37 /* CircadianOptimizerApp */,
+			);
+			name = CircadianOptimizerApp;
+			packageProductDependencies = (
+			);
+			productName = CircadianOptimizerApp;
+			productReference = 2D3BA8642E7D97BB00C2AF37 /* CircadianOptimizerApp.app */;
+			productType = "com.apple.product-type.application";
+		};
+		2D3BA8702E7D97BD00C2AF37 /* CircadianOptimizerAppTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 2D3BA8882E7D97BD00C2AF37 /* Build configuration list for PBXNativeTarget "CircadianOptimizerAppTests" */;
+			buildPhases = (
+				2D3BA86D2E7D97BD00C2AF37 /* Sources */,
+				2D3BA86E2E7D97BD00C2AF37 /* Frameworks */,
+				2D3BA86F2E7D97BD00C2AF37 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				2D3BA8732E7D97BD00C2AF37 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				2D3BA8742E7D97BD00C2AF37 /* CircadianOptimizerAppTests */,
+			);
+			name = CircadianOptimizerAppTests;
+			packageProductDependencies = (
+			);
+			productName = CircadianOptimizerAppTests;
+			productReference = 2D3BA8712E7D97BD00C2AF37 /* CircadianOptimizerAppTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		2D3BA87A2E7D97BD00C2AF37 /* CircadianOptimizerAppUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 2D3BA88B2E7D97BD00C2AF37 /* Build configuration list for PBXNativeTarget "CircadianOptimizerAppUITests" */;
+			buildPhases = (
+				2D3BA8772E7D97BD00C2AF37 /* Sources */,
+				2D3BA8782E7D97BD00C2AF37 /* Frameworks */,
+				2D3BA8792E7D97BD00C2AF37 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				2D3BA87D2E7D97BD00C2AF37 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				2D3BA87E2E7D97BD00C2AF37 /* CircadianOptimizerAppUITests */,
+			);
+			name = CircadianOptimizerAppUITests;
+			packageProductDependencies = (
+			);
+			productName = CircadianOptimizerAppUITests;
+			productReference = 2D3BA87B2E7D97BD00C2AF37 /* CircadianOptimizerAppUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		2DED13BC2ECF1F54003924EB /* EnergyWidgetExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 2DED13D22ECF1F59003924EB /* Build configuration list for PBXNativeTarget "EnergyWidgetExtension" */;
+			buildPhases = (
+				2DED13B92ECF1F54003924EB /* Sources */,
+				2DED13BA2ECF1F54003924EB /* Frameworks */,
+				2DED13BB2ECF1F54003924EB /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				2DED13C32ECF1F57003924EB /* EnergyWidget */,
+			);
+			name = EnergyWidgetExtension;
+			packageProductDependencies = (
+			);
+			productName = EnergyWidgetExtension;
+			productReference = 2DED13BD2ECF1F54003924EB /* EnergyWidgetExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		2D3BA85C2E7D97BB00C2AF37 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2610;
+				LastUpgradeCheck = 2600;
+				TargetAttributes = {
+					2D3BA8632E7D97BB00C2AF37 = {
+						CreatedOnToolsVersion = 16.4;
+					};
+					2D3BA8702E7D97BD00C2AF37 = {
+						CreatedOnToolsVersion = 16.4;
+						TestTargetID = 2D3BA8632E7D97BB00C2AF37;
+					};
+					2D3BA87A2E7D97BD00C2AF37 = {
+						CreatedOnToolsVersion = 16.4;
+						TestTargetID = 2D3BA8632E7D97BB00C2AF37;
+					};
+					2DED13BC2ECF1F54003924EB = {
+						CreatedOnToolsVersion = 26.1;
+					};
+				};
+			};
+			buildConfigurationList = 2D3BA85F2E7D97BB00C2AF37 /* Build configuration list for PBXProject "CircadianOptimizerApp" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 2D3BA85B2E7D97BB00C2AF37;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 2D3BA8652E7D97BB00C2AF37 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				2D3BA8632E7D97BB00C2AF37 /* CircadianOptimizerApp */,
+				2D3BA8702E7D97BD00C2AF37 /* CircadianOptimizerAppTests */,
+				2D3BA87A2E7D97BD00C2AF37 /* CircadianOptimizerAppUITests */,
+				2DED13BC2ECF1F54003924EB /* EnergyWidgetExtension */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		2D3BA8622E7D97BB00C2AF37 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		2D3BA86F2E7D97BD00C2AF37 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		2D3BA8792E7D97BD00C2AF37 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		2DED13BB2ECF1F54003924EB /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		2D3BA8602E7D97BB00C2AF37 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		2D3BA86D2E7D97BD00C2AF37 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		2D3BA8772E7D97BD00C2AF37 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		2DED13B92ECF1F54003924EB /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		2D3BA8732E7D97BD00C2AF37 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 2D3BA8632E7D97BB00C2AF37 /* CircadianOptimizerApp */;
+			targetProxy = 2D3BA8722E7D97BD00C2AF37 /* PBXContainerItemProxy */;
+		};
+		2D3BA87D2E7D97BD00C2AF37 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 2D3BA8632E7D97BB00C2AF37 /* CircadianOptimizerApp */;
+			targetProxy = 2D3BA87C2E7D97BD00C2AF37 /* PBXContainerItemProxy */;
+		};
+		2DED13D02ECF1F59003924EB /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 2DED13BC2ECF1F54003924EB /* EnergyWidgetExtension */;
+			targetProxy = 2DED13CF2ECF1F59003924EB /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		2D3BA8832E7D97BD00C2AF37 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		2D3BA8842E7D97BD00C2AF37 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		2D3BA8862E7D97BD00C2AF37 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = CircadianOptimizerApp/CircadianOptimizerApp.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = G5LWA9Y4YU;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = CircadianOptimizerApp/Info.plist;
+				INFOPLIST_KEY_NSCalendarsUsageDescription = "This app accesses your calendar to find optimal time slots for focus blocks and avoid scheduling conflicts during your circadian optimization.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "This app reads your sleep data, heart rate variability, step count, and activity levels to provide personalized circadian rhythm recommendations based on your actual health metrics.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "This app may write wellness data to help track your circadian optimization progress.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "This app uses your location to calculate sunrise and sunset times for personalized circadian rhythm recommendations";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.CircadianOptimizerApp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		2D3BA8872E7D97BD00C2AF37 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = CircadianOptimizerApp/CircadianOptimizerApp.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = G5LWA9Y4YU;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = CircadianOptimizerApp/Info.plist;
+				INFOPLIST_KEY_NSCalendarsUsageDescription = "This app accesses your calendar to find optimal time slots for focus blocks and avoid scheduling conflicts during your circadian optimization.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "This app reads your sleep data, heart rate variability, step count, and activity levels to provide personalized circadian rhythm recommendations based on your actual health metrics.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "This app may write wellness data to help track your circadian optimization progress.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "This app uses your location to calculate sunrise and sunset times for personalized circadian rhythm recommendations";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.CircadianOptimizerApp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		2D3BA8892E7D97BD00C2AF37 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = G5LWA9Y4YU;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.CircadianOptimizerAppTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/CircadianOptimizerApp.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/CircadianOptimizerApp";
+			};
+			name = Debug;
+		};
+		2D3BA88A2E7D97BD00C2AF37 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = G5LWA9Y4YU;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.CircadianOptimizerAppTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/CircadianOptimizerApp.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/CircadianOptimizerApp";
+			};
+			name = Release;
+		};
+		2D3BA88C2E7D97BD00C2AF37 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = G5LWA9Y4YU;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.CircadianOptimizerAppUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = CircadianOptimizerApp;
+			};
+			name = Debug;
+		};
+		2D3BA88D2E7D97BD00C2AF37 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = G5LWA9Y4YU;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.CircadianOptimizerAppUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = CircadianOptimizerApp;
+			};
+			name = Release;
+		};
+		2DED13D32ECF1F59003924EB /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
+				CODE_SIGN_ENTITLEMENTS = EnergyWidgetExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = G5LWA9Y4YU;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = EnergyWidget/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = EnergyWidget;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 26.1;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.CircadianOptimizerApp.EnergyWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		2DED13D42ECF1F59003924EB /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
+				CODE_SIGN_ENTITLEMENTS = EnergyWidgetExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = G5LWA9Y4YU;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = EnergyWidget/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = EnergyWidget;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 26.1;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.CircadianOptimizerApp.EnergyWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		2D3BA85F2E7D97BB00C2AF37 /* Build configuration list for PBXProject "CircadianOptimizerApp" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				2D3BA8832E7D97BD00C2AF37 /* Debug */,
+				2D3BA8842E7D97BD00C2AF37 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		2D3BA8852E7D97BD00C2AF37 /* Build configuration list for PBXNativeTarget "CircadianOptimizerApp" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				2D3BA8862E7D97BD00C2AF37 /* Debug */,
+				2D3BA8872E7D97BD00C2AF37 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		2D3BA8882E7D97BD00C2AF37 /* Build configuration list for PBXNativeTarget "CircadianOptimizerAppTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				2D3BA8892E7D97BD00C2AF37 /* Debug */,
+				2D3BA88A2E7D97BD00C2AF37 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		2D3BA88B2E7D97BD00C2AF37 /* Build configuration list for PBXNativeTarget "CircadianOptimizerAppUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				2D3BA88C2E7D97BD00C2AF37 /* Debug */,
+				2D3BA88D2E7D97BD00C2AF37 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		2DED13D22ECF1F59003924EB /* Build configuration list for PBXNativeTarget "EnergyWidgetExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				2DED13D32ECF1F59003924EB /* Debug */,
+				2DED13D42ECF1F59003924EB /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 2D3BA85C2E7D97BB00C2AF37 /* Project object */;
+}
