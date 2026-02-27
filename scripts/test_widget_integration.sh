@@ -3,7 +3,7 @@
 # Test Widget Integration with Focus Blocks
 echo "🧪 Testing Widget Integration with Focus Blocks..."
 
-cd /Users/andai/Documents/Healthapp/CircadianOptimizerApp
+cd /Users/andai/Documents/Healthapp/src/CircadianOptimizerApp
 
 echo ""
 echo "📱 Building app to verify widget integration..."

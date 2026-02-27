@@ -8,27 +8,27 @@ cd /Users/andai/Documents/Healthapp
 echo "📱 Validating health action logging implementation..."
 
 # Check that light action logging was added
-if grep -q "storeLightAction.*duration.*morningLightMinutes" CircadianOptimizerApp/CircadianOptimizerApp/Managers/LightExposureStorageManager.swift; then
+if grep -q "storeLightAction.*duration.*morningLightMinutes" src/CircadianOptimizerApp/CircadianOptimizerApp/Managers/LightExposureStorageManager.swift; then
     echo "✅ Light Actions: Now being logged to HistoricalHealthDataManager"
 else
     echo "❌ Light Actions: Not being logged"
 fi
 
 # Check that focus block filtering was removed
-if grep -q "Store in historical database for all focus blocks" CircadianOptimizerApp/CircadianOptimizerApp/Managers/FocusBlockManager.swift; then
+if grep -q "Store in historical database for all focus blocks" src/CircadianOptimizerApp/CircadianOptimizerApp/Managers/FocusBlockManager.swift; then
     echo "✅ Focus Actions: Filtering removed, all focus blocks now logged"
 else
     echo "❌ Focus Actions: Still filtered"
 fi
 
 # Check that validation logging was enhanced
-if grep -q "Missing action types in historical data" CircadianOptimizerApp/CircadianOptimizerApp/Managers/HistoricalHealthDataManager.swift; then
+if grep -q "Missing action types in historical data" src/CircadianOptimizerApp/CircadianOptimizerApp/Managers/HistoricalHealthDataManager.swift; then
     echo "✅ Validation: Enhanced logging for missing action types added"
 else
     echo "❌ Validation: Missing action type logging not found"
 fi
 
-if grep -q "Missing expected action types" CircadianOptimizerApp/CircadianOptimizerApp/Services/SoloModeDataService.swift; then
+if grep -q "Missing expected action types" src/CircadianOptimizerApp/CircadianOptimizerApp/Services/SoloModeDataService.swift; then
     echo "✅ Reconstruction: Enhanced validation in SoloModeDataService added"
 else
     echo "❌ Reconstruction: Missing validation enhancement"

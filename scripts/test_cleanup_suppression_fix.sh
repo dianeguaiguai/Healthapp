@@ -8,39 +8,39 @@ cd /Users/andai/Documents/Healthapp
 echo "📱 Validating cleanup suppression implementation..."
 
 # Check that suppression flags exist
-if grep -q "cleanupSuppressed" CircadianOptimizerApp/CircadianOptimizerApp/Managers/HistoricalHealthDataManager.swift; then
+if grep -q "cleanupSuppressed" src/CircadianOptimizerApp/CircadianOptimizerApp/Managers/HistoricalHealthDataManager.swift; then
     echo "✅ Health Actions: Cleanup suppression flag found"
 else
     echo "❌ Health Actions: Cleanup suppression flag missing"
 fi
 
-if grep -q "cleanupSuppressed" CircadianOptimizerApp/CircadianOptimizerApp/Managers/HistoricalEnergyScoreManager.swift; then
+if grep -q "cleanupSuppressed" src/CircadianOptimizerApp/CircadianOptimizerApp/Managers/HistoricalEnergyScoreManager.swift; then
     echo "✅ Energy Scores: Cleanup suppression flag found"
 else
     echo "❌ Energy Scores: Cleanup suppression flag missing"
 fi
 
 # Check that store methods check suppression flag
-if grep -q "if !self.cleanupSuppressed" CircadianOptimizerApp/CircadianOptimizerApp/Managers/HistoricalHealthDataManager.swift; then
+if grep -q "if !self.cleanupSuppressed" src/CircadianOptimizerApp/CircadianOptimizerApp/Managers/HistoricalHealthDataManager.swift; then
     echo "✅ Health Actions: Store methods check suppression flag"
 else
     echo "❌ Health Actions: Store methods don't check suppression"
 fi
 
-if grep -q "if !self.cleanupSuppressed" CircadianOptimizerApp/CircadianOptimizerApp/Managers/HistoricalEnergyScoreManager.swift; then
+if grep -q "if !self.cleanupSuppressed" src/CircadianOptimizerApp/CircadianOptimizerApp/Managers/HistoricalEnergyScoreManager.swift; then
     echo "✅ Energy Scores: Store methods check suppression flag"
 else
     echo "❌ Energy Scores: Store methods don't check suppression"
 fi
 
 # Check that sync operations suppress cleanup
-if grep -q "suppressCleanup()" CircadianOptimizerApp/CircadianOptimizerApp/Managers/HistoricalHealthDataManager.swift; then
+if grep -q "suppressCleanup()" src/CircadianOptimizerApp/CircadianOptimizerApp/Managers/HistoricalHealthDataManager.swift; then
     echo "✅ Health Actions: CloudKit sync suppresses cleanup"
 else
     echo "❌ Health Actions: CloudKit sync doesn't suppress cleanup"
 fi
 
-if grep -q "suppressCleanup()" CircadianOptimizerApp/CircadianOptimizerApp/Managers/HistoricalEnergyScoreManager.swift; then
+if grep -q "suppressCleanup()" src/CircadianOptimizerApp/CircadianOptimizerApp/Managers/HistoricalEnergyScoreManager.swift; then
     echo "✅ Energy Scores: CloudKit sync suppresses cleanup"
 else
     echo "❌ Energy Scores: CloudKit sync doesn't suppress cleanup"

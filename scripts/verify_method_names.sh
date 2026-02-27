@@ -3,7 +3,7 @@
 # Verify Method Names in Energy Services
 echo "🔍 Verifying method names used in FocusBlockManager..."
 
-cd /Users/andai/Documents/Healthapp/CircadianOptimizerApp
+cd /Users/andai/Documents/Healthapp/src/CircadianOptimizerApp
 
 echo ""
 echo "📊 Checking EnergyScoringEngine methods used in FocusBlockManager..."

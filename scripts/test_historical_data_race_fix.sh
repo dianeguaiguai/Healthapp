@@ -7,7 +7,7 @@ cd /Users/andai/Documents/Healthapp
 
 echo "📱 Validating Swift syntax..."
 # Simple Swift syntax check
-if grep -q "class HistoricalEnergyScoreManager" CircadianOptimizerApp/CircadianOptimizerApp/Managers/HistoricalEnergyScoreManager.swift; then
+if grep -q "class HistoricalEnergyScoreManager" src/CircadianOptimizerApp/CircadianOptimizerApp/Managers/HistoricalEnergyScoreManager.swift; then
     echo "✅ HistoricalEnergyScoreManager found"
 else
     echo "❌ HistoricalEnergyScoreManager not found"
@@ -15,13 +15,13 @@ else
 fi
 
 # Check our key fixes are in place
-if grep -q "formatter.timeZone = TimeZone.current" CircadianOptimizerApp/CircadianOptimizerApp/Managers/HistoricalEnergyScoreManager.swift; then
+if grep -q "formatter.timeZone = TimeZone.current" src/CircadianOptimizerApp/CircadianOptimizerApp/Managers/HistoricalEnergyScoreManager.swift; then
     echo "✅ Timezone consistency fix confirmed"
 else
     echo "❌ Timezone fix missing"
 fi
 
-if grep -q "validateDataIntegrity" CircadianOptimizerApp/CircadianOptimizerApp/Managers/HistoricalEnergyScoreManager.swift; then
+if grep -q "validateDataIntegrity" src/CircadianOptimizerApp/CircadianOptimizerApp/Managers/HistoricalEnergyScoreManager.swift; then
     echo "✅ Data integrity validation added"
 else
     echo "❌ Data validation missing"

@@ -3,7 +3,7 @@
 # Verify Widget Integration Code Changes
 echo "🔍 Verifying Widget Integration Code Changes..."
 
-cd /Users/andai/Documents/Healthapp/CircadianOptimizerApp
+cd /Users/andai/Documents/Healthapp/src/CircadianOptimizerApp
 
 echo ""
 echo "📊 Checking widget update calls in FocusBlockManager..."
