@@ -26,6 +26,11 @@ fastlane/Preview.html
 fastlane/screenshots
 fastlane/test_output
 
+# Build artifacts
+src/CircadianOptimizerApp/build/
+src/CircadianOptimizerApp/build_output.log
+src/CircadianOptimizerApp/SESSION_LOGS/
+
 # Others
 xcuserdata/
 *.ipa

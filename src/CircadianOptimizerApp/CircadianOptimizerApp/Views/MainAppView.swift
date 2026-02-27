@@ -658,6 +658,11 @@ struct MainAppView: View {
                         await workoutSyncService.syncRecentWorkoutsOnAppRestart()
                     }
                     
+                    // Keep Family Mode mirror fresh even when Family tab is not opened.
+                    Task {
+                        await FamilyModeService.shared.refreshCurrentUserSnapshotAndMirror()
+                    }
+                    
                     // Re-schedule notifications when app becomes active
                     // Note: scheduleSmartNotifications() handles authorization check internally with proper async timing
                     AppLogger.info("[APP_LIFECYCLE] App became active - scheduling notifications", category: .general)

@@ -11,6 +11,14 @@ class FamilyNotificationService: NSObject {
     private let cloudKitService = CloudKitService.shared
     private let notificationCenter = UNUserNotificationCenter.current()
     
+    // MARK: - Remote Notification Dedup / Debounce
+    private var recentlyHandledQueryEvents: [String: Date] = [:]
+    private var pendingRemoteSyncTask: Task<Void, Never>?
+    private let queryEventDedupWindow: TimeInterval = 8
+    private let remoteSyncDebounceDelay: TimeInterval = 1.0
+    private let remoteSyncMinInterval: TimeInterval = 4.0
+    private var lastRemoteSyncAt: Date?
+    
     private override init() {
         super.init()
         // Delegate is now managed by NotificationManager (single delegate pattern)
@@ -199,7 +207,10 @@ class FamilyNotificationService: NSObject {
         case .query:
             // Handle query subscription notification (family member updates, challenges)
             if let queryNotification = notification as? CKQueryNotification {
-                handleQueryNotification(queryNotification)
+                let shouldHandle = handleQueryNotification(queryNotification)
+                if !shouldHandle {
+                    return true
+                }
             }
         case .database:
             // Handle database subscription notification (nudges, invites)
@@ -210,35 +221,39 @@ class FamilyNotificationService: NSObject {
             break
         }
         
-        // Trigger sync to get latest data, then notify ViewModel to reload
-        Task {
-            do {
-                try await CloudSyncService.shared.syncFamilyData(trigger: "remoteNotification")
-                
-                await MainActor.run {
-                    NotificationCenter.default.post(name: .familyDataSyncCompleted, object: nil)
-                }
-            } catch {
-                AppLogger.error("[FamilyNotifications] Failed to sync after notification: \(error)", category: .general)
-            }
-        }
+        scheduleDebouncedRemoteSync()
         
         return true
     }
     
-    private func handleQueryNotification(_ notification: CKQueryNotification) {
-        guard let recordID = notification.recordID else { return }
+    @discardableResult
+    private func handleQueryNotification(_ notification: CKQueryNotification) -> Bool {
+        guard let recordID = notification.recordID else { return false }
         
         // Get record type from subscription ID or fetch the record
         // For now, we'll trigger sync which will update all family data
         // The subscription ID can help identify which record type changed
         let subscriptionID = notification.subscriptionID
+        let reason = notification.queryNotificationReason.rawValue
+        let eventKey = "\(subscriptionID ?? "unknown")::\(recordID.recordName)::\(reason)"
+        let now = Date()
         
-        AppLogger.info("[FamilyNotifications] Query notification received for record: \(recordID.recordName), subscription: \(subscriptionID)", category: .general)
+        // Prune old entries
+        recentlyHandledQueryEvents = recentlyHandledQueryEvents.filter {
+            now.timeIntervalSince($0.value) < queryEventDedupWindow
+        }
         
-        // Post generic update notification - sync will determine what changed
-        NotificationCenter.default.post(name: .familyMemberUpdated, object: nil)
-        NotificationCenter.default.post(name: .challengeUpdated, object: nil)
+        // Collapse duplicate bursts from CloudKit for the same record+reason.
+        if let lastSeen = recentlyHandledQueryEvents[eventKey],
+           now.timeIntervalSince(lastSeen) < queryEventDedupWindow {
+            AppLogger.info("[FamilyNotifications] Deduped repeated query notification for \(recordID.recordName)", category: .general)
+            return false
+        }
+        recentlyHandledQueryEvents[eventKey] = now
+        
+        AppLogger.info("[FamilyNotifications] Query notification received for record: \(recordID.recordName), subscription: \(String(describing: subscriptionID))", category: .general)
+        
+        return true
     }
     
     private func handleDatabaseNotification(_ notification: CKDatabaseNotification) {
@@ -247,6 +262,33 @@ class FamilyNotificationService: NSObject {
         
         // Trigger sync to fetch new nudges/invites
         NotificationCenter.default.post(name: .familyDataSyncNeeded, object: nil)
+    }
+    
+    private func scheduleDebouncedRemoteSync() {
+        pendingRemoteSyncTask?.cancel()
+        pendingRemoteSyncTask = Task {
+            do {
+                try await Task.sleep(nanoseconds: UInt64(remoteSyncDebounceDelay * 1_000_000_000))
+            } catch {
+                return
+            }
+            
+            let now = Date()
+            if let lastSyncAt = lastRemoteSyncAt,
+               now.timeIntervalSince(lastSyncAt) < remoteSyncMinInterval {
+                return
+            }
+            lastRemoteSyncAt = now
+            
+            do {
+                try await CloudSyncService.shared.syncFamilyData(trigger: "remoteNotificationDebounced")
+                await MainActor.run {
+                    NotificationCenter.default.post(name: .familyDataSyncCompleted, object: nil)
+                }
+            } catch {
+                AppLogger.error("[FamilyNotifications] Failed to sync after notification: \(error)", category: .general)
+            }
+        }
     }
 }
 

@@ -1,5 +1,7 @@
 #!/bin/bash
 
+cd /Users/andai/Documents/Healthapp/src/CircadianOptimizerApp
+
 echo "🔧 Build Conflict Fix - Multiple commands produce WidgetDataManager"
 echo "=================================================================="
 

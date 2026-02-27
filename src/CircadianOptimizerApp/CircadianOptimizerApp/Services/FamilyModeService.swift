@@ -13,6 +13,7 @@ class FamilyModeService {
     
     // CloudKit integration
     private let cloudKitService = CloudKitService.shared
+    private let lastSnapshotRefreshKey = "familyMode.lastSnapshotRefreshAt"
     
     private init() {}
     
@@ -389,6 +390,20 @@ class FamilyModeService {
         }
         
         let challenge = challenges[index]
+        let roundedProgress = max(0.0, min(1.0, progress))
+        let roundedPercentage = Int(roundedProgress * 100)
+        
+        // Skip no-op updates to prevent write storms and CloudKit conflicts.
+        if abs(challenge.progress - roundedProgress) < 0.001 && challenge.progressPercentage == roundedPercentage {
+            return
+        }
+        
+        let currentUserId = UserPreferencesManager.shared.userId
+        let members = getFamilyMembers()
+        let isCurrentUserOwner = members.first(where: { $0.isCurrentUser || $0.id == currentUserId })?
+            .ownedChallenges
+            .contains(where: { $0.id == challengeId }) ?? false
+        
         let updatedChallenge = FamilyChallenge(
             id: challenge.id,
             title: challenge.title,
@@ -397,8 +412,8 @@ class FamilyModeService {
             challengeType: challenge.challengeType,
             targetValue: challenge.targetValue,
             targetType: challenge.targetType,
-            progress: progress,
-            progressPercentage: Int(progress * 100),
+            progress: roundedProgress,
+            progressPercentage: roundedPercentage,
             participants: challenge.participants,
             endDate: challenge.endDate,
             createdAt: challenge.createdAt
@@ -416,26 +431,90 @@ class FamilyModeService {
                 AppLogger.error("[FamilyMode] Failed to sync challenge progress to private DB: \(error)", category: .general)
             }
             
-            do {
-                try await cloudKitService.updatePublicChallengeProgress(
-                    challengeId: challengeId,
-                    progress: progress,
-                    progressPercentage: Int(progress * 100)
-                )
-            } catch let error as CKError where error.code == .permissionFailure {
-                // Current user didn't create this public record — skip
-            } catch {
-                let currentUserId = UserPreferencesManager.shared.userId
+            if isCurrentUserOwner {
                 do {
-                    try await cloudKitService.savePublicChallenge(updatedChallenge, creatorId: currentUserId)
-                } catch let saveError as CKError where saveError.code == .permissionFailure {
-                    // Record exists but was created by another user — skip
+                    try await cloudKitService.updatePublicChallengeProgress(
+                        challengeId: challengeId,
+                        progress: roundedProgress,
+                        progressPercentage: roundedPercentage
+                    )
+                } catch let error as CKError where error.code == .permissionFailure {
+                    // Current user didn't create this public record — skip
                 } catch {
-                    AppLogger.warning("[FamilyMode] Failed to save public challenge: \(error)", category: .general)
+                    do {
+                        try await cloudKitService.savePublicChallenge(updatedChallenge, creatorId: currentUserId)
+                    } catch let saveError as CKError where saveError.code == .permissionFailure {
+                        // Record exists but was created by another user — skip
+                    } catch {
+                        AppLogger.warning("[FamilyMode] Failed to save public challenge: \(error)", category: .general)
+                    }
                 }
             }
             
-            ChallengeNotificationService.shared.notifyChallengeProgress(updatedChallenge, progress: progress)
+            ChallengeNotificationService.shared.notifyChallengeProgress(updatedChallenge, progress: roundedProgress)
+        }
+    }
+    
+    /// Refresh current-user family snapshot from live data and mirror it to CloudKit.
+    /// Called from app lifecycle so invitees see fresher curves even when Family tab isn't open.
+    func refreshCurrentUserSnapshotAndMirror(force: Bool = false) async {
+        let now = Date()
+        if !force,
+           let lastRefresh = userDefaults.object(forKey: lastSnapshotRefreshKey) as? Date,
+           now.timeIntervalSince(lastRefresh) < 120 {
+            return
+        }
+        userDefaults.set(now, forKey: lastSnapshotRefreshKey)
+        
+        let currentUserId = UserPreferencesManager.shared.userId
+        var members = getFamilyMembers()
+        var currentUser = members.first(where: { $0.isCurrentUser || $0.id == currentUserId }) ?? createCurrentUserMember()
+        
+        let today = Calendar.current.startOfDay(for: now)
+        let dayData = await SoloModeDataService.shared.getDayData(for: today)
+        
+        currentUser.id = currentUserId
+        currentUser.isCurrentUser = true
+        currentUser.relationship = "You"
+        currentUser.energyCurve = dayData.energyData
+        currentUser.activities = dayData.actions
+        currentUser.totalActivities = dayData.actions.count
+        currentUser.waterCount = dayData.waterCount
+        currentUser.mealCount = dayData.mealCount
+        currentUser.workoutCount = dayData.workoutCount
+        currentUser.exerciseMinutes = ExerciseTrackingManager.shared.exerciseSessions
+            .filter { Calendar.current.isDate($0.startDate, inSameDayAs: today) }
+            .reduce(0) { $0 + $1.durationMinutes }
+        
+        let calendar = Calendar.current
+        if let sleepRecord = HealthKitManager.shared.dailySleepData.first(where: { record in
+            calendar.isDate(record.date, inSameDayAs: today)
+        }) {
+            currentUser.sleepHours = sleepRecord.duration / 3600.0
+        }
+        
+        currentUser.wakeTime = UserPreferencesManager.shared.wakeTime
+        currentUser.sleepTime = UserPreferencesManager.shared.sleepTime
+        currentUser.timeZoneIdentifier = TimeZone.current.identifier
+        
+        if let idx = members.firstIndex(where: { $0.isCurrentUser || $0.id == currentUserId }) {
+            members[idx] = currentUser
+        } else {
+            members.insert(currentUser, at: 0)
+        }
+        saveFamilyMembers(cleanupDuplicateMembers(members))
+        NotificationCenter.default.post(name: .familyMemberActivityUpdated, object: nil)
+        
+        do {
+            try await cloudKitService.saveFamilyMemberSync(currentUser)
+        } catch {
+            AppLogger.warning("[FamilyMode] Failed to mirror refreshed current user snapshot: \(error)", category: .general)
+        }
+        
+        do {
+            try await cloudKitService.saveFamilyMember(currentUser)
+        } catch {
+            AppLogger.warning("[FamilyMode] Failed to save refreshed current user snapshot to private DB: \(error)", category: .general)
         }
     }
     

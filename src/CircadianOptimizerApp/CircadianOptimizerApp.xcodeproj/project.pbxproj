@@ -60,86 +60,9 @@
 		2DED13DD2ECF2175003924EB /* EnergyWidgetExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = EnergyWidgetExtension.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
-/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
-		2D3BA8902E7DF33900C2AF37 /* Exceptions for "CircadianOptimizerApp" folder in "CircadianOptimizerApp" target */ = {
-			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
-			membershipExceptions = (
-				Archived/Insights_v1/Documentation/InsightsTabArchitecture.md,
-				Archived/Insights_v1/Services/EnergyMismatchAnalyzer.swift,
-				Archived/Insights_v1/Services/EnergyProblemDetector.swift,
-				Archived/Insights_v1/Services/ProtocolOptimizationEngine.swift,
-				Archived/Insights_v1/Services/RootCauseDiagnosticEngine.swift,
-				Archived/Insights_v1/Views/Components/AIInsightsCard.swift,
-				Archived/Insights_v1/Views/Components/AnalyticsEnergyVisualizationHub.swift,
-				Archived/Insights_v1/Views/Components/ChronotypeInsightCard.swift,
-				Archived/Insights_v1/Views/Components/CircadianScienceCard.swift,
-				Archived/Insights_v1/Views/Components/DistractionInsightsCard.swift,
-				Archived/Insights_v1/Views/Components/EnergyActivityOptimizationCard.swift,
-				Archived/Insights_v1/Views/Components/EnergyHeatmapCard.swift,
-				Archived/Insights_v1/Views/Components/EnergyMealWindowGraph.swift,
-				Archived/Insights_v1/Views/Components/EnergyPatternsCard.swift,
-				Archived/Insights_v1/Views/Components/EnergyPerformanceChart.swift,
-				Archived/Insights_v1/Views/Components/EnergyVisualizationHub.swift,
-				Archived/Insights_v1/Views/Components/LearningJourneyCard.swift,
-				Archived/Insights_v1/Views/Components/MetricExplanationSheet.swift,
-				Archived/Insights_v1/Views/Components/OrganTimeSlot.swift,
-				Archived/Insights_v1/Views/Components/OrganTimeSlotView.swift,
-				Archived/Insights_v1/Views/Components/ProtocolOptimizationCard.swift,
-				Archived/Insights_v1/Views/Components/SimplifiedOrganTimeSlotView.swift,
-				Archived/Insights_v1/Views/Components/SleepMetricCard.swift,
-				Archived/Insights_v1/Views/Components/WeeklyProgressCard.swift,
-				Archived/Insights_v1/Views/Components/WeekSummaryCard.swift,
-				Archived/Insights_v1/Views/InsightsView.swift,
-				Core/ALL_COMPILATION_ERRORS_FIXED.md,
-				Core/MIGRATION_COMPLETE_SUCCESS.md,
-				Core/PHASE_1_COMPLETED_SUMMARY.md,
-				Core/PHASE_1_MIGRATION_GUIDE.md,
-				Documentation/API_KEY_SETUP.md,
-				"Documentation/Energy-Scoring-Algorithm-Documentation.md",
-				Documentation/EnergyScoringArchitecture.md,
-				Documentation/InsightsTabArchitecture.md,
-				Documentation/LEGAL_DOCUMENTS_SETUP.md,
-				Documentation/PRIVACY_POLICY.md,
-				Documentation/SECURE_API_KEY_SETUP.md,
-				Documentation/TERMS_OF_SERVICE.md,
-				Info.plist,
-				Services/README.md,
-				Views/Onboarding/Components/Archived/ActivityEnergyOnboardingView.swift,
-				Views/Onboarding/Components/Archived/AgeStepView.swift,
-				Views/Onboarding/Components/Archived/ConsolidatedEnergyPatternsStepView.swift,
-				Views/Onboarding/Components/Archived/DopamineOnboardingView.swift,
-				Views/Onboarding/Components/Archived/FirstWeekPreviewStepView.swift,
-				Views/Onboarding/Components/Archived/NameStepView.swift,
-				Views/Onboarding/Components/Archived/OnboardingCoffeeView.swift,
-				Views/Onboarding/Components/Archived/OnboardingDataProcessingView.swift,
-				Views/Onboarding/Components/Archived/OnboardingHealthHabitsView.swift,
-				Views/Onboarding/Components/Archived/OnboardingHealthReportView.swift,
-				Views/Onboarding/Components/Archived/OnboardingHydrationView.swift,
-				Views/Onboarding/Components/Archived/OnboardingIntermittentFastingStepView.swift,
-				Views/Onboarding/Components/Archived/OnboardingManualSleepScheduleView.swift,
-				Views/Onboarding/Components/Archived/OnboardingMealView.swift,
-				Views/Onboarding/Components/Archived/PrivacyStepView.swift,
-				Views/Onboarding/Components/Archived/SetupCompleteStepView.swift,
-				Views/Onboarding/Components/Archived/SimplifiedActivityEnergyBaselinesView.swift,
-				Views/Onboarding/Components/Archived/WelcomeStepView.swift,
-			);
-			target = 2D3BA8632E7D97BB00C2AF37 /* CircadianOptimizerApp */;
-		};
-		2DED13D52ECF1F59003924EB /* Exceptions for "EnergyWidget" folder in "EnergyWidgetExtension" target */ = {
-			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
-			membershipExceptions = (
-				Info.plist,
-			);
-			target = 2DED13BC2ECF1F54003924EB /* EnergyWidgetExtension */;
-		};
-/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
-
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		2D3BA8662E7D97BB00C2AF37 /* CircadianOptimizerApp */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			exceptions = (
-				2D3BA8902E7DF33900C2AF37 /* Exceptions for "CircadianOptimizerApp" folder in "CircadianOptimizerApp" target */,
-			);
 			path = CircadianOptimizerApp;
 			sourceTree = "<group>";
 		};
@@ -155,9 +78,6 @@
 		};
 		2DED13C32ECF1F57003924EB /* EnergyWidget */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			exceptions = (
-				2DED13D52ECF1F59003924EB /* Exceptions for "EnergyWidget" folder in "EnergyWidgetExtension" target */,
-			);
 			path = EnergyWidget;
 			sourceTree = "<group>";
 		};
