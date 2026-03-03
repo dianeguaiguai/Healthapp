@@ -14,7 +14,20 @@ class OnboardingBaselineEnergyGenerator: ObservableObject {
     @Published var isCalculating: Bool = false
     
     private init() {}
-    
+
+    // MARK: - Sleep Quality Helpers
+
+    /// Convert a sleep quality string (from onboarding analysis) to an estimated deep-sleep fraction.
+    /// Used to set `deepSleepDuration` on HealthKitManager so the dissipation model can
+    /// distinguish baseline (user quality) from optimal (15% target) during onboarding.
+    static func deepSleepPercent(forQuality quality: String) -> Double {
+        switch quality {
+        case "good": return 0.20           // above-target SWA
+        case "needs improvement": return 0.08  // poor SWA
+        default: return 0.12               // "moderate" and unknown
+        }
+    }
+
     // MARK: - Public Methods
     
     /// Generate and store baseline energy scores from onboarding analysis
@@ -211,6 +224,8 @@ class OnboardingBaselineEnergyGenerator: ObservableObject {
         let healthKitManager = HealthKitManager.shared
         let originalSleepDebt = healthKitManager.sleepDebt
         let originalLastNightSleep = healthKitManager.lastNightSleep
+        let originalDeepSleepDuration = healthKitManager.deepSleepDuration
+        let originalLastNightActualSleep = healthKitManager.lastNightActualSleep
 
         // Always use report's sleep analysis for baseline (most accurate 7-day median)
         let medianSleepHours = report.sleepAnalysis.averageHours
@@ -221,6 +236,13 @@ class OnboardingBaselineEnergyGenerator: ObservableObject {
         // Temporarily set HealthKit to use report's sleep analysis
         healthKitManager.lastNightSleep = medianSleepSeconds
         healthKitManager.sleepDebt = medianSleepDebt
+
+        // Set deep sleep duration so deepSleepPercent reflects user's actual quality (not 0.15 neutral).
+        // Uses onboardingData.sleepQuality if available, else report quality.
+        let baselineSleepQuality = onboardingData?.sleepQuality ?? report.sleepAnalysis.quality
+        let baselineDeepPercent = Self.deepSleepPercent(forQuality: baselineSleepQuality)
+        healthKitManager.lastNightActualSleep = medianSleepSeconds
+        healthKitManager.deepSleepDuration = medianSleepSeconds * baselineDeepPercent
 
         AppLogger.info("🐛 [BASELINE_FIX] ═════ APPLIED MEDIAN SLEEP DATA ═════", category: .energy)
         AppLogger.info("🐛 [BASELINE_FIX] • Using report.sleepAnalysis.averageHours (MEDIAN): \(medianSleepHours)h", category: .energy)
@@ -238,6 +260,8 @@ class OnboardingBaselineEnergyGenerator: ObservableObject {
             // Restore original values after calculation
             healthKitManager.sleepDebt = originalSleepDebt
             healthKitManager.lastNightSleep = originalLastNightSleep
+            healthKitManager.deepSleepDuration = originalDeepSleepDuration
+            healthKitManager.lastNightActualSleep = originalLastNightActualSleep
             AppLogger.info("🐛 [BASELINE_FIX] Restored original HealthKit sleep values", category: .energy)
         }
 
@@ -345,20 +369,26 @@ class OnboardingBaselineEnergyGenerator: ObservableObject {
         let healthKitManager = HealthKitManager.shared
         let originalSleepDebt = healthKitManager.sleepDebt
         let originalLastNightSleep = healthKitManager.lastNightSleep
-        
-        // Set perfect 8-hour sleep
+        let originalDeepSleepDuration = healthKitManager.deepSleepDuration
+        let originalLastNightActualSleep = healthKitManager.lastNightActualSleep
+
+        // Set perfect 8-hour sleep with optimal 15% deep sleep
         // ✅ FIX: Already on MainActor, so direct assignment is safe
         let targetSleep = AppConstants.Sleep.targetHours // 8 hours = 28800 seconds
         healthKitManager.lastNightSleep = targetSleep
         healthKitManager.sleepDebt = 0
-        
-        AppLogger.info("🐛 [OPTIMAL_DEBUG] Set perfect sleep for optimal profile: \(targetSleep/3600)h, sleep debt: 0h", category: .energy)
-        
+        healthKitManager.lastNightActualSleep = targetSleep
+        healthKitManager.deepSleepDuration = targetSleep * 0.15  // 15% deep = optimal target
+
+        AppLogger.info("🐛 [OPTIMAL_DEBUG] Set perfect sleep for optimal profile: \(targetSleep/3600)h, sleep debt: 0h, deep: 15%", category: .energy)
+
         defer {
             // Restore original values after calculation
             // ✅ FIX: Already on MainActor, so direct assignment is safe
             healthKitManager.sleepDebt = originalSleepDebt
             healthKitManager.lastNightSleep = originalLastNightSleep
+            healthKitManager.deepSleepDuration = originalDeepSleepDuration
+            healthKitManager.lastNightActualSleep = originalLastNightActualSleep
             AppLogger.info("🐛 [OPTIMAL_DEBUG] Restored original sleep: \(originalLastNightSleep/3600)h, sleep debt: \(originalSleepDebt/3600)h", category: .energy)
         }
         
@@ -379,7 +409,8 @@ class OnboardingBaselineEnergyGenerator: ObservableObject {
             hydrationLogs: optimalTemporaryData.hydrationLogs,
             exerciseSessions: nil,  // ✅ Remove: Optimized schedule will provide exercise
             lightExposure: optimalTemporaryData.lightExposure,
-            focusBlocks: nil  // ✅ Remove: Optimized schedule will provide focus blocks
+            focusBlocks: nil,  // ✅ Remove: Optimized schedule will provide focus blocks
+            circadianAnchoringShift: 0.25  // 15 min earlier peak — circadian anchoring from optimal habits
         )
 
         // 🐛 DEBUG: Log optimal health actions input data
@@ -504,21 +535,27 @@ class OnboardingBaselineEnergyGenerator: ObservableObject {
         // ✅ FIX: Only override sleep if useOptimalSleep is true
         let originalSleepDebt = healthKitManager.sleepDebt
         let originalLastNightSleep = healthKitManager.lastNightSleep
-        
+        let originalDeepSleepDuration = healthKitManager.deepSleepDuration
+        let originalLastNightActualSleep = healthKitManager.lastNightActualSleep
+
         if useOptimalSleep {
             let targetSleep = AppConstants.Sleep.targetHours
             healthKitManager.lastNightSleep = targetSleep
             healthKitManager.sleepDebt = 0
-            AppLogger.info("📊 [VALIDATION]   - Sleep OVERRIDDEN to optimal: 8.0h, 0h debt", category: .energy)
+            healthKitManager.lastNightActualSleep = targetSleep
+            healthKitManager.deepSleepDuration = targetSleep * 0.15  // optimal = 15% deep
+            AppLogger.info("📊 [VALIDATION]   - Sleep OVERRIDDEN to optimal: 8.0h, 0h debt, 15% deep", category: .energy)
         } else {
-            AppLogger.info("📊 [VALIDATION]   - Sleep KEPT at caller's value: \(String(format: "%.1f", healthKitManager.lastNightSleep / 3600))h", category: .energy)
+            AppLogger.info("📊 [VALIDATION]   - Sleep KEPT at caller's value: \(String(format: "%.1f", healthKitManager.lastNightSleep / 3600))h, deep: \(String(format: "%.0f", healthKitManager.deepSleepPercent * 100))%", category: .energy)
         }
-        
+
         defer {
             // Only restore if we modified
             if useOptimalSleep {
                 healthKitManager.sleepDebt = originalSleepDebt
                 healthKitManager.lastNightSleep = originalLastNightSleep
+                healthKitManager.deepSleepDuration = originalDeepSleepDuration
+                healthKitManager.lastNightActualSleep = originalLastNightActualSleep
             }
         }
         

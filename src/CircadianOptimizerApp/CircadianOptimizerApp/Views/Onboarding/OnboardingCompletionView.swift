@@ -269,16 +269,31 @@ struct ResultsView: View {
         guard let report = healthReport else { return [] }
         var comparisons: [HealthHabitComparison] = []
         
-        // Sleep comparison
+        // Sleep comparison — shown as two sub-rows: Duration and % Deep Sleep
         let currentSleep = report.sleepAnalysis.averageHours
-        let optimalSleep = 8.0
+        let currentDeepPct = OnboardingBaselineEnergyGenerator.deepSleepPercent(forQuality: report.sleepAnalysis.quality)
+        let currentDeepPctInt = Int(round(currentDeepPct * 100))
         comparisons.append(HealthHabitComparison(
             icon: "bed.double.fill",
             label: "Sleep",
-            currentValue: String(format: "%.1fh", currentSleep),
-            optimalValue: "8h",
+            currentValue: "",
+            optimalValue: "",
             color: .purple,
-            hasImprovement: currentSleep < 7.5
+            hasImprovement: currentSleep < 7.5 || currentDeepPct < 0.15,
+            subRows: [
+                HabitSubRow(
+                    label: "Duration",
+                    currentValue: String(format: "%.1fh", currentSleep),
+                    optimalValue: "8h",
+                    hasImprovement: currentSleep < 7.5
+                ),
+                HabitSubRow(
+                    label: "% Deep",
+                    currentValue: "\(currentDeepPctInt)%",
+                    optimalValue: "15%",
+                    hasImprovement: currentDeepPct < 0.15
+                )
+            ]
         ))
         
         // Coffee timing comparison
@@ -805,12 +820,18 @@ struct ResultsView: View {
         let healthKitManager = HealthKitManager.shared
         let originalSleepDebt = healthKitManager.sleepDebt
         let originalLastNightSleep = healthKitManager.lastNightSleep
-        
+        let originalDeepSleepDuration = healthKitManager.deepSleepDuration
+        let originalLastNightActualSleep = healthKitManager.lastNightActualSleep
+
         let averageSleepSeconds = report.sleepAnalysis.averageHours * 3600
         let averageSleepDebt = max(0, (8.0 * 3600) - averageSleepSeconds)
         healthKitManager.lastNightSleep = averageSleepSeconds
         healthKitManager.sleepDebt = averageSleepDebt
-        
+        // Set deep sleep so dissipation model reflects user's actual sleep quality
+        let baselineDeepPercent = OnboardingBaselineEnergyGenerator.deepSleepPercent(forQuality: report.sleepAnalysis.quality)
+        healthKitManager.lastNightActualSleep = averageSleepSeconds
+        healthKitManager.deepSleepDuration = averageSleepSeconds * baselineDeepPercent
+
         // Create temporary data WITH focus blocks
         let baselineTemporaryData = TemporaryHealthData(
             meals: baselineMeals,
@@ -852,12 +873,14 @@ struct ResultsView: View {
         // Restore original sleep values
         healthKitManager.sleepDebt = originalSleepDebt
         healthKitManager.lastNightSleep = originalLastNightSleep
-        
+        healthKitManager.deepSleepDuration = originalDeepSleepDuration
+        healthKitManager.lastNightActualSleep = originalLastNightActualSleep
+
         await MainActor.run {
             calculationProgress = 0.97
             calculationStep = "Calculating optimal energy profile..."
         }
-        
+
         // ✅ Generate initial optimal with user's current activities (not yet optimized)
         // This gives a realistic baseline vs optimal comparison before optimization
         let optimalFallbackInitial = OptimalDataFallbackService.shared
@@ -1121,19 +1144,25 @@ struct ResultsView: View {
         let healthKitManager = HealthKitManager.shared
         let originalSleepDebt = healthKitManager.sleepDebt
         let originalLastNightSleep = healthKitManager.lastNightSleep
+        let originalDeepSleepDuration = healthKitManager.deepSleepDuration
+        let originalLastNightActualSleep = healthKitManager.lastNightActualSleep
         let dataGenerator = OnboardingHealthDataGenerator.shared
-        
+
         // Generate poor health habits (baseline)
         let baselineMeals = dataGenerator.generateMealsUpToHour(23, date: today, from: onboardingData)
         let baselineCoffee = dataGenerator.generateCoffeeLogsUpToHour(23, date: today, from: onboardingData)
         let baselineHydration = dataGenerator.generateHydrationLogsUpToHour(23, date: today, from: onboardingData)
         let baselineLight = dataGenerator.generateLightExposure(date: today, from: report)
-        
+
         // Set baseline sleep (from report's average hours)
         let averageSleepSeconds = report.sleepAnalysis.averageHours * 3600
         let averageSleepDebt = max(0, (8.0 * 3600) - averageSleepSeconds)
         healthKitManager.lastNightSleep = averageSleepSeconds
         healthKitManager.sleepDebt = averageSleepDebt
+        // Set deep sleep so dissipation model reflects user's actual sleep quality
+        let baselineDeepPercent = OnboardingBaselineEnergyGenerator.deepSleepPercent(forQuality: report.sleepAnalysis.quality)
+        healthKitManager.lastNightActualSleep = averageSleepSeconds
+        healthKitManager.deepSleepDuration = averageSleepSeconds * baselineDeepPercent
         
         // ✅ STEP 3: Calculate baseline profile (poor health + original activities)
         AppLogger.info("🎯 [ACTIVITY_OPTIMIZER] Generating baseline profile (poor habits + original timing)", category: .energy)
@@ -1194,7 +1223,8 @@ struct ResultsView: View {
             hydrationLogs: optimalHealthData.hydrationLogs,
             exerciseSessions: nil,
             lightExposure: optimalHealthData.lightExposure,
-            focusBlocks: optimizedFocusBlocks.isEmpty ? nil : optimizedFocusBlocks
+            focusBlocks: optimizedFocusBlocks.isEmpty ? nil : optimizedFocusBlocks,
+            circadianAnchoringShift: 0.25  // 15 min earlier peak — circadian anchoring from optimal habits
         )
         
         // ✅ VALIDATION: Log optimal input data with detailed health habit info
@@ -1243,7 +1273,9 @@ struct ResultsView: View {
         // Restore original sleep values
         healthKitManager.sleepDebt = originalSleepDebt
         healthKitManager.lastNightSleep = originalLastNightSleep
-        
+        healthKitManager.deepSleepDuration = originalDeepSleepDuration
+        healthKitManager.lastNightActualSleep = originalLastNightActualSleep
+
         // ✅ DEBUG: Log profile comparison
         let baselineAvg = baseline.values.reduce(0.0, +) / Double(baseline.count)
         let optimalAvg = optimal.values.reduce(0.0, +) / Double(optimal.count)

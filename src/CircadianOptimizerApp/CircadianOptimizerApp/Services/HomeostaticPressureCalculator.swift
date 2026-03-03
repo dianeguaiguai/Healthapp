@@ -11,25 +11,35 @@ import Foundation
 /// Calculates Process S (Sleep Pressure) based on the Borbély Two-Process Model.
 class HomeostaticPressureCalculator {
     
-    /// Calculate raw sleep pressure (0.0 to ~1.0)
-    /// Based on Borbély Two-Process Model
+    /// Calculate raw sleep pressure (0.0 to ~1.0+)
+    /// Based on Borbély Two-Process Model with Sleep Dissipation extension (Jewett-Czeisler).
     /// - Parameters:
     ///   - hoursAwake: Time continuously awake
     ///   - sleepDebt: Chronic sleep debt in hours
-    /// - Returns: Sleep pressure value (0.0-1.0+)
-    static func calculatePressure(hoursAwake: Double, sleepDebt: Double) -> Double {
-        // 1. Acute Accumulation (Exponential Saturation)
-        // Rate 0.055 fits biological data (asymptote ~18h)
-        // Formula: S(t) = 1 - e^(-λt) where λ = 0.055
+    ///   - actualSleepHours: Duration of last night's sleep in hours (default 8.0)
+    ///   - deepSleepPercent: Fraction of last night's sleep that was deep sleep (default 0.15 = neutral).
+    ///     Pass 0.15 when no HealthKit stage data is available (neutral: no residual added).
+    /// - Returns: Sleep pressure value (0.0–1.0+)
+    static func calculatePressure(hoursAwake: Double, sleepDebt: Double, actualSleepHours: Double = 8.0, deepSleepPercent: Double = 0.15) -> Double {
+        // 1. Sleep Dissipation: S_wake is the residual pressure remaining after sleep.
+        // During sleep, Process S declines exponentially. SWA (deep sleep) controls the rate.
+        // Borbély (1982): τ_sleep = 4.5h. S_start ≈ 0.90 after a full waking day (~16h awake).
+        // Formula: S_wake = S_start × exp(-(actualSleep × qualityFactor) / τ_sleep)
+        let tauSleep = 4.5   // Borbély sleep time constant (hours)
+        let sStart = 0.90    // Near-saturation pressure at bedtime after typical waking day
+        let qualityFactor = min(1.0, max(0.3, deepSleepPercent / 0.15))
+        let sWake = sStart * exp(-(max(0, actualSleepHours) * qualityFactor) / tauSleep)
+
+        // 2. Daytime Buildup from S_wake as initial condition.
+        // S(t) starts at S_wake (not 0) and asymptotes toward 1.0 during wakefulness.
+        // Formula: S(t) = S_wake + (1 - S_wake) × (1 - exp(-λ × hoursAwake))
         let rateConstant = 0.055
-        let acutePressure = 1.0 - exp(-rateConstant * max(0, hoursAwake))
-        
-        // 2. Chronic Multiplier (Enhanced Sensitivity)
-        // ✅ INCREASED from 5% to 8% per hour of sleep debt
-        // Sleep debt upregulates adenosine receptors, increasing sensitivity
-        // Research shows: 1-2 nights of poor sleep = 20-30% cognitive decline
+        let acutePressure = sWake + (1.0 - sWake) * (1.0 - exp(-rateConstant * max(0, hoursAwake)))
+
+        // 3. Chronic Multiplier (Enhanced Sensitivity)
+        // Sleep debt upregulates adenosine receptors, increasing sensitivity.
         let debtFactor = 1.0 + (max(0, sleepDebt) * 0.08)
-        
+
         return acutePressure * debtFactor
     }
     

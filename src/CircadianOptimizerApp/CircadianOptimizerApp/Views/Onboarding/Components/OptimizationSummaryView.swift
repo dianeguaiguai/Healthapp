@@ -9,6 +9,14 @@ import SwiftUI
 
 // MARK: - Data Models for Comparison
 
+/// A single labeled sub-metric row inside an expanded habit row (e.g. Duration / % Deep for Sleep)
+struct HabitSubRow {
+    let label: String
+    let currentValue: String
+    let optimalValue: String
+    let hasImprovement: Bool
+}
+
 struct HealthHabitComparison {
     let icon: String
     let label: String
@@ -16,6 +24,8 @@ struct HealthHabitComparison {
     let optimalValue: String
     let color: Color
     let hasImprovement: Bool
+    /// When non-nil the main row shows only icon+label and these sub-rows carry the values.
+    var subRows: [HabitSubRow]? = nil
 }
 
 struct ScheduleComparison {
@@ -154,37 +164,46 @@ struct HealthHabitsComparisonTable: View {
 
 struct HealthHabitRow: View {
     let comparison: HealthHabitComparison
-    
+
     var body: some View {
+        VStack(spacing: 0) {
+            if let subRows = comparison.subRows {
+                // Expanded layout: icon+label header row, then labeled sub-rows
+                expandedHeader
+                ForEach(Array(subRows.enumerated()), id: \.offset) { _, sub in
+                    subRowView(sub)
+                }
+            } else {
+                // Standard single-value layout
+                standardRow
+            }
+        }
+        .background(comparison.hasImprovement ? comparison.color.opacity(0.05) : Color.clear)
+        .cornerRadius(8)
+    }
+
+    // MARK: Standard (single-value) row
+    private var standardRow: some View {
         HStack(spacing: 8) {
-            // Icon
             Image(systemName: comparison.icon)
                 .foregroundColor(comparison.color)
                 .frame(width: 28)
-            
-            // Label - fixed width, no wrapping
             Text(comparison.label)
                 .font(.subheadline)
                 .lineLimit(1)
                 .frame(width: 70, alignment: .leading)
-            
             Spacer()
-            
-            // Current value
             Text(comparison.currentValue)
                 .font(.subheadline)
                 .foregroundColor(.secondary)
                 .lineLimit(1)
                 .frame(width: 70, alignment: .trailing)
-            
-            // Optimal value with checkmark
             HStack(spacing: 4) {
                 Text(comparison.optimalValue)
                     .font(.subheadline)
                     .fontWeight(.medium)
                     .foregroundColor(comparison.hasImprovement ? .green : .primary)
                     .lineLimit(1)
-                
                 if comparison.hasImprovement {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.caption2)
@@ -195,10 +214,57 @@ struct HealthHabitRow: View {
         }
         .padding(.vertical, 6)
         .padding(.horizontal, 8)
-        .background(
-            comparison.hasImprovement ? comparison.color.opacity(0.05) : Color.clear
-        )
-        .cornerRadius(8)
+    }
+
+    // MARK: Expanded layout — header row (icon + label only)
+    private var expandedHeader: some View {
+        HStack(spacing: 8) {
+            Image(systemName: comparison.icon)
+                .foregroundColor(comparison.color)
+                .frame(width: 28)
+            Text(comparison.label)
+                .font(.subheadline)
+                .fontWeight(.medium)
+                .lineLimit(1)
+            Spacer()
+        }
+        .padding(.top, 6)
+        .padding(.horizontal, 8)
+    }
+
+    // MARK: Expanded layout — individual sub-row
+    private func subRowView(_ sub: HabitSubRow) -> some View {
+        HStack(spacing: 8) {
+            // Indent to align label with the main label column
+            Spacer().frame(width: 36)
+            Text(sub.label)
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false) // never truncate — label drives its own width
+            Spacer()
+            Text(sub.currentValue)
+                .font(.subheadline)
+                .foregroundColor(.secondary)
+                .lineLimit(1)
+                .frame(width: 70, alignment: .trailing)
+            HStack(spacing: 4) {
+                Text(sub.optimalValue)
+                    .font(.subheadline)
+                    .fontWeight(sub.hasImprovement ? .semibold : .medium)
+                    .foregroundColor(sub.hasImprovement ? .green : .primary)
+                    .lineLimit(1)
+                if sub.hasImprovement {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.caption2)
+                        .foregroundColor(.green)
+                }
+            }
+            .frame(width: 80, alignment: .trailing)
+        }
+        .padding(.vertical, 4)
+        .padding(.horizontal, 8)
+        .padding(.bottom, 2)
     }
 }
 

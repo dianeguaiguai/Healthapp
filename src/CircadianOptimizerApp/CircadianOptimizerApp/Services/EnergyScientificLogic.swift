@@ -58,8 +58,11 @@ class EnergyScientificLogic {
         }
         
         let lightAmplification: Double
-        if morningLightMinutes > 10 && hour >= 6 && hour <= 10 {
-            lightAmplification = 1.15 // 15% Amplitude Boost
+        if hour >= 6 && hour <= 10 && morningLightMinutes > 0 {
+            // Continuous amplification: 0 min → 1.0×, 30 min → 1.20× (max boost)
+            // This correctly differentiates e.g. 11 min vs 30 min rather than binary threshold
+            let lightRatio = min(1.0, Double(morningLightMinutes) / 30.0)
+            lightAmplification = 1.0 + (0.20 * lightRatio)
             drive *= lightAmplification
         } else {
             lightAmplification = 1.0
@@ -270,7 +273,13 @@ class EnergyScientificLogic {
         }
         #endif
         
-        let rawPressure = HomeostaticPressureCalculator.calculatePressure(hoursAwake: hoursAwake, sleepDebt: sleepDebt)
+        let actualSleepHours = HealthKitManager.shared.lastNightSleep / 3600.0
+        let rawPressure = HomeostaticPressureCalculator.calculatePressure(
+            hoursAwake: hoursAwake,
+            sleepDebt: sleepDebt,
+            actualSleepHours: actualSleepHours,
+            deepSleepPercent: HealthKitManager.shared.deepSleepPercent
+        )
         
         // B. Blockade
         let blockade = EnergyModifierCalculatorsScientific.calculateAdenosineBlockade(context: context)

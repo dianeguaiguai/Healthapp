@@ -117,13 +117,22 @@ struct OnboardingEnergyComparisonChart: View {
         return maxImprovement > 0 ? (maxHour, maxImprovement) : nil
     }
     
+    /// Map a sleep quality string to the estimated deep-sleep percentage shown in the legend.
+    private func deepPercentLabel(forQuality quality: String) -> Int {
+        switch quality {
+        case "good": return 20
+        case "needs improvement": return 8
+        default: return 12  // "moderate" and unknown
+        }
+    }
+
     // Helper to format hour for display
     private func formatHourForDisplay(_ hour: Int) -> String {
         let period = hour >= 12 ? "PM" : "AM"
         let displayHour = hour == 0 ? 12 : (hour > 12 ? hour - 12 : hour)
         return "\(displayHour):00 \(period)"
     }
-    
+
     // Calculate total energy improvement as area under curve (total energy capacity)
     /// Calculate percentage improvement in total energy available throughout the day
     private var totalEnergyImprovement: Int {
@@ -194,17 +203,34 @@ struct OnboardingEnergyComparisonChart: View {
                 }
             }()
             
-            // Header
-            VStack(alignment: .leading, spacing: 8) {
+            // Header + legend
+            VStack(alignment: .leading, spacing: 10) {
                 Text("Your Energy Profile")
                     .font(.headline)
                     .foregroundColor(.white)
-                
-                Text("Current vs. Optimal with Health Actions")
-                    .font(.subheadline)
-                    .foregroundColor(.white.opacity(0.9))
+
+                HStack(spacing: 20) {
+                    if !baselineScores.isEmpty {
+                        HStack(spacing: 5) {
+                            RoundedRectangle(cornerRadius: 1)
+                                .fill(Color.orange)
+                                .frame(width: 18, height: 3)
+                            Text("Current")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundColor(.white)
+                        }
+                    }
+                    HStack(spacing: 5) {
+                        RoundedRectangle(cornerRadius: 1)
+                            .fill(Color.white)
+                            .frame(width: 18, height: 3)
+                        Text("Optimized")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundColor(.white)
+                    }
+                }
             }
-            
+
             // Chart with Y-axis (matching recommendations section style)
             VStack(alignment: .leading, spacing: 8) {
                 // Label
@@ -291,29 +317,6 @@ struct OnboardingEnergyComparisonChart: View {
                         .padding(.top, 4)
                     }
                     .frame(maxWidth: .infinity)
-                }
-            }
-            
-            // Legend (matching recommendations section style)
-            HStack(spacing: 12) {
-                if !baselineScores.isEmpty {
-                    HStack(spacing: 4) {
-                        Circle()
-                            .fill(Color.orange)
-                            .frame(width: 6, height: 6)
-                        Text("Current")
-                            .font(.system(size: 9))
-                            .foregroundColor(.white.opacity(0.8))
-                    }
-                }
-                
-                HStack(spacing: 4) {
-                    Circle()
-                        .fill(Color.white)
-                        .frame(width: 6, height: 6)
-                    Text("With this change")
-                        .font(.system(size: 9))
-                        .foregroundColor(.white.opacity(0.8))
                 }
             }
             
