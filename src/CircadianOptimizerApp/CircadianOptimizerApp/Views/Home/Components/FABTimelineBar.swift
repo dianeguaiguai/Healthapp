@@ -204,50 +204,6 @@ struct FABTimelineBar: View {
                 AppStateStore.shared.energyState.cachedMitochondrialResult?.pillarBreakdown
             }
             
-            // Get scientific breakdown for Neural Spark percentage
-            let scientificBreakdown = await MainActor.run {
-                AppStateStore.shared.energyState.cachedScientificBreakdown
-            }
-            
-            // Get highest energy activity from onboarding settings
-            let highEnergyActivityIds = UserPreferencesManager.shared.highEnergyActivities
-            guard !highEnergyActivityIds.isEmpty else {
-                // No high energy activities set - return empty windows
-                await MainActor.run {
-                    self.focusOptimalWindows = []
-                    self.isLoadingFocusWindows = false
-                }
-                return
-            }
-            
-            // Find the activity with highest energy demand from highEnergyActivities
-            var highestEnergyActivity: FocusBlockType?
-            var highestDemand: Double = 0.0
-            
-            for activityId in highEnergyActivityIds {
-                if let focusType = FocusBlockType(rawValue: activityId) {
-                    let activityType = ActivityTypeMapper.activityType(for: focusType)
-                    let demand = SmartRecommendationEngine.getPersonalizedActivityDemand(
-                        for: activityType,
-                        hour: currentHour,
-                        energyProfileManager: EnergyDataManager.shared
-                    )
-                    if demand > highestDemand {
-                        highestDemand = demand
-                        highestEnergyActivity = focusType
-                    }
-                }
-            }
-            
-            guard let targetActivity = highestEnergyActivity else {
-                await MainActor.run {
-                    self.focusOptimalWindows = []
-                    self.isLoadingFocusWindows = false
-                }
-                return
-            }
-            
-            let targetActivityType = ActivityTypeMapper.activityType(for: targetActivity)
             var optimalWindows: [(start: Double, end: Double)] = []
             var currentWindowStart: Double? = nil
             
@@ -292,46 +248,14 @@ struct FABTimelineBar: View {
                     )
                 }
                 
-                // Get Neural Spark percentage for this hour
-                let sparkPercentage = getSparkPercentage(
-                    for: hour,
-                    currentHour: currentHour,
-                    currentScientificBreakdown: scientificBreakdown
-                )
-                let sparkIsLow = isSparkLow(sparkPercentage: sparkPercentage)
-                
-                // Fetch next-hour score for slope check (energy stability)
+                // Spec: E > 4.5 AND ΔE > -0.2/hr (C(t)−S(h) stability)
                 let nextHourScore = energyScoringEngine.getUserEnergyScoreForFuture(
                     hour: min(hour + 1, 23),
                     currentMitochondrialScore: currentMitochondrialScore,
                     currentPillarBreakdown: pillarBreakdown
                 )
                 let isStable = nextHourScore >= energyScore - 0.2
-
-                // ✅ SPARK EFFECT: Show windows when energy is high+stable OR spark is low
-                var shouldShowWindow = false
-
-                if energyScore > 4.5 && isStable {
-                    // High energy AND not crashing — prime focus window
-                    shouldShowWindow = true
-                } else if sparkIsLow && energyScore > 3.0 {
-                    // ✅ NEURAL SPARK: Focus activities can boost low spark (dopamine/motivation)
-                    // If spark is low but energy is sufficient (> 3.0), show window - focus can boost spark
-                    shouldShowWindow = true
-                } else if energyScore < 3.0 {
-                    // Energy is low - check lighter activities that can help boost energy (Spark effect)
-                    let lighterActivities: [ActivityType] = [.administrative, .social] // Admin and meetings are lighter
-                    for lighterActivity in lighterActivities {
-                        let lighterMatch = SmartRecommendationEngine.calculateActivityMatch(
-                            energyScore: energyScore,
-                            activityType: lighterActivity
-                        )
-                        if lighterMatch > 50.0 {
-                            shouldShowWindow = true
-                            break
-                        }
-                    }
-                }
+                let shouldShowWindow = energyScore > 4.5 && isStable
                 
                 if shouldShowWindow {
                     // Start or extend window
@@ -356,7 +280,7 @@ struct FABTimelineBar: View {
                 self.focusOptimalWindows = optimalWindows
                 self.isLoadingFocusWindows = false
                 
-                AppLogger.info("🎯 [FOCUS_FAB] Updated optimal windows: \(optimalWindows.count) windows (highest energy activity: \(targetActivity.rawValue), match > 50%)", category: .energy)
+                AppLogger.info("🎯 [FOCUS_FAB] Updated optimal windows: \(optimalWindows.count) windows (E > 4.5 && ΔE > -0.2/hr)", category: .energy)
             }
         }
     }
@@ -1007,10 +931,10 @@ struct FABTimelineBar: View {
             return windows.isEmpty ? [(caffeineStartDecimal, caffeineEndDecimal)] : windows
 
         case .exercise:
-            // Window from φ₁-1.5h to φ₁+2.0h (asymmetric — ramp up earlier, taper later)
+            // Spec: φ₁ ± 90 min (body-temperature peak window)
             let phi1 = EnergyDataManager.shared.getCircadianPeakHour()
             let exerciseStart = (phi1 - 1.5 + 24).truncatingRemainder(dividingBy: 24)
-            let exerciseEnd = (phi1 + 2.0).truncatingRemainder(dividingBy: 24)
+            let exerciseEnd = (phi1 + 1.5).truncatingRemainder(dividingBy: 24)
             return [(exerciseStart, exerciseEnd)]
 
         case .sleep:
@@ -1129,7 +1053,7 @@ struct FABTimelineBar: View {
     private func getSophisticatedRecoveryWindows(wakeDecimal: Double, sleepDecimal: Double) -> [(start: Double, end: Double)] {
         var windows: [(start: Double, end: Double)] = []
 
-        // A) Slope-based: show recovery when energy is declining (dE/dt < 0)
+        // A) Slope-based: spec = E < 3.0 AND ΔE < 0 (the "Trough")
         var slopeWinStart: Double? = nil
         for hour in 0..<23 {
             let h = Double(hour)
@@ -1145,7 +1069,7 @@ struct FABTimelineBar: View {
             }
             let e0 = EnergyDataManager.shared.getTCMEnergyScore(for: hour)
             let e1 = EnergyDataManager.shared.getTCMEnergyScore(for: hour + 1)
-            if e1 < e0 {
+            if e0 < 3.0 && e1 < e0 {
                 if slopeWinStart == nil { slopeWinStart = h }
             } else {
                 if let s = slopeWinStart { windows.append((s, h)); slopeWinStart = nil }

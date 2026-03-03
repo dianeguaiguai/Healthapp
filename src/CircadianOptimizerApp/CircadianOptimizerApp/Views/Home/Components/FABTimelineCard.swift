@@ -618,105 +618,46 @@ struct FABTimelineCard: View {
     /// Uses the same logic as FABTimelineBar to determine optimal windows
     private func isInFocusOptimalWindow() -> Bool {
         guard type == .focus else { return false }
-        
+
         let calendar = Calendar.current
         let hour = calendar.component(.hour, from: currentTime)
-        
-        // Get highest energy activity from onboarding settings
-        let highEnergyActivityIds = UserPreferencesManager.shared.highEnergyActivities
-        guard !highEnergyActivityIds.isEmpty else { return false }
-        
-        // Find the activity with highest energy demand
-        var highestEnergyActivity: FocusBlockType?
-        var highestDemand: Double = 0.0
-        
-        for activityId in highEnergyActivityIds {
-            if let focusType = FocusBlockType(rawValue: activityId) {
-                let activityType = ActivityTypeMapper.activityType(for: focusType)
-                let demand = SmartRecommendationEngine.getPersonalizedActivityDemand(
-                    for: activityType,
-                    hour: hour,
-                    energyProfileManager: EnergyDataManager.shared
-                )
-                if demand > highestDemand {
-                    highestDemand = demand
-                    highestEnergyActivity = focusType
-                }
-            }
-        }
-        
-        guard let targetActivity = highestEnergyActivity else { return false }
-        
-        // Check ultradian rhythm - skip if within 90 minutes after a focus block
+
+        // Ultradian rhythm: skip if within 90 min after a focus block
         let today = calendar.startOfDay(for: currentTime)
         for block in getScheduledFocusBlocks() {
             if calendar.isDate(block.endTime, inSameDayAs: today) {
                 let hoursSinceBlockEnd = currentTime.timeIntervalSince(block.endTime) / 3600.0
                 if hoursSinceBlockEnd >= 0 && hoursSinceBlockEnd < 1.5 {
-                    return false // Within recovery gap
+                    return false
                 }
             }
         }
-        
-        // Get energy score for current hour (synchronously)
+
+        // Spec: E > 4.5 AND ΔE > -0.2/hr (C(t)−S(h) stability)
         let energyScoringEngine = EnergyScoringEngineManager.shared.getSharedEngine(
             energyProfileManager: EnergyDataManager.shared,
             healthKitManager: HealthKitManager.shared
         )
-        let currentHour = calendar.component(.hour, from: Date())
+        let currentMitochondrialScore = AppStateStore.shared.energyState.currentEnergyScore
+        let pillarBreakdown = AppStateStore.shared.energyState.cachedMitochondrialResult?.pillarBreakdown
+
         let energyScore: Double
-        if hour == currentHour {
-            // Use current cached score from AppStateStore
-            energyScore = AppStateStore.shared.energyState.currentEnergyScore
+        if hour == calendar.component(.hour, from: Date()) {
+            energyScore = currentMitochondrialScore
         } else {
-            // Use future hour calculation
-            let currentMitochondrialScore = AppStateStore.shared.energyState.currentEnergyScore
-            let pillarBreakdown = AppStateStore.shared.energyState.cachedMitochondrialResult?.pillarBreakdown
             energyScore = energyScoringEngine.getUserEnergyScoreForFuture(
                 hour: hour,
                 currentMitochondrialScore: currentMitochondrialScore,
                 currentPillarBreakdown: pillarBreakdown
             )
         }
-        
-                // Get Neural Spark percentage for current hour
-                let scientificBreakdown = AppStateStore.shared.energyState.cachedScientificBreakdown
-                let sparkPercentage: Double
-                if let breakdown = scientificBreakdown {
-                    sparkPercentage = EnergyScientificLogic.calculatePillarPercentages(breakdown: breakdown).sparkPercentage
-                } else {
-                    sparkPercentage = 50.0 // Fallback
-                }
-                let sparkIsLow = sparkPercentage < 35.0
-                
-                // Calculate match score for highest energy activity
-                let targetActivityType = ActivityTypeMapper.activityType(for: targetActivity)
-                let matchScore = SmartRecommendationEngine.calculateActivityMatch(
-                    energyScore: energyScore,
-                    activityType: targetActivityType
-                )
-                
-                // ✅ NEURAL SPARK: Focus activities can boost low spark (dopamine/motivation)
-                if matchScore > 50.0 {
-                    return true
-                } else if sparkIsLow && energyScore > 3.0 {
-                    // If spark is low but energy is sufficient (> 3.0), show window - focus can boost spark
-                    return true
-                } else if energyScore < 3.0 {
-                    // Energy is low - check lighter activities (admin, meetings) that can help boost energy
-                    let lighterActivities: [ActivityType] = [.administrative, .social]
-                    for lighterActivity in lighterActivities {
-                        let lighterMatch = SmartRecommendationEngine.calculateActivityMatch(
-                            energyScore: energyScore,
-                            activityType: lighterActivity
-                        )
-                        if lighterMatch > 50.0 {
-                            return true
-                        }
-                    }
-                }
-                
-                return false
+
+        let nextHourScore = energyScoringEngine.getUserEnergyScoreForFuture(
+            hour: min(hour + 1, 23),
+            currentMitochondrialScore: currentMitochondrialScore,
+            currentPillarBreakdown: pillarBreakdown
+        )
+        return energyScore > 4.5 && nextHourScore >= energyScore - 0.2
     }
     
     private func getOptimalWindows(for type: ActionType) -> [(start: Double, end: Double)] {
@@ -749,10 +690,10 @@ struct FABTimelineCard: View {
             return [(startDecimal, endDecimal)]
 
         case .exercise:
-            // Match FABTimelineBar: window from φ₁-1.5h to φ₁+2.0h (asymmetric — ramp up earlier, taper later)
+            // Spec: φ₁ ± 90 min (body-temperature peak window)
             let phi1 = EnergyDataManager.shared.getCircadianPeakHour()
             let exerciseStart = (phi1 - 1.5 + 24).truncatingRemainder(dividingBy: 24)
-            let exerciseEnd = (phi1 + 2.0).truncatingRemainder(dividingBy: 24)
+            let exerciseEnd = (phi1 + 1.5).truncatingRemainder(dividingBy: 24)
             return [(exerciseStart, exerciseEnd)]
 
         case .sleep:
@@ -1692,26 +1633,32 @@ struct FABTimelineCard: View {
         }
     }
 
-    /// Get sophisticated recovery windows using RecoveryIntelligenceService approach
+    /// Recovery windows: spec = E < 3.0 AND ΔE < 0 (the "Trough")
     private func getSophisticatedRecoveryWindows(wakeDecimal: Double, sleepDecimal: Double) -> [(start: Double, end: Double)] {
         var windows: [(start: Double, end: Double)] = []
+        var winStart: Double? = nil
 
-        // Natural afternoon energy dip (6-7 hours after wake)
-        let afternoonDipStart = (wakeDecimal + 6.0).truncatingRemainder(dividingBy: 24)
-        let afternoonDipEnd = (wakeDecimal + 7.0).truncatingRemainder(dividingBy: 24)
-        windows.append((afternoonDipStart, afternoonDipEnd))
-
-        // Pre-sleep wind-down window (3-1 hours before sleep)
-        let windDownStart = (sleepDecimal - 3.0 + 24).truncatingRemainder(dividingBy: 24)
-        let windDownEnd = (sleepDecimal - 1.0 + 24).truncatingRemainder(dividingBy: 24)
-        windows.append((windDownStart, windDownEnd))
-
-        // Post-intensive work recovery (would be dynamic in real implementation)
-        // For timeline visualization, show potential recovery window after typical work periods
-        let postWorkStart = (wakeDecimal + 10.0).truncatingRemainder(dividingBy: 24)
-        let postWorkEnd = (wakeDecimal + 11.0).truncatingRemainder(dividingBy: 24)
-        windows.append((postWorkStart, postWorkEnd))
-
+        for hour in 0..<23 {
+            let h = Double(hour)
+            let isAwake: Bool
+            if wakeDecimal <= sleepDecimal {
+                isAwake = h >= wakeDecimal && h < sleepDecimal
+            } else {
+                isAwake = h >= wakeDecimal || h < sleepDecimal
+            }
+            guard isAwake else {
+                if let s = winStart { windows.append((s, h)); winStart = nil }
+                continue
+            }
+            let e0 = EnergyDataManager.shared.getTCMEnergyScore(for: hour)
+            let e1 = EnergyDataManager.shared.getTCMEnergyScore(for: hour + 1)
+            if e0 < 3.0 && e1 < e0 {
+                if winStart == nil { winStart = h }
+            } else {
+                if let s = winStart { windows.append((s, h)); winStart = nil }
+            }
+        }
+        if let s = winStart { windows.append((s, 24.0)) }
         return windows
     }
 
