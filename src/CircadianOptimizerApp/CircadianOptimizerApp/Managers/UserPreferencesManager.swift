@@ -171,6 +171,32 @@ class UserPreferencesManager: ObservableObject {
         }
     }
 
+    // MARK: - Cycle Tracking
+    @Published var cycleTrackingEnabled: Bool = false {
+        didSet {
+            UserDefaults.standard.set(cycleTrackingEnabled, forKey: Keys.cycleTrackingEnabled)
+            syncToCloudKit()
+        }
+    }
+
+    @Published var lastPeriodStartDate: Date? = nil {
+        didSet {
+            if let date = lastPeriodStartDate {
+                UserDefaults.standard.set(date, forKey: Keys.lastPeriodStartDate)
+            } else {
+                UserDefaults.standard.removeObject(forKey: Keys.lastPeriodStartDate)
+            }
+            syncToCloudKit()
+        }
+    }
+
+    @Published var cycleLengthDays: Int = 28 {
+        didSet {
+            UserDefaults.standard.set(cycleLengthDays, forKey: Keys.cycleLengthDays)
+            syncToCloudKit()
+        }
+    }
+
     // MARK: - UserDefaults Keys
     enum Keys {
         // User Profile
@@ -225,6 +251,11 @@ class UserPreferencesManager: ObservableObject {
         static let familyDataSharingConsent = "familyDataSharingConsent"
         static let familyDataSharingPreferences = "familyDataSharingPreferences"
         static let familyPrivacyConsentDate = "familyPrivacyConsentDate"
+
+        // Cycle Tracking
+        static let cycleTrackingEnabled = "cycleTrackingEnabled"
+        static let lastPeriodStartDate  = "lastPeriodStartDate"
+        static let cycleLengthDays      = "cycleLengthDays"
     }
 
     // MARK: - Computed Properties
@@ -334,6 +365,19 @@ class UserPreferencesManager: ObservableObject {
         return visibleSteps[currentIndex + 1]
     }
 
+    // MARK: - Cycle Tracking Helper
+
+    /// Returns the current cycle day (1-based) for a given date, or nil if tracking is off.
+    func currentCycleDay(for date: Date = Date()) -> Int? {
+        guard cycleTrackingEnabled, let start = lastPeriodStartDate else { return nil }
+        let cal = Calendar.current
+        let days = cal.dateComponents([.day],
+                                      from: cal.startOfDay(for: start),
+                                      to: cal.startOfDay(for: date)).day ?? 0
+        guard days >= 0 else { return nil }
+        return (days % cycleLengthDays) + 1
+    }
+
     // MARK: - Initialization
     private init() {
         // Load existing data or set defaults
@@ -410,6 +454,12 @@ class UserPreferencesManager: ObservableObject {
         // Load family privacy settings (default to no consent)
         self.familyDataSharingConsent = UserDefaults.standard.bool(forKey: Keys.familyDataSharingConsent)
         self.familyPrivacyConsentDate = UserDefaults.standard.object(forKey: Keys.familyPrivacyConsentDate) as? Date
+
+        // Load cycle tracking settings (default to off)
+        self.cycleTrackingEnabled = UserDefaults.standard.bool(forKey: Keys.cycleTrackingEnabled)
+        self.lastPeriodStartDate = UserDefaults.standard.object(forKey: Keys.lastPeriodStartDate) as? Date
+        let savedCycleLength = UserDefaults.standard.integer(forKey: Keys.cycleLengthDays)
+        self.cycleLengthDays = savedCycleLength > 0 ? savedCycleLength : 28
 
         // Load performance profile
         self.performanceProfile = Self.loadPerformanceProfile()

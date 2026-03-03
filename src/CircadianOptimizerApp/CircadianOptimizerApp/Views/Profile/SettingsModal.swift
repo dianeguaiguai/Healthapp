@@ -21,6 +21,7 @@ struct SettingsModal: View {
     @State private var healthKitInfoMode: HealthKitSheetMode = .sleep
     @State private var showingNotificationSettings = false
     @State private var showingIntermittentFastingSettings = false
+    @State private var showingCycleSettings = false
     @State private var showingDebugMenu = false
     @State private var showingPrivacyPolicy = false
     @State private var showingTermsOfService = false
@@ -286,6 +287,35 @@ struct SettingsModal: View {
                                 }
                             )
 
+                            // Cycle Tracking
+                            SettingsRow(
+                                icon: "moon.stars.fill",
+                                title: "Cycle Tracking",
+                                subtitle: getCycleTrackingStatus(),
+                                action: {
+                                    HStack {
+                                        let isActive = UserPreferencesManager.shared.cycleTrackingEnabled
+
+                                        Image(systemName: "checkmark")
+                                            .font(.caption2)
+                                            .fontWeight(.bold)
+                                            .foregroundColor(.white)
+                                            .frame(width: 24, height: 24)
+                                            .background(isActive ? Color.purple : Color.gray)
+                                            .clipShape(Circle())
+
+                                        Button(action: {
+                                            showingCycleSettings = true
+                                            HapticManager.shared.impact(style: .light)
+                                        }) {
+                                            Image(systemName: "chevron.right")
+                                                .foregroundColor(.secondary)
+                                                .font(.caption)
+                                        }
+                                    }
+                                }
+                            )
+
                         }
                         .padding(.horizontal, 24)
                     }
@@ -489,6 +519,9 @@ struct SettingsModal: View {
             .sheet(isPresented: $showingIntermittentFastingSettings) {
                 IntermittentFastingSettingsView()
             }
+            .sheet(isPresented: $showingCycleSettings) {
+                CycleTrackingSettingsView()
+            }
             .sheet(isPresented: $showingDebugMenu) {
                 DebugMenuView()
             }
@@ -583,6 +616,22 @@ struct SettingsModal: View {
         }
     }
 
+    private func getCycleTrackingStatus() -> String {
+        let prefs = UserPreferencesManager.shared
+        guard prefs.cycleTrackingEnabled else { return "Off" }
+        if let day = prefs.currentCycleDay() {
+            let phase: String
+            switch day {
+            case 1...5:   phase = "Menstrual"
+            case 6...13:  phase = "Follicular"
+            case 14...19: phase = "Ovulatory"
+            default:      phase = "Luteal"
+            }
+            return "Day \(day) • \(phase)"
+        }
+        return "On • Set start date"
+    }
+
     private func showTestNotification() {
         let notification = InAppNotification(
             title: "Test Notification",
@@ -652,5 +701,75 @@ struct SettingsModal: View {
     private func showDeleteDataAlert() {
         AppLogger.debug("Delete data alert would appear here", category: .preferences)
         HapticManager.shared.notification(type: .warning)
+    }
+}
+
+// MARK: - Cycle Tracking Settings Sheet
+struct CycleTrackingSettingsView: View {
+    @Environment(\.dismiss) var dismiss
+    @ObservedObject private var prefs = UserPreferencesManager.shared
+    @State private var showingDatePicker = false
+
+    private var cycleDay: Int? { prefs.currentCycleDay() }
+
+    private var phaseLabel: String {
+        guard let day = cycleDay else { return "" }
+        switch day {
+        case 1...5:   return "Menstrual"
+        case 6...13:  return "Follicular"
+        case 14...19: return "Ovulatory"
+        default:      return "Luteal"
+        }
+    }
+
+    var body: some View {
+        NavigationView {
+            Form {
+                Section {
+                    Toggle("Track menstrual cycle", isOn: $prefs.cycleTrackingEnabled)
+                        .tint(.purple)
+                } footer: {
+                    Text("Applies a ~10% energy adjustment during the Luteal phase (days 20–28). Data stays on device.")
+                }
+
+                if prefs.cycleTrackingEnabled {
+                    Section("Last period") {
+                        DatePicker(
+                            "Started",
+                            selection: Binding(
+                                get: { prefs.lastPeriodStartDate ?? Date() },
+                                set: { prefs.lastPeriodStartDate = $0 }
+                            ),
+                            in: ...Date(),
+                            displayedComponents: .date
+                        )
+
+                        Button("Started today") {
+                            prefs.lastPeriodStartDate = Calendar.current.startOfDay(for: Date())
+                            HapticManager.shared.impact(style: .light)
+                        }
+                    }
+
+                    if let day = cycleDay {
+                        Section("Current status") {
+                            LabeledContent("Cycle day", value: "\(day)")
+                            LabeledContent("Phase", value: phaseLabel)
+                            if (20...28).contains(day) {
+                                Label("Luteal energy adjustment active (×0.9)", systemImage: "moon.stars.fill")
+                                    .font(.caption)
+                                    .foregroundColor(.purple)
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Cycle Tracking")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
     }
 }

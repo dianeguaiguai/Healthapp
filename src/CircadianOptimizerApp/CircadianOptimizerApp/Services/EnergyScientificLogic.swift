@@ -391,7 +391,7 @@ class EnergyScientificLogic {
         
         let physicalEnergyBeforeHydration = physicalEnergy
         physicalEnergy *= hydration
-        
+
         #if DEBUG
         if EnergyLogConfig.shared.logPillarBreakdown {
             AppLogger.info("🔬 [SCIENTIFIC]   Step 3: physicalEnergy = physicalEnergy × hydration", category: .energy)
@@ -399,7 +399,17 @@ class EnergyScientificLogic {
             AppLogger.info("🔬 [SCIENTIFIC]          = \(String(format: "%.2f", physicalEnergy))", category: .energy)
         }
         #endif
-        
+
+        // --- LUTEAL PHASE TAX ---
+        let lutealMultiplier = EnergyModifierCalculatorsScientific.calculateLutealMultiplier(context: context)
+        physicalEnergy *= lutealMultiplier
+
+        #if DEBUG
+        if EnergyLogConfig.shared.logPillarBreakdown && lutealMultiplier < 1.0 {
+            AppLogger.info("🔬 [SCIENTIFIC]   Step 3b: physicalEnergy × lutealMultiplier = \(String(format: "%.2f", physicalEnergy))", category: .energy)
+        }
+        #endif
+
         // Apply Spark (Dopamine Multiplier)
         var finalScore = physicalEnergy * dopamine
         

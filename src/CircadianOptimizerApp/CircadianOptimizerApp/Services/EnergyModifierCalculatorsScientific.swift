@@ -93,18 +93,22 @@ class EnergyModifierCalculatorsScientific {
         }
         
         let targetTime = context.targetTime
-        var totalBlockade = 0.0
-        
+
+        // Michaelis-Menten constants (calibrated to PET scan adenosine receptor occupancy data)
+        // Source: ~450 mg caffeine occupies ~50% of A1 receptors (PubMed PET data)
+        // K_m = 300 mg → 100 mg (1 cup) ≈ 20% blockade; 450 mg (4-5 cups) ≈ 48% blockade
+        let caffeinePerCup = 100.0  // mg per standard cup
+        let bMax           = 0.80   // maximum receptor occupancy (80%)
+        let km             = 300.0  // half-saturation constant (mg)
+
         // ✅ FIX: Filter logs that could affect target time (within 10 hours)
         // This handles cross-day scenarios (e.g., coffee at 23:39 affecting hour 0)
-        let coffeeEffectWindow: Double = 10.0 // Coffee effect window: ~10 hours
+        let coffeeEffectWindow: Double = 10.0
         let windowStart = targetTime.addingTimeInterval(-coffeeEffectWindow * 3600)
-        
+
         #if DEBUG
         if EnergyLogConfig.shared.logFullInputData {
-            let relevantLogs = logs.filter { log in
-                log.timestamp <= targetTime && log.timestamp >= windowStart
-            }
+            let relevantLogs = logs.filter { $0.timestamp <= targetTime && $0.timestamp >= windowStart }
             AppLogger.info("🔬 [SCIENTIFIC] ☕ CAFFEINE INPUT: \(relevantLogs.count) coffee log(s) affecting target time (within \(Int(coffeeEffectWindow))h window)", category: .energy)
             for (index, log) in relevantLogs.enumerated() {
                 let hoursSince = targetTime.timeIntervalSince(log.timestamp) / 3600.0
@@ -112,23 +116,22 @@ class EnergyModifierCalculatorsScientific {
             }
         }
         #endif
-        
+
+        // Sum active caffeine concentration across all cups (pharmacokinetics per cup)
+        var totalCaffeineMg = 0.0
         for log in logs {
-            // Only consider coffee consumed before target time and within effect window
             guard log.timestamp <= targetTime && log.timestamp >= windowStart else { continue }
-            
             let hoursSince = targetTime.timeIntervalSince(log.timestamp) / 3600.0
             guard hoursSince > 0 else { continue }
-            
-            // Pharmacokinetics: 45m Peak, 5h Half-life
-            let absorption = min(1.0, hoursSince / 0.75) // Peak at 45 minutes
-            let elimination = pow(0.5, hoursSince / 5.0) // 5-hour half-life
-            
-            // Standard dose blocks ~30% receptors
-            totalBlockade += (0.30 * absorption * elimination)
+
+            let absorption  = min(1.0, hoursSince / 0.75) // ramp to peak at 45 min
+            let elimination = pow(0.5, hoursSince / 5.0)  // 5-hour half-life
+            totalCaffeineMg += caffeinePerCup * absorption * elimination
         }
-        
-        return min(0.80, totalBlockade) // Max 80% blockade
+
+        // Michaelis-Menten saturation — naturally prevents over-estimation from multiple cups.
+        // Unlike linear summation, doubling cups does not double blockade.
+        return (bMax * totalCaffeineMg) / (km + totalCaffeineMg)
     }
     
     // --- METABOLISM: THE FUEL & TAX ---
@@ -198,61 +201,83 @@ class EnergyModifierCalculatorsScientific {
         } else if hoursSince > 6.0 {
             fuel = 0.93 // Getting hungry - very mild reduction (was 0.85)
         }
-        
-        // Consider meal quality for fuel availability
-        // High quality meals provide better sustained fuel
-        // ✅ INCREASED: Based on scientific research, whole foods provide 10-15% better glucose stability
-        let qualityMultiplier: Double
-        switch qualityLevel {
-        case .nutrientDense, .wholeFoods:
-            qualityMultiplier = 1.10 // 10% better fuel (increased from 1.05)
-        case .minimallyProcessed:
-            qualityMultiplier = 1.0
-        case .processed:
-            qualityMultiplier = 0.95
-        case .ultraProcessed:
-            qualityMultiplier = 0.85 // 15% less efficient fuel (increased from 0.90)
-        }
-        fuel *= qualityMultiplier
-        fuel = min(1.0, fuel) // Cap at 1.0
-        
-        // 2. Digestion Tax (The Dip) - occurs 0-2 hours after meal
-        var tax = 0.0
-        if hoursSince < 2.0 {
-            let intensity: Double
-            switch lastMeal.estimatedSize {
-            case .small:
-                intensity = 0.10
-            case .medium:
-                intensity = 0.15
-            case .large:
-                intensity = 0.25
+
+        if lastMeal.macroFocus != nil {
+            // --- New 3-input model: fuel from isProcessed only ---
+            fuel *= lastMeal.isProcessed ? 0.9 : 1.0
+        } else {
+            // --- Legacy quality-based fuel ---
+            // High quality meals provide better sustained fuel
+            // ✅ INCREASED: Based on scientific research, whole foods provide 10-15% better glucose stability
+            let qualityMultiplier: Double
+            switch qualityLevel {
+            case .nutrientDense, .wholeFoods:
+                qualityMultiplier = 1.10 // 10% better fuel (increased from 1.05)
+            case .minimallyProcessed:
+                qualityMultiplier = 1.0
+            case .processed:
+                qualityMultiplier = 0.95
+            case .ultraProcessed:
+                qualityMultiplier = 0.85 // 15% less efficient fuel (increased from 0.90)
             }
-            
-            // Triangle wave peak at 1h
-            let peakCurve = 1.0 - abs(hoursSince - 1.0)
-            if peakCurve > 0 {
-                tax = intensity * peakCurve
-                
-                // Meal quality affects tax (better quality = less tax)
-                // Reuse qualityLevel already calculated above
-                let qualityReduction: Double
-                switch qualityLevel {
-                case .nutrientDense, .wholeFoods:
-                    qualityReduction = 0.7 // 30% reduction
-                case .minimallyProcessed:
-                    qualityReduction = 0.85 // 15% reduction
-                case .processed:
-                    qualityReduction = 0.95 // 5% reduction
-                case .ultraProcessed:
-                    qualityReduction = 1.0 // No reduction
+            fuel *= qualityMultiplier
+        }
+        fuel = min(1.0, fuel) // Cap at 1.0
+
+        // 2. Digestion Tax (The Dip)
+        var tax = 0.0
+        if let macroFocus = lastMeal.macroFocus {
+            // --- New 3-input model: triangle wave per spec ---
+            let baseTax: Double
+            switch lastMeal.estimatedSize {
+            case .small:  baseTax = 0.10
+            case .medium: baseTax = 0.15
+            case .large:  baseTax = 0.25
+            }
+            let peakTax    = baseTax * macroFocus.intensityMultiplier * (lastMeal.isProcessed ? 1.3 : 1.0)
+            let peakTime   = lastMeal.isProcessed ? 1.5 : 1.0
+            let windowEnd  = lastMeal.isProcessed ? 3.0 : 2.0
+            if hoursSince >= 0 && hoursSince < windowEnd {
+                let taxIntensity = min(
+                    hoursSince / peakTime,
+                    (windowEnd - hoursSince) / (windowEnd - peakTime)
+                )
+                tax = peakTax * max(0, taxIntensity)
+            }
+        } else {
+            // --- Legacy quality-based tax: occurs 0-2 hours after meal ---
+            if hoursSince < 2.0 {
+                let intensity: Double
+                switch lastMeal.estimatedSize {
+                case .small:  intensity = 0.10
+                case .medium: intensity = 0.15
+                case .large:  intensity = 0.25
                 }
-                tax *= qualityReduction
-                
-                // Post-meal movement reduces the dip significantly
-                // ✅ INCREASED: Research shows 15-30% glucose reduction, translating to 60% tax reduction
-                if lastMeal.postMealMovement {
-                    tax *= 0.4 // 60% reduction (increased from 0.5 = 50% reduction)
+
+                // Triangle wave peak at 1h
+                let peakCurve = 1.0 - abs(hoursSince - 1.0)
+                if peakCurve > 0 {
+                    tax = intensity * peakCurve
+
+                    // Meal quality affects tax (better quality = less tax)
+                    let qualityReduction: Double
+                    switch qualityLevel {
+                    case .nutrientDense, .wholeFoods:
+                        qualityReduction = 0.7  // 30% reduction
+                    case .minimallyProcessed:
+                        qualityReduction = 0.85 // 15% reduction
+                    case .processed:
+                        qualityReduction = 0.95 // 5% reduction
+                    case .ultraProcessed:
+                        qualityReduction = 1.0  // No reduction
+                    }
+                    tax *= qualityReduction
+
+                    // Post-meal movement reduces the dip significantly
+                    // ✅ INCREASED: Research shows 15-30% glucose reduction, translating to 60% tax reduction
+                    if lastMeal.postMealMovement {
+                        tax *= 0.4 // 60% reduction (increased from 0.5 = 50% reduction)
+                    }
                 }
             }
         }
@@ -457,12 +482,12 @@ class EnergyModifierCalculatorsScientific {
             return 1.0
         }
         
-        // Target 1000ml per 4 hours
-        let status = min(1.0, Double(recentVolume) / 1000.0)
-        
-        // Map 0-1 status to 0.92-1.0 efficiency (was 0.85-1.0, too harsh)
-        // ✅ CALIBRATION FIX: Reduced max penalty from 15% to 8%
-        let efficiency = 0.92 + (0.08 * status)
+        // Target 500ml per 4 hours (pro-rated from 2000ml/day over 16 waking hours)
+        let status = min(1.0, Double(recentVolume) / 500.0)
+
+        // Map 0-1 status to 0.85-1.0 efficiency
+        // 15% max penalty makes the difference between 1000ml and 2000ml daily visible
+        let efficiency = 0.85 + (0.15 * status)
         
         #if DEBUG
         if EnergyLogConfig.shared.logFullInputData {
@@ -471,5 +496,29 @@ class EnergyModifierCalculatorsScientific {
         #endif
         
         return efficiency
+    }
+
+    // --- LUTEAL PHASE: THE HORMONAL FLOOR ---
+    /// Returns 0.9 during cycle days 20–28 (Luteal phase), 1.0 otherwise.
+    /// Only active when user has enabled cycle tracking and set a last-period start date.
+    static func calculateLutealMultiplier(context: EnergyCalculationContext) -> Double {
+        guard let cycleDay = UserPreferencesManager.shared.currentCycleDay(for: context.targetTime)
+        else { return 1.0 }
+
+        #if DEBUG
+        if EnergyLogConfig.shared.logFullInputData {
+            AppLogger.info("🔬 [SCIENTIFIC] 🌙 LUTEAL INPUT: Cycle day \(cycleDay)", category: .energy)
+        }
+        #endif
+
+        let multiplier = (20...28).contains(cycleDay) ? 0.9 : 1.0
+
+        #if DEBUG
+        if EnergyLogConfig.shared.logFullInputData {
+            AppLogger.info("🔬 [SCIENTIFIC]   - Luteal multiplier: \(multiplier)", category: .energy)
+        }
+        #endif
+
+        return multiplier
     }
 }

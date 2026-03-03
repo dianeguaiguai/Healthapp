@@ -33,7 +33,8 @@ struct DailyRhythmView: View {
     @State private var showingFirstTimePicker = false
     @State private var showingLastTimePicker = false
     
-    @State private var mealQuality: MealQualityLevel = .minimallyProcessed
+    @State private var mealMacroFocus: MacroFocus = .balanced
+    @State private var mealIsProcessed: Bool = false
     @State private var breakfastTime: Date = {
         let calendar = Calendar.current
         let wakeTime = UserPreferencesManager.shared.wakeTime
@@ -68,9 +69,14 @@ struct DailyRhythmView: View {
     // HealthKit pre-population tracking
     @State private var sleepPrePopulated: Bool = false
     @State private var exercisePrePopulated: Bool = false
-    
+
+    // Cycle tracking
+    @State private var cycleTrackingEnabled: Bool = false
+    @State private var lastPeriodStartDate: Date = Calendar.current.startOfDay(for: Date())
+    @State private var showingCycleDatePicker = false
+
     private let calendar = Calendar.current
-    private let totalCards = 7  // hydration, coffee, meals, sleep, work hours, exercise, daylight
+    private let totalCards = 8  // hydration, coffee, meals, sleep, work hours, exercise, daylight, cycle
     
     init(onNext: @escaping () -> Void, onBack: @escaping () -> Void) {
         self.onNext = onNext
@@ -139,7 +145,8 @@ struct DailyRhythmView: View {
                 .tag(1)
                 
                 MealsCard(
-                    mealQuality: $mealQuality,
+                    mealMacroFocus: $mealMacroFocus,
+                    mealIsProcessed: $mealIsProcessed,
                     breakfastTime: $breakfastTime,
                     lunchTime: $lunchTime,
                     dinnerTime: $dinnerTime,
@@ -168,6 +175,13 @@ struct DailyRhythmView: View {
                 
                 DaylightEducationCard()
                     .tag(6)
+
+                CycleCard(
+                    cycleTrackingEnabled: $cycleTrackingEnabled,
+                    lastPeriodStartDate: $lastPeriodStartDate,
+                    showingCycleDatePicker: $showingCycleDatePicker
+                )
+                .tag(7)
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             .animation(.spring(response: 0.4, dampingFraction: 0.8), value: currentCard)
@@ -299,7 +313,9 @@ struct DailyRhythmView: View {
             healthHabitsData["lastCoffeeTime"] = nil
         }
         
-        healthHabitsData["mealQuality"] = mealQuality.rawValue
+        healthHabitsData["mealMacroFocus"] = mealMacroFocus.rawValue
+        healthHabitsData["mealIsProcessed"] = mealIsProcessed
+        healthHabitsData["mealQuality"] = derivedMealQuality(mealMacroFocus, mealIsProcessed)
         healthHabitsData["breakfastTime"] = breakfastTime.timeIntervalSince1970
         healthHabitsData["lunchTime"] = lunchTime.timeIntervalSince1970
         healthHabitsData["dinnerTime"] = dinnerTime.timeIntervalSince1970
@@ -316,8 +332,12 @@ struct DailyRhythmView: View {
         userPreferences.sleepTime = sleepTime
         userPreferences.workStartTime = workStartTime
         userPreferences.workEndTime = workEndTime
+        userPreferences.cycleTrackingEnabled = cycleTrackingEnabled
+        if cycleTrackingEnabled {
+            userPreferences.lastPeriodStartDate = lastPeriodStartDate
+        }
         userPreferences.saveEssentialData()
-        
+
         AppLogger.info("[ONBOARDING] Saved all daily rhythm data", category: .general)
     }
     
@@ -335,10 +355,13 @@ struct DailyRhythmView: View {
             if let lastTimestamp = healthHabitsData["lastCoffeeTime"] as? TimeInterval {
                 lastCoffeeTime = Date(timeIntervalSince1970: lastTimestamp)
             }
-            if let qualityValue = healthHabitsData["mealQuality"] as? Int,
-               let quality = MealQualityLevel(rawValue: qualityValue) {
-                mealQuality = quality
+            if let macroFocusRaw = healthHabitsData["mealMacroFocus"] as? String,
+               let focus = MacroFocus(rawValue: macroFocusRaw) {
+                mealMacroFocus = focus
+            } else if let qualityValue = healthHabitsData["mealQuality"] as? Int {
+                mealMacroFocus = legacyMacroFocus(from: qualityValue)
             }
+            mealIsProcessed = healthHabitsData["mealIsProcessed"] as? Bool ?? false
             if let breakfastTimestamp = healthHabitsData["breakfastTime"] as? TimeInterval {
                 breakfastTime = Date(timeIntervalSince1970: breakfastTimestamp)
             }
@@ -369,13 +392,41 @@ struct DailyRhythmView: View {
                     lastCoffeeTime = firstCoffeeTime
                 }
             }
-            if let qualityValue = healthHabitsData["mealQuality"] as? Int,
-               let quality = MealQualityLevel(rawValue: qualityValue) {
-                mealQuality = quality
+            if let qualityValue = healthHabitsData["mealQuality"] as? Int {
+                mealMacroFocus = legacyMacroFocus(from: qualityValue)
             }
         }
+
+        // Load cycle tracking state from UserPreferences
+        cycleTrackingEnabled = userPreferences.cycleTrackingEnabled
+        if let d = userPreferences.lastPeriodStartDate {
+            lastPeriodStartDate = d
+        }
     }
-    
+
+    // MARK: - Meal Quality Helpers
+
+    /// Derive legacy 1-5 quality score from new 3-input model (for backward-compat storage)
+    private func derivedMealQuality(_ focus: MacroFocus, _ processed: Bool) -> Int {
+        switch (focus, processed) {
+        case (.protein, false):  return 5
+        case (.balanced, false): return 4
+        case (.carb, false):     return 3
+        case (.protein, true):   return 3
+        case (.balanced, true):  return 2
+        case (.carb, true):      return 1
+        }
+    }
+
+    /// Map legacy quality score to nearest MacroFocus (for loading old data)
+    private func legacyMacroFocus(from quality: Int) -> MacroFocus {
+        switch quality {
+        case 4...5: return .protein
+        case 3:     return .balanced
+        default:    return .carb
+        }
+    }
+
     /// Load HealthKit 30-day analysis results to pre-populate sleep and exercise fields
     private func loadHealthKitPrePopulation() {
         guard let analysis = UserDefaults.standard.dictionary(forKey: "onboardingHealthKitAnalysis") else { return }
@@ -671,16 +722,15 @@ struct CoffeeCard: View {
 
 // MARK: - Meals Card
 struct MealsCard: View {
-    @Binding var mealQuality: MealQualityLevel
+    @Binding var mealMacroFocus: MacroFocus
+    @Binding var mealIsProcessed: Bool
     @Binding var breakfastTime: Date
     @Binding var lunchTime: Date
     @Binding var dinnerTime: Date
     @Binding var showingBreakfastPicker: Bool
     @Binding var showingLunchPicker: Bool
     @Binding var showingDinnerPicker: Bool
-    
-    private let calendar = Calendar.current
-    
+
     var body: some View {
         ScrollView {
             VStack(spacing: 24) {
@@ -688,15 +738,15 @@ struct MealsCard: View {
                 VStack(spacing: 16) {
                     Text("🍽️")
                         .font(.system(size: 60))
-                    
+
                     Text("Meals")
                         .font(.title)
                         .fontWeight(.bold)
-                    
+
                     Text("When do you typically eat?")
                         .foregroundColor(.secondary)
                 }
-                
+
                 // Meal times
                 VStack(spacing: 12) {
                     MealTimeRow(
@@ -704,73 +754,47 @@ struct MealsCard: View {
                         time: breakfastTime,
                         onTap: { showingBreakfastPicker = true }
                     )
-                    
                     MealTimeRow(
                         title: "Lunch",
                         time: lunchTime,
                         onTap: { showingLunchPicker = true }
                     )
-                    
                     MealTimeRow(
                         title: "Dinner",
                         time: dinnerTime,
                         onTap: { showingDinnerPicker = true }
                     )
                 }
-                
-                // Meal Quality
+
+                // Macro Focus (replaces 5-level quality picker)
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("How would you rate your typical meal quality?")
+                    Text("What do your meals typically focus on?")
                         .font(.headline)
-                    
-                    VStack(spacing: 12) {
-                        ForEach(MealQualityLevel.allCases, id: \.rawValue) { quality in
-                            Button(action: {
-                                withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
-                                    HapticManager.shared.impact(style: .light)
-                                    mealQuality = quality
-                                }
-                            }) {
-                                HStack(spacing: 12) {
-                                    Text(quality.emoji)
-                                        .font(.system(size: 28))
-                                        .frame(width: 40, height: 40)
-                                    
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(quality.description)
-                                            .font(.subheadline)
-                                            .fontWeight(.medium)
-                                            .foregroundColor(.primary)
-                                        
-                                        Text("Level \(quality.rawValue)")
-                                            .font(.caption)
-                                            .foregroundColor(.secondary)
-                                    }
-                                    
-                                    Spacer()
-                                    
-                                    if mealQuality == quality {
-                                        Image(systemName: "checkmark.circle.fill")
-                                            .font(.title3)
-                                            .foregroundColor(qualityColor(quality))
-                                    } else {
-                                        Image(systemName: "circle")
-                                            .font(.title3)
-                                            .foregroundColor(.gray.opacity(0.3))
-                                    }
-                                }
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 14)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 12)
-                                        .fill(mealQuality == quality ? qualityColor(quality).opacity(0.15) : Color.gray.opacity(0.05))
-                                )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 12)
-                                        .stroke(mealQuality == quality ? qualityColor(quality) : Color.clear, lineWidth: 2)
-                                )
+
+                    HStack(spacing: 12) {
+                        ForEach(MacroFocus.allCases, id: \.rawValue) { focus in
+                            macroFocusButton(focus)
+                        }
+                    }
+                }
+
+                // Source toggle
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Typical food source")
+                        .font(.headline)
+
+                    HStack(spacing: 12) {
+                        sourceToggleButton(label: "Whole Foods", emoji: "🥦", selected: !mealIsProcessed) {
+                            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+                                HapticManager.shared.impact(style: .light)
+                                mealIsProcessed = false
                             }
-                            .buttonStyle(.plain)
+                        }
+                        sourceToggleButton(label: "Packaged / Fast Food", emoji: "🏭", selected: mealIsProcessed) {
+                            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+                                HapticManager.shared.impact(style: .light)
+                                mealIsProcessed = true
+                            }
                         }
                     }
                 }
@@ -782,15 +806,57 @@ struct MealsCard: View {
         .shadow(color: .black.opacity(0.1), radius: 16, y: 8)
         .padding()
     }
-    
-    private func qualityColor(_ quality: MealQualityLevel) -> Color {
-        switch quality {
-        case .ultraProcessed: return .red
-        case .processed: return .orange
-        case .minimallyProcessed: return .yellow
-        case .wholeFoods: return .green
-        case .nutrientDense: return .blue
+
+    private func macroFocusButton(_ focus: MacroFocus) -> some View {
+        Button(action: {
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+                HapticManager.shared.impact(style: .light)
+                mealMacroFocus = focus
+            }
+        }) {
+            VStack(spacing: 8) {
+                Text(focus.emoji)
+                    .font(.system(size: 32))
+                Text(focus.shortName)
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                    .foregroundColor(.primary)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 90)
+            .background(
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(mealMacroFocus == focus ? Color.orange.opacity(0.15) : Color.gray.opacity(0.05))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(mealMacroFocus == focus ? Color.orange : Color.clear, lineWidth: 2)
+            )
         }
+        .buttonStyle(.plain)
+    }
+
+    private func sourceToggleButton(label: String, emoji: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Text(emoji).font(.title3)
+                Text(label)
+                    .font(.subheadline)
+                    .fontWeight(.medium)
+                    .foregroundColor(.primary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 14)
+            .background(
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(selected ? Color.green.opacity(0.15) : Color.gray.opacity(0.05))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(selected ? Color.green : Color.clear, lineWidth: 2)
+            )
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -1714,6 +1780,152 @@ struct DaylightEducationCard: View {
                     locationDenied = true
                     permissionManager.locationEnabled = false
                     AppLogger.info("[DaylightCard] Location permission denied inline", category: .permissions)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Cycle Card
+struct CycleCard: View {
+    @Binding var cycleTrackingEnabled: Bool
+    @Binding var lastPeriodStartDate: Date
+    @Binding var showingCycleDatePicker: Bool
+
+    private var cycleDay: Int? {
+        guard cycleTrackingEnabled else { return nil }
+        let cal = Calendar.current
+        let days = cal.dateComponents([.day],
+                                      from: cal.startOfDay(for: lastPeriodStartDate),
+                                      to: cal.startOfDay(for: Date())).day ?? 0
+        guard days >= 0 else { return nil }
+        return (days % 28) + 1
+    }
+
+    private var phaseLabel: String {
+        guard let day = cycleDay else { return "" }
+        switch day {
+        case 1...5:   return "Menstrual"
+        case 6...13:  return "Follicular"
+        case 14...19: return "Ovulatory"
+        default:      return "Luteal"
+        }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 24) {
+                // Icon and title
+                VStack(spacing: 16) {
+                    Text("🌙")
+                        .font(.system(size: 60))
+
+                    Text("Cycle Tracking")
+                        .font(.title)
+                        .fontWeight(.bold)
+
+                    Text("Optional — helps personalise energy during hormonal shifts")
+                        .foregroundColor(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+
+                // Toggle
+                VStack(spacing: 16) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Track menstrual cycle")
+                                .fontWeight(.semibold)
+                            Text("Applies a mild energy adjustment during the Luteal phase (days 20–28)")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                        Spacer()
+                        Toggle("", isOn: $cycleTrackingEnabled)
+                            .labelsHidden()
+                            .tint(.purple)
+                    }
+                    .padding()
+                    .background(Color.purple.opacity(0.06))
+                    .cornerRadius(12)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .stroke(Color.purple.opacity(0.2), lineWidth: 1)
+                    )
+
+                    if cycleTrackingEnabled {
+                        // Date picker row
+                        Button(action: { showingCycleDatePicker = true }) {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Last period started")
+                                        .font(.subheadline)
+                                        .fontWeight(.medium)
+                                        .foregroundColor(.primary)
+                                    Text(lastPeriodStartDate, style: .date)
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: "calendar")
+                                    .foregroundColor(.purple)
+                            }
+                            .padding()
+                            .background(Color.white)
+                            .cornerRadius(12)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12)
+                                    .stroke(Color.gray.opacity(0.3), lineWidth: 1.5)
+                            )
+                        }
+
+                        // Current phase display
+                        if let day = cycleDay {
+                            HStack(spacing: 8) {
+                                Image(systemName: "info.circle.fill")
+                                    .foregroundColor(.purple)
+                                Text("Day \(day) of cycle — \(phaseLabel) phase")
+                                    .font(.subheadline)
+                                    .foregroundColor(.secondary)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(Color.purple.opacity(0.06))
+                            .cornerRadius(10)
+                        }
+                    }
+                }
+
+                // Privacy note
+                HStack(spacing: 8) {
+                    Image(systemName: "lock.shield.fill")
+                        .foregroundColor(.gray)
+                    Text("Cycle data stays on your device and is never shared.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            }
+            .padding()
+        }
+        .background(Color.white)
+        .cornerRadius(24)
+        .shadow(color: .black.opacity(0.1), radius: 16, y: 8)
+        .padding()
+        .sheet(isPresented: $showingCycleDatePicker) {
+            NavigationView {
+                DatePicker(
+                    "Last period started",
+                    selection: $lastPeriodStartDate,
+                    in: ...Date(),
+                    displayedComponents: .date
+                )
+                .datePickerStyle(.graphical)
+                .padding()
+                .navigationTitle("Last Period Date")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { showingCycleDatePicker = false }
+                    }
                 }
             }
         }
