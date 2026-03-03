@@ -300,17 +300,19 @@ struct FABTimelineBar: View {
                 )
                 let sparkIsLow = isSparkLow(sparkPercentage: sparkPercentage)
                 
-                // Calculate match score for highest energy activity
-                let matchScore = SmartRecommendationEngine.calculateActivityMatch(
-                    energyScore: energyScore,
-                    activityType: targetActivityType
+                // Fetch next-hour score for slope check (energy stability)
+                let nextHourScore = energyScoringEngine.getUserEnergyScoreForFuture(
+                    hour: min(hour + 1, 23),
+                    currentMitochondrialScore: currentMitochondrialScore,
+                    currentPillarBreakdown: pillarBreakdown
                 )
-                
-                // ✅ SPARK EFFECT: Show windows when match is good OR (spark is low AND energy is sufficient)
+                let isStable = nextHourScore >= energyScore - 0.2
+
+                // ✅ SPARK EFFECT: Show windows when energy is high+stable OR spark is low
                 var shouldShowWindow = false
-                
-                if matchScore > 50.0 {
-                    // Highest energy activity has good match
+
+                if energyScore > 4.5 && isStable {
+                    // High energy AND not crashing — prime focus window
                     shouldShowWindow = true
                 } else if sparkIsLow && energyScore > 3.0 {
                     // ✅ NEURAL SPARK: Focus activities can boost low spark (dopamine/motivation)
@@ -975,12 +977,11 @@ struct FABTimelineBar: View {
             return [(startDecimal, endDecimal)]
 
         case .exercise:
-            // Dual peak system: morning AND afternoon optimal windows
-            let morningStart = (wakeDecimal + 2.0).truncatingRemainder(dividingBy: 24) // Cortisol peak
-            let morningEnd = (wakeDecimal + 4.0).truncatingRemainder(dividingBy: 24)
-            let afternoonStart = (wakeDecimal + 8.0).truncatingRemainder(dividingBy: 24) // Body temp peak
-            let afternoonEnd = (wakeDecimal + 10.0).truncatingRemainder(dividingBy: 24)
-            return [(morningStart, morningEnd), (afternoonStart, afternoonEnd)]
+            // Single window centered on φ₁ ± 1.5h (chronotype-adjusted body-temperature peak)
+            let phi1 = EnergyDataManager.shared.getCircadianPeakHour()
+            let exerciseStart = (phi1 - 1.5 + 24).truncatingRemainder(dividingBy: 24)
+            let exerciseEnd = (phi1 + 1.5).truncatingRemainder(dividingBy: 24)
+            return [(exerciseStart, exerciseEnd)]
 
         case .sleep:
             // Sleep window: 1 hour before target bedtime to 30 minutes after target wake
@@ -995,11 +996,19 @@ struct FABTimelineBar: View {
             }
 
         case .light:
-            // Light exposure: Critical morning window (wake to wake+2h) - bright light for circadian reset
-            let morningStart = wakeDecimal
-            let morningEnd = (wakeDecimal + 2.0).truncatingRemainder(dividingBy: 24)
-
-            return [(morningStart, morningEnd)]
+            // Morning light window — duration is chronotype-aware:
+            // owls need a longer window (3h) to help shift their phase forward;
+            // larks/intermediate: photoreceptors peak at wake (1.5h sufficient).
+            let chronotype = EnergyDataManager.shared.currentChronotype
+            let windowDuration: Double
+            switch chronotype {
+            case .moderateEvening, .extremeEvening:
+                windowDuration = 3.0  // owls: extended window to shift phase earlier
+            default:
+                windowDuration = 1.5  // larks/intermediate
+            }
+            let morningEnd = (wakeDecimal + windowDuration).truncatingRemainder(dividingBy: 24)
+            return [(wakeDecimal, morningEnd)]
 
         case .recovery:
             // Use RecoveryIntelligenceService for sophisticated recovery timing

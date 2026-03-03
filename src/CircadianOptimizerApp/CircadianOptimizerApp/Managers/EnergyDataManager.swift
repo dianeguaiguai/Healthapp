@@ -325,7 +325,7 @@ class EnergyDataManager: ObservableObject {
     /// - Parameters:
     ///   - hour: The hour of day (0-23)
     ///   - targetDate: Optional target date to get actual wake/bed times for that date. If nil, uses user preferences.
-    func getTCMEnergyScore(for hour: Int, targetDate: Date? = nil) -> Double {
+    func getTCMEnergyScore(for hour: Int, targetDate: Date? = nil, anchoringShift: Double = 0.0) -> Double {
         // TCM + Neuroscience: Energy pattern relative to wake time
         // Based on Huberman Lab research + TCM circadian principles
         // ✅ TIMEZONE FIX: Explicitly use current timezone
@@ -382,27 +382,66 @@ class EnergyDataManager: ObservableObject {
         var hoursAfterWake = hour - wakeHour
         if hoursAfterWake < 0 { hoursAfterWake += 24 }
 
-        // ✅ CALIBRATION v2: Research-aligned circadian alertness curve
-        // Based on cortisol rhythm + circadian Process C alerting signal
-        // Key insight: Process C actively maintains alertness to counteract rising Process S,
-        // creating a relatively flat "alertness plateau" during 2-10h after wake.
-        // Research shows a secondary alertness peak ~9-11h after wake ("second wind").
-        // The steep decline only begins in the last 3-4h before sleep.
-        // References: Borbély Two-Process Model, Dijk & Czeisler 1995
-        switch hoursAfterWake {
-        case 0..<1: return 2.5   // Wake adjustment period (sleep inertia)
-        case 1..<2: return 4.0   // Cortisol surge begins, warming up
-        case 2..<4: return 5.5   // PEAK: Cortisol peak (2-4h after wake)
-        case 4..<6: return 5.0   // Still high: Process C sustains alertness
-        case 6..<8: return 4.5   // Mild post-lunch dip (circadian afternoon trough)
-        case 8..<10: return 4.5  // ✅ NEW: "Second wind" - Process C counteracts Process S
-        case 10..<12: return 3.8 // Evening decline begins gradually
-        case 12..<14: return 3.0 // Pre-sleep wind down
-        case 14..<16: return 2.0 // Sleep window approaching
-        default: return 1.0      // Should be sleeping
-        }
+        // Hybrid Borbély two-process + Jewett-Czeisler circadian model.
+        // References: Borbély 1982, Dijk & Czeisler 1995, Jewett & Czeisler 1999
+        let chronotype = EnergyAnalyticsManager.shared.circadianMetrics?.chronotype ?? .intermediate
+        return calculateTwoProcessAlertness(hoursAfterWake: Double(hoursAfterWake), wakeHour: wakeHour, chronotype: chronotype, anchoringShift: anchoringShift)
+    }
+
+    /// Hybrid Borbély two-process + Jewett-Czeisler circadian alertness model.
+    ///
+    /// Energy(t) = Clamp₀.₅⁵·⁵ { C(t) + CAR(h) − 1.5·S(h) + offset }
+    ///
+    /// Process C — circadian drive (two independent harmonics):
+    ///   C(t) = A₁·cos(ω(t−φ₁)) + A₂·cos(2ω(t−φ₂))
+    ///   φ₁ = circadian alerting peak (~4 PM intermediate, chronotype-shifted)
+    ///   φ₂ = wakeHour  →  second harmonic peaks at wake (+morning boost) and
+    ///                      wake+12h (+second wind), troughs at wake+6h (−afternoon dip)
+    ///
+    /// Process CAR — Cortisol Awakening Response (morning pulse):
+    ///   CAR(h) = β·h·exp(1 − h/τ)   peaks at h=τ ≈ 2h after wake
+    ///
+    /// Process S — homeostatic sleep pressure (adenosine rise):
+    ///   S(h) = 1 − exp(−h/τ_s)      τ_s = 18h (Borbély standard)
+    private func calculateTwoProcessAlertness(hoursAfterWake h: Double, wakeHour: Int, chronotype: Chronotype, anchoringShift: Double = 0.0) -> Double {
+        let t   = Double(wakeHour) + h
+        let ω   = 2.0 * Double.pi / 24.0
+
+        // --- Process C: circadian alerting drive ---
+        // φ₁: fundamental peaks at 4 PM for intermediate; shifts with chronotype.
+        // anchoringShift pulls the peak earlier (positive value = earlier peak) to simulate
+        // stronger circadian anchoring from optimal light/sleep habits.
+        let φ1  = 16.0 + chronotype.circadianPhaseOffset - anchoringShift
+        // φ₂: second harmonic locked to wake time — creates dip at h=6, wind at h=12
+        let φ2  = Double(wakeHour) + chronotype.circadianPhaseOffset
+        let C   = 1.40 * cos(ω * (t - φ1)) + 0.22 * cos(2.0 * ω * (t - φ2))
+
+        // --- Process CAR: Cortisol Awakening Response ---
+        // Gamma function h·exp(1−h/τ) peaks at h=τ, naturally zero at h=0
+        let τCar = 2.0
+        let β    = 1.40
+        let CAR  = β * h * exp(1.0 - h / τCar)
+
+        // --- Process S: homeostatic sleep pressure ---
+        let S    = 1.0 - exp(-h / 18.0)
+
+        let alertness = C + CAR - 1.5 * S + 3.27
+
+        return min(5.5, max(0.5, alertness))
     }
     
+    /// Returns the circadian peak hour (φ₁) for the current user.
+    /// Intermediate = 16.0h (4 PM); owls later, larks earlier.
+    func getCircadianPeakHour() -> Double {
+        let chronotype = EnergyAnalyticsManager.shared.circadianMetrics?.chronotype ?? .intermediate
+        return 16.0 + chronotype.circadianPhaseOffset
+    }
+
+    /// Current chronotype for the user (defaults to intermediate).
+    var currentChronotype: Chronotype {
+        EnergyAnalyticsManager.shared.circadianMetrics?.chronotype ?? .intermediate
+    }
+
     /// Check if an hour falls within the sleep window
     private func isHourDuringSleep(hour: Int, sleepHour: Int, wakeHour: Int) -> Bool {
         // Edge case: if sleep and wake hours are the same, no sleep window defined

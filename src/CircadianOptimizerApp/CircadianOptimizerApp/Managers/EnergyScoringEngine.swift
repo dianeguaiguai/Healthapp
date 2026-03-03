@@ -566,11 +566,8 @@ class EnergyScoringEngine: ObservableObject {
     /// - Parameters:
     ///   - hour: The hour of day (0-23)
     ///   - targetDate: Optional target date to get actual wake/bed times for that date. If nil, uses user preferences.
-    func getTCMEnergyScore(for hour: Int, targetDate: Date? = nil) -> Double {
-        // ✅ Return raw TCM base value directly from EnergyDataManager
-        // No sleep window detection, no coffee/meal checks - just the pure circadian rhythm value
-        // ✅ FIX: Pass targetDate to use actual wake/bed times when available
-        return energyProfileManager.getTCMEnergyScore(for: hour, targetDate: targetDate)
+    func getTCMEnergyScore(for hour: Int, targetDate: Date? = nil, anchoringShift: Double = 0.0) -> Double {
+        return energyProfileManager.getTCMEnergyScore(for: hour, targetDate: targetDate, anchoringShift: anchoringShift)
     }
     
     // MARK: - Universal TCM-Based Modifier System
@@ -1357,14 +1354,17 @@ class EnergyScoringEngine: ObservableObject {
     // MARK: - Caffeine Timing (Huberman Protocol)
     // Merged from EnergyScoringEngine.swift
 
-    /// Get optimal caffeine window (wake+1.5 to wake+8 hours)
+    /// Get optimal caffeine window (wake+2.5h to sleep−10h).
+    /// Opens after CAR has decayed ~25% (h≈2.5); closes 10h before sleep
+    /// to respect caffeine's ~5h half-life and protect sleep onset.
     static func getCaffeineWindow() -> (start: Date, end: Date) {
         let calendar = Calendar.current
         let wakeTime = UserPreferencesManager.shared.wakeTime
-
-        let caffeineStart = calendar.date(byAdding: .minute, value: 90, to: wakeTime) ?? wakeTime
-        let caffeineEnd = calendar.date(byAdding: .hour, value: 8, to: wakeTime) ?? wakeTime
-
+        let sleepTime = UserPreferencesManager.shared.sleepTime
+        // CAR peaks at h=2.0; window opens when CAR has decayed ~25% (h≈2.5)
+        let caffeineStart = calendar.date(byAdding: .minute, value: 150, to: wakeTime) ?? wakeTime
+        // Caffeine half-life: close window 10h before sleep
+        let caffeineEnd = calendar.date(byAdding: .hour, value: -10, to: sleepTime) ?? wakeTime
         return (start: caffeineStart, end: caffeineEnd)
     }
 
@@ -2101,7 +2101,8 @@ class EnergyScoringEngine: ObservableObject {
         let hour = Calendar.current.component(.hour, from: context.targetTime)
         // ✅ FIX: Pass target date to use actual wake/bed times for Timing pillar
         let targetDate = Calendar.current.startOfDay(for: context.targetTime)
-        let tcmBase = self.getTCMEnergyScore(for: hour, targetDate: targetDate)
+        let anchoringShift = context.temporaryData?.circadianAnchoringShift ?? 0.0
+        let tcmBase = self.getTCMEnergyScore(for: hour, targetDate: targetDate, anchoringShift: anchoringShift)
 
         #if DEBUG
         // Only log per-hour details if verbose logging is enabled
