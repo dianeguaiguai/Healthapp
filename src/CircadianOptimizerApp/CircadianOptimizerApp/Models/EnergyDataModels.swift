@@ -66,17 +66,17 @@ struct DopamineSensitivityProfile {
     init(from baseline: DopamineBaseline) {
         // Map exercise responses to multipliers
         switch baseline.exerciseSensitivity {
-        case "exhausted": self.exerciseSensitivity = 0.8
+        case "exhausted": self.exerciseSensitivity = 0.6
         case "same": self.exerciseSensitivity = 1.0
-        case "energized": self.exerciseSensitivity = 1.2
-        case "buzzing": self.exerciseSensitivity = 1.5
+        case "energized": self.exerciseSensitivity = 1.4
+        case "buzzing": self.exerciseSensitivity = 1.6
         default: self.exerciseSensitivity = 1.0
         }
-        
+
         // Map winner effect responses
         switch baseline.winnerEffectSensitivity {
-        case "relief": self.winnerEffectSensitivity = 1.0
-        case "satisfaction": self.winnerEffectSensitivity = 1.2
+        case "relief": self.winnerEffectSensitivity = 0.7
+        case "satisfaction": self.winnerEffectSensitivity = 1.0
         case "keep_going": self.winnerEffectSensitivity = 1.4
         default: self.winnerEffectSensitivity = 1.0
         }

@@ -40,7 +40,7 @@ class DopamineMultiplierCalculator {
         
         // --- 2. WINNER EFFECT (Focus - Boosted) ---
         // FIX: Increased duration (30m -> 90m) and intensity for Deep Work
-        let focusBoost = calculateFocusBoost(targetTime: targetTime, profile: profile)
+        let focusBoost = calculateFocusBoost(context: context, profile: profile)
         multiplier += focusBoost
         
         // --- 3. RECOVERY (Psychological - Boosted) ---
@@ -58,108 +58,77 @@ class DopamineMultiplierCalculator {
     // MARK: - Calculation Helpers
     
     private func calculateExerciseBoost(context: EnergyCalculationContext, profile: DopamineSensitivityProfile) -> Double {
-        // Use 48h window logic from previous fixes
-        let calendar = Calendar.current
         let targetTime = context.targetTime
-        let targetDate = calendar.startOfDay(for: targetTime)
-        let yesterdayDate = calendar.date(byAdding: .day, value: -1, to: targetDate) ?? targetDate
+        let cutoff = targetTime.addingTimeInterval(-4 * 3600)
 
-        let sessions: [ExerciseSession]
+        let allSessions: [ExerciseSession]
         if let tempSessions = context.temporaryData?.exerciseSessions {
-            sessions = tempSessions.filter { $0.startDate < targetTime && $0.startDate >= yesterdayDate }
+            allSessions = tempSessions.filter { $0.startDate < targetTime }
         } else {
-            sessions = ExerciseTrackingManager.shared.getAllSessions()
-                .filter { session in
-                    guard session.startDate < targetTime else { return false }
-                    let isFromToday = calendar.isDate(session.startDate, inSameDayAs: targetDate)
-                    let isFromYesterday = calendar.isDate(session.startDate, inSameDayAs: yesterdayDate)
-                    guard isFromToday || isFromYesterday else { return false }
-                    guard session.startDate >= yesterdayDate else { return false }
-                    return true
-                }
+            allSessions = ExerciseTrackingManager.shared.getAllSessions()
+                .filter { $0.startDate < targetTime }
         }
-        
-        // Find recent active sessions (2h window)
-        let recentSessions = sessions.filter {
-            let endTime = $0.endDate
-            let hoursSince = targetTime.timeIntervalSince(endTime) / 3600.0
-            return hoursSince >= 0 && hoursSince < 2.0
+
+        let recent = allSessions.filter { $0.endDate > cutoff && $0.endDate <= targetTime }
+        guard !recent.isEmpty else { return 0.0 }
+
+        var total = 0.0
+        for session in recent {
+            let initialBoost: Double
+            switch session.intensity {
+            case .vigorous: initialBoost = 0.80
+            case .moderate: initialBoost = 0.40
+            case .light:    initialBoost = 0.20
+            case .unknown:  initialBoost = 0.20
+            }
+            let mins = targetTime.timeIntervalSince(session.endDate) / 60.0
+            total += exponentialDecay(initialBoost: initialBoost, minutesSince: mins) * profile.exerciseSensitivity
         }
-        
-        guard !recentSessions.isEmpty else { return 0.0 }
-        
-        // Find the "Primary" session (highest intensity)
-        let maxSession = recentSessions.max { s1, s2 in
-            intensityValue(s1.intensity) < intensityValue(s2.intensity)
-        }
-        
-        guard let primary = maxSession else { return 0.0 }
-        
-        // Calculate primary boost
-        // Tuned Down Slightly: High is now 0.25 (was 0.30), Moderate 0.15 (was 0.20)
-        let baseBoost: Double
-        switch primary.intensity {
-        case .light:    baseBoost = 0.10
-        case .moderate: baseBoost = 0.15
-        case .vigorous: baseBoost = 0.25
-        case .unknown:  baseBoost = 0.10
-        }
-        
-        let primaryEndTime = primary.endDate
-        let primaryHoursSince = targetTime.timeIntervalSince(primaryEndTime) / 3600.0
-        let primaryValue = baseBoost * (1.0 - (primaryHoursSince / 2.0)) * profile.exerciseSensitivity
-        
-        // Calculate stacking bonus (diminishing returns for extra sessions)
-        // Only add 10% of the value of secondary sessions
-        let secondarySessions = recentSessions.filter { $0.id != primary.id }
-        let stackingBonus = secondarySessions.reduce(0.0) { result, _ in
-            return result + 0.02 // Flat small bonus per extra session
-        }
-        
+
         #if DEBUG
-        AppLogger.info("🔬 [DOPAMINE] 🏃 EXERCISE: Primary boost: +\(String(format: "%.3f", primaryValue)), Stacking bonus: +\(String(format: "%.3f", stackingBonus))", category: .energy)
+        if EnergyLogConfig.shared.logFullInputData {
+            AppLogger.info("🔬 [DOPAMINE] 🏃 EXERCISE: \(recent.count) session(s) → +\(String(format: "%.3f", total))", category: .energy)
+        }
         #endif
-        
-        return primaryValue + stackingBonus
+        return total
     }
     
-    private func calculateFocusBoost(targetTime: Date, profile: DopamineSensitivityProfile) -> Double {
-        guard let manager = self.focusBlockManager,
-              let lastBlock = manager.getLastCompletedBlock(before: targetTime) else { return 0.0 }
-        
-        let minutesSince = targetTime.timeIntervalSince(lastBlock.actualEndTime) / 60.0
-        
-        // FIX: Extended Window to 90 minutes (Neurochemically, success feelings linger)
-        // Short tasks (Admin) decay fast. Deep Work decays slow.
-        let decayWindow: Double
-        let baseIntensity: Double
-        
-        switch lastBlock.type {
-        case .deepWork, .creative, .learning:
-            decayWindow = 90.0
-            baseIntensity = 0.15 // Increased from 0.10
-        case .meeting, .admin:
-            decayWindow = 45.0
-            baseIntensity = 0.05
-        case .recovery:
-            return 0.0 // Handled in recovery section
-        default:
-            decayWindow = 60.0
-            baseIntensity = 0.10
+    private func calculateFocusBoost(context: EnergyCalculationContext, profile: DopamineSensitivityProfile) -> Double {
+        let targetTime = context.targetTime
+        let cutoff = targetTime.addingTimeInterval(-4 * 3600)
+
+        let candidates: [FocusBlock]
+        if let tempBlocks = context.temporaryData?.focusBlocks {
+            candidates = tempBlocks.filter {
+                $0.isCompleted && $0.actualEndTime > cutoff && $0.actualEndTime <= targetTime
+            }
+        } else {
+            candidates = (focusBlockManager?.focusBlocks ?? []).filter {
+                $0.isCompleted && $0.actualEndTime > cutoff && $0.actualEndTime <= targetTime
+            }
         }
-        
-        if minutesSince < decayWindow {
-            // Linear decay over the window
-            let boost = baseIntensity * (1.0 - (minutesSince / decayWindow)) * profile.winnerEffectSensitivity
-            
-            #if DEBUG
-            AppLogger.info("🔬 [DOPAMINE] 🏆 FOCUS: Type=\(lastBlock.type.rawValue), Boost=+\(String(format: "%.3f", boost)), Window=\(Int(decayWindow))min", category: .energy)
-            #endif
-            
-            return boost
+
+        guard !candidates.isEmpty else { return 0.0 }
+
+        var total = 0.0
+        for block in candidates {
+            let initialBoost: Double
+            switch block.type {
+            case .deepWork, .creative, .learning: initialBoost = 0.30
+            case .meeting, .admin:               initialBoost = 0.12
+            case .exercise, .recovery:           continue
+            default:                             initialBoost = 0.12
+            }
+            let mins = targetTime.timeIntervalSince(block.actualEndTime) / 60.0
+            total += exponentialDecay(initialBoost: initialBoost, minutesSince: mins) * profile.winnerEffectSensitivity
         }
-        
-        return 0.0
+
+        #if DEBUG
+        if EnergyLogConfig.shared.logFullInputData {
+            AppLogger.info("🔬 [DOPAMINE] 🏆 FOCUS: \(candidates.count) block(s) → +\(String(format: "%.3f", total))", category: .energy)
+        }
+        #endif
+        return total
     }
     
     private func calculateRecoveryBoost(context: EnergyCalculationContext, targetTime: Date) -> Double {
@@ -181,14 +150,11 @@ class DopamineMultiplierCalculator {
                 // Check for psychological keywords
                 if isPsychologicalRecovery(from: block.title) {
                     let endTime = block.endTime ?? block.startTime.addingTimeInterval(block.duration)
-                    let hoursSince = targetTime.timeIntervalSince(endTime) / 3600.0
-                    
-                    // Boost lasts 3 hours
-                    if hoursSince < 3.0 && hoursSince >= 0 {
-                        // FIX: Increased potency to 0.08
-                        let decay = 1.0 - (hoursSince / 3.0)
-                        totalBoost += 0.08 * decay
-                    }
+                    let cutoff = targetTime.addingTimeInterval(-4 * 3600)
+                    guard endTime > cutoff else { continue }
+                    let mins = targetTime.timeIntervalSince(endTime) / 60.0
+                    let boost = exponentialDecay(initialBoost: 0.15, minutesSince: mins)
+                    totalBoost += boost
                 }
             }
         }
@@ -204,12 +170,11 @@ class DopamineMultiplierCalculator {
             for session in todaySessions {
                 if isPsychologicalRecovery(session.selectedActivity) {
                     let completionTime = session.completedAt ?? session.suggestedAt
-                    let hoursSince = targetTime.timeIntervalSince(completionTime) / 3600.0
-                    
-                    if hoursSince < 3.0 && hoursSince >= 0 {
-                        let decay = 1.0 - (hoursSince / 3.0)
-                        totalBoost += 0.08 * decay
-                    }
+                    let cutoff = targetTime.addingTimeInterval(-4 * 3600)
+                    guard completionTime > cutoff else { continue }
+                    let mins = targetTime.timeIntervalSince(completionTime) / 60.0
+                    let boost = exponentialDecay(initialBoost: 0.15, minutesSince: mins)
+                    totalBoost += boost
                 }
             }
         }
@@ -231,12 +196,13 @@ class DopamineMultiplierCalculator {
             coffeeLogs = CoffeeManager.shared.coffeeLogs.filter { $0.timestamp < targetTime }
         }
         
-        if let lastCoffee = coffeeLogs.max(by: { $0.timestamp < $1.timestamp }) {
-            let hoursSince = targetTime.timeIntervalSince(lastCoffee.timestamp) / 3600.0
-            if hoursSince < 4.0 {
-                extra += 0.05 * (1.0 - (hoursSince / 4.0))
-            }
+        let cutoff = targetTime.addingTimeInterval(-4 * 3600)
+        var caffeineBoost = 0.0
+        for log in coffeeLogs.filter({ $0.timestamp > cutoff }) {
+            let mins = targetTime.timeIntervalSince(log.timestamp) / 60.0
+            caffeineBoost += exponentialDecay(initialBoost: 0.25, minutesSince: mins)
         }
+        extra += caffeineBoost
         
         // Novelty Bonus (from profile)
         extra += profile.noveltyBonus
@@ -245,7 +211,18 @@ class DopamineMultiplierCalculator {
     }
     
     // MARK: - Helpers
-    
+
+    /// Exponential decay: initialBoost × 0.5^(minutesSince / halfLifeMinutes)
+    /// At 4 h (the lookback cutoff), 0.5^8 ≈ 0.4% — negligible.
+    private func exponentialDecay(
+        initialBoost: Double,
+        minutesSince: Double,
+        halfLifeMinutes: Double = 30.0
+    ) -> Double {
+        guard minutesSince >= 0 else { return 0.0 }
+        return initialBoost * pow(0.5, minutesSince / halfLifeMinutes)
+    }
+
     private func intensityValue(_ intensity: ExerciseIntensity) -> Int {
         switch intensity {
         case .light: return 1
