@@ -749,12 +749,11 @@ struct FABTimelineCard: View {
             return [(startDecimal, endDecimal)]
 
         case .exercise:
-            // Dual peak system: morning AND afternoon optimal windows
-            let morningStart = (wakeDecimal + 2.0).truncatingRemainder(dividingBy: 24) // Cortisol peak
-            let morningEnd = (wakeDecimal + 4.0).truncatingRemainder(dividingBy: 24)
-            let afternoonStart = (wakeDecimal + 8.0).truncatingRemainder(dividingBy: 24) // Body temp peak
-            let afternoonEnd = (wakeDecimal + 10.0).truncatingRemainder(dividingBy: 24)
-            return [(morningStart, morningEnd), (afternoonStart, afternoonEnd)]
+            // Match FABTimelineBar: window from φ₁-1.5h to φ₁+2.0h (asymmetric — ramp up earlier, taper later)
+            let phi1 = EnergyDataManager.shared.getCircadianPeakHour()
+            let exerciseStart = (phi1 - 1.5 + 24).truncatingRemainder(dividingBy: 24)
+            let exerciseEnd = (phi1 + 2.0).truncatingRemainder(dividingBy: 24)
+            return [(exerciseStart, exerciseEnd)]
 
         case .sleep:
             // Sleep window: 1 hour before target bedtime to 30 minutes after target wake

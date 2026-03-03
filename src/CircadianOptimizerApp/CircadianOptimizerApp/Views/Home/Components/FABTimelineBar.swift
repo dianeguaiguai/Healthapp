@@ -966,21 +966,51 @@ struct FABTimelineBar: View {
             return windows
 
         case .meals:
-            // Enhanced meal timing with intermittent fasting consideration
-            return getIntermittentFastingMealWindows(wakeDecimal: wakeDecimal, sleepDecimal: sleepDecimal)
+            let rawWindows = getIntermittentFastingMealWindows(wakeDecimal: wakeDecimal, sleepDecimal: sleepDecimal)
+            // Filter: suppress meal windows during extreme energy lows (E ≤ 2.5)
+            return rawWindows.filter { window in
+                let midHour = Int((window.start + window.end) / 2.0) % 24
+                return EnergyDataManager.shared.getTCMEnergyScore(for: midHour) > 2.5
+            }
 
         case .coffee:
-            // Use EnergyScoringEngine's sophisticated caffeine window
             let caffeineWindow = EnergyScoringEngine.getCaffeineWindow()
-            let startDecimal = timeToDecimal(caffeineWindow.start)
-            let endDecimal = timeToDecimal(caffeineWindow.end)
-            return [(startDecimal, endDecimal)]
+            let caffeineStartDecimal = timeToDecimal(caffeineWindow.start)
+            let caffeineEndDecimal = timeToDecimal(caffeineWindow.end)
+
+            var windows: [(start: Double, end: Double)] = []
+            var winStart: Double? = nil
+
+            for hour in 0..<24 {
+                let h = Double(hour)
+                let inRange: Bool
+                if caffeineStartDecimal <= caffeineEndDecimal {
+                    inRange = h >= caffeineStartDecimal && h < caffeineEndDecimal
+                } else {
+                    inRange = h >= caffeineStartDecimal || h < caffeineEndDecimal
+                }
+                guard inRange else {
+                    if let s = winStart { windows.append((s, h)); winStart = nil }
+                    continue
+                }
+                let hoursAfterWake = (h - wakeDecimal + 24).truncatingRemainder(dividingBy: 24)
+                let sleepPressure = EnergyDataManager.shared.getSleepPressure(hoursAfterWake: hoursAfterWake)
+                let energyScore = EnergyDataManager.shared.getTCMEnergyScore(for: hour)
+                if energyScore < 3.5 || sleepPressure > 0.5 {
+                    if winStart == nil { winStart = h }
+                } else {
+                    if let s = winStart { windows.append((s, h)); winStart = nil }
+                }
+            }
+            if let s = winStart { windows.append((s, 24.0)) }
+            // Fallback: if no defensive hours found, show full allowed window
+            return windows.isEmpty ? [(caffeineStartDecimal, caffeineEndDecimal)] : windows
 
         case .exercise:
-            // Single window centered on φ₁ ± 1.5h (chronotype-adjusted body-temperature peak)
+            // Window from φ₁-1.5h to φ₁+2.0h (asymmetric — ramp up earlier, taper later)
             let phi1 = EnergyDataManager.shared.getCircadianPeakHour()
             let exerciseStart = (phi1 - 1.5 + 24).truncatingRemainder(dividingBy: 24)
-            let exerciseEnd = (phi1 + 1.5).truncatingRemainder(dividingBy: 24)
+            let exerciseEnd = (phi1 + 2.0).truncatingRemainder(dividingBy: 24)
             return [(exerciseStart, exerciseEnd)]
 
         case .sleep:
@@ -1095,25 +1125,49 @@ struct FABTimelineBar: View {
         }
     }
 
-    /// Get sophisticated recovery windows using RecoveryIntelligenceService approach
+    /// Get sophisticated recovery windows using slope-based energy decline + pre-focus buffer
     private func getSophisticatedRecoveryWindows(wakeDecimal: Double, sleepDecimal: Double) -> [(start: Double, end: Double)] {
         var windows: [(start: Double, end: Double)] = []
 
-        // Natural afternoon energy dip (6-7 hours after wake)
-        let afternoonDipStart = (wakeDecimal + 6.0).truncatingRemainder(dividingBy: 24)
-        let afternoonDipEnd = (wakeDecimal + 7.0).truncatingRemainder(dividingBy: 24)
-        windows.append((afternoonDipStart, afternoonDipEnd))
+        // A) Slope-based: show recovery when energy is declining (dE/dt < 0)
+        var slopeWinStart: Double? = nil
+        for hour in 0..<23 {
+            let h = Double(hour)
+            let isAwake: Bool
+            if wakeDecimal <= sleepDecimal {
+                isAwake = h >= wakeDecimal && h < sleepDecimal
+            } else {
+                isAwake = h >= wakeDecimal || h < sleepDecimal
+            }
+            guard isAwake else {
+                if let s = slopeWinStart { windows.append((s, h)); slopeWinStart = nil }
+                continue
+            }
+            let e0 = EnergyDataManager.shared.getTCMEnergyScore(for: hour)
+            let e1 = EnergyDataManager.shared.getTCMEnergyScore(for: hour + 1)
+            if e1 < e0 {
+                if slopeWinStart == nil { slopeWinStart = h }
+            } else {
+                if let s = slopeWinStart { windows.append((s, h)); slopeWinStart = nil }
+            }
+        }
+        if let s = slopeWinStart { windows.append((s, 24.0)) }
 
-        // Pre-sleep wind-down window (3-1 hours before sleep)
-        let windDownStart = (sleepDecimal - 3.0 + 24).truncatingRemainder(dividingBy: 24)
-        let windDownEnd = (sleepDecimal - 1.0 + 24).truncatingRemainder(dividingBy: 24)
-        windows.append((windDownStart, windDownEnd))
-
-        // Post-intensive work recovery (would be dynamic in real implementation)
-        // For timeline visualization, show potential recovery window after typical work periods
-        let postWorkStart = (wakeDecimal + 10.0).truncatingRemainder(dividingBy: 24)
-        let postWorkEnd = (wakeDecimal + 11.0).truncatingRemainder(dividingBy: 24)
-        windows.append((postWorkStart, postWorkEnd))
+        // B) Pre-emptive buffer: 30 min before each scheduled focus block (NSDR)
+        let calendar = Calendar.current
+        for block in scheduledFocusBlocks where !block.isCompleted {
+            guard calendar.isDateInToday(block.startTime) else { continue }
+            let blockDecimal = timeToDecimal(block.startTime)
+            let bufferStart = (blockDecimal - 0.5 + 24).truncatingRemainder(dividingBy: 24)
+            let bufferWindow = (bufferStart, blockDecimal)
+            // Add only if not already overlapping an existing window
+            let alreadyCovered = windows.contains { w in
+                let w1End = w.end > w.start ? w.end : w.end + 24
+                let w2End = bufferWindow.1 > bufferWindow.0 ? bufferWindow.1 : bufferWindow.1 + 24
+                return !(w1End <= bufferWindow.0 || w.start >= w2End)
+            }
+            if !alreadyCovered { windows.append(bufferWindow) }
+        }
 
         return windows
     }
