@@ -255,7 +255,7 @@ struct FABTimelineBar: View {
                     currentPillarBreakdown: pillarBreakdown
                 )
                 let isStable = nextHourScore >= energyScore - 0.2
-                let shouldShowWindow = energyScore > 4.5 && isStable
+                let shouldShowWindow = energyScore > 3.5 && isStable
                 
                 if shouldShowWindow {
                     // Start or extend window

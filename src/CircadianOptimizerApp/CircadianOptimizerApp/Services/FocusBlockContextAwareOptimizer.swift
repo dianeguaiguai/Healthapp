@@ -67,33 +67,22 @@ class FocusBlockContextAwareOptimizer {
             }
             
         case .meals:
-            // Remove/reduce meal windows 60-90 min before focus blocks
             var filteredWindows: [(start: Double, end: Double)] = []
-            
             for window in adjustedWindows {
                 var shouldKeep = true
-                
                 for block in todayBlocks {
                     let blockHour = calendar.component(.hour, from: block.startTime)
                     let blockMinute = calendar.component(.minute, from: block.startTime)
                     let blockDecimal = Double(blockHour) + Double(blockMinute) / 60.0
-                    
-                    // Check if window is 60-90 min before focus block
-                    let windowEnd = window.end
-                    let timeBeforeBlock = (blockDecimal - windowEnd + 24).truncatingRemainder(dividingBy: 24)
-                    
-                    if timeBeforeBlock >= 1.0 && timeBeforeBlock <= 1.5 {
-                        // Reduce window size or remove
+                    // Suppress: focus block starts within 60 min of meal window start
+                    let timeFromWindowStart = (blockDecimal - window.start + 24).truncatingRemainder(dividingBy: 24)
+                    if timeFromWindowStart >= 0 && timeFromWindowStart <= 1.0 {
                         shouldKeep = false
                         break
                     }
                 }
-                
-                if shouldKeep {
-                    filteredWindows.append(window)
-                }
+                if shouldKeep { filteredWindows.append(window) }
             }
-            
             adjustedWindows = filteredWindows
             
         case .recovery:
@@ -115,33 +104,6 @@ class FocusBlockContextAwareOptimizer {
                     adjustedWindows.append((postWindowStart, postWindowEnd))
                 }
             }
-            
-        case .exercise:
-            // Remove exercise windows that conflict with focus blocks
-            var filteredWindows: [(start: Double, end: Double)] = []
-            
-            for window in adjustedWindows {
-                var conflicts = false
-                
-                for block in todayBlocks {
-                    let blockStart = calendar.component(.hour, from: block.startTime)
-                    let blockEnd = calendar.component(.hour, from: block.endTime)
-                    let windowStart = Int(window.start)
-                    let windowEnd = Int(window.end)
-                    
-                    // Check for overlap
-                    if !(windowEnd <= blockStart || windowStart >= blockEnd) {
-                        conflicts = true
-                        break
-                    }
-                }
-                
-                if !conflicts {
-                    filteredWindows.append(window)
-                }
-            }
-            
-            adjustedWindows = filteredWindows
             
         default:
             // No adjustments for other types

@@ -657,7 +657,7 @@ struct FABTimelineCard: View {
             currentMitochondrialScore: currentMitochondrialScore,
             currentPillarBreakdown: pillarBreakdown
         )
-        return energyScore > 4.5 && nextHourScore >= energyScore - 0.2
+        return energyScore > 3.5 && nextHourScore >= energyScore - 0.2
     }
     
     private func getOptimalWindows(for type: ActionType) -> [(start: Double, end: Double)] {
