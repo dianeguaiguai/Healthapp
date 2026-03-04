@@ -136,11 +136,11 @@ class ExerciseTrackingManager: ObservableObject {
     
     // MARK: - Private Methods
     
-    /// Get the start of the week (Monday) for a given date
+    /// Get the start of the rolling 7-day window ending today
     private func getWeekStart(for date: Date) -> Date {
         let calendar = Calendar.current
-        let components = calendar.dateComponents([.yearForWeekOfYear, .weekOfYear], from: date)
-        return calendar.date(from: components) ?? calendar.startOfDay(for: date)
+        let dayStart = calendar.startOfDay(for: date)
+        return calendar.date(byAdding: .day, value: -6, to: dayStart) ?? dayStart
     }
     
     /// Load exercise sessions from UserDefaults

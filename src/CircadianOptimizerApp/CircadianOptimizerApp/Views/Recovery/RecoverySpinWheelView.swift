@@ -553,14 +553,8 @@ struct WheelSlice: View {
                 return baseRotation
             }()
             
-            VStack(spacing: 1) {
-                Text(emoji)
-                    .font(.system(size: 18))
-                Text(name)
-                    .font(.system(size: 7, weight: .bold))
-                    .foregroundColor(.white)
-                    .lineLimit(1)
-            }
+            Text(emoji)
+                .font(.system(size: 18))
             .position(x: labelX, y: labelY)
             .rotationEffect(.degrees(textRotation))
         }

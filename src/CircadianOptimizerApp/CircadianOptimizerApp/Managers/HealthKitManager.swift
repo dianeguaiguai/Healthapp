@@ -80,6 +80,14 @@ class HealthKitManager: ObservableObject {
     @Published var lastNightBedtime: Date?
     @Published var todayWakeTime: Date? // Today's actual wake time from HealthKit
     @Published var sleepDebt: TimeInterval = 0
+    @Published var deepSleepDuration: TimeInterval = 0 // Deep sleep last night (seconds); 0 = no stage data
+
+    /// Deep sleep as a fraction of total actual sleep.
+    /// Returns 0.15 (neutral target) when no stage data is available (iOS 15 fallback).
+    var deepSleepPercent: Double {
+        guard deepSleepDuration > 0 else { return 0.15 }
+        return deepSleepDuration / max(1, lastNightActualSleep)
+    }
 
     // Internal storage for temporary calculation values (doesn't trigger view updates)
     private var _temporaryLastNightSleep: TimeInterval?
@@ -247,40 +255,7 @@ class HealthKitManager: ObservableObject {
         
         if isToday {
             // TODAY: Use today's actual wake time (affects all hours in the same day)
-            // Priority 1: HealthKit data from dailySleepData (if available)
-            // This ensures we use actual HealthKit data when it's synced (overwrites manual entries)
-            // BUT: If todayWakeTime is set (from manual entry), and it differs from HealthKit wake time,
-            // prioritize the manual entry (it's more recent and accurate)
-            if let todayRecord = dailySleepData.first(where: { calendar.isDate($0.date, inSameDayAs: today) }),
-               let wakeTime = todayRecord.wakeTime {
-                // If it's HealthKit data, check if todayWakeTime (from manual entry) is different
-                if todayRecord.source == .healthKit {
-                    // If todayWakeTime is set and different, it means a manual entry was just saved
-                    // Prioritize the manual entry over potentially stale HealthKit data
-                    if hasTodaysWakeTime, let manualWakeTime = todayWakeTime,
-                       abs(wakeTime.timeIntervalSince(manualWakeTime)) > 60 { // More than 1 minute difference
-                        #if DEBUG
-                        AppLogger.info("[WAKE_TIME] ⚠️ HealthKit wake time (\(DateFormatterCache.shortTime.string(from: wakeTime))) differs from manual entry (\(DateFormatterCache.shortTime.string(from: manualWakeTime))) - prioritizing manual", category: .health)
-                        #endif
-                        // Continue to Priority 2 to use manual entry
-                    } else {
-                        #if DEBUG
-                        AppLogger.info("[WAKE_TIME] ✅ Using HealthKit wake time: \(DateFormatterCache.shortTime.string(from: wakeTime)) (from record dated \(DateFormatterCache.shortDate.string(from: todayRecord.date)))", category: .health)
-                        #endif
-                        return wakeTime
-                    }
-                } else {
-                    // Manual data in dailySleepData - return it
-                    #if DEBUG
-                    AppLogger.info("[WAKE_TIME] ✅ Using manual wake time from dailySleepData: \(DateFormatterCache.shortTime.string(from: wakeTime)) (from record dated \(DateFormatterCache.shortDate.string(from: todayRecord.date)))", category: .health)
-                    #endif
-                    return wakeTime
-                }
-            }
-            
-            // Priority 2: Today's manual entry (use when HealthKit not available yet)
-            // Check both getLastNightSleep (for "last night" entries) and getSleepEntry (for today's date)
-            // This allows manual entries to be used before HealthKit syncs (e.g., before 7:00 AM)
+            // Priority 1: Manual entry — user explicitly overrode this night's data
             if let manualEntry = ManualSleepManager.shared.getLastNightSleep(for: date) {
                 #if DEBUG
                 AppLogger.info("[WAKE_TIME] ✅ Using manual entry (getLastNightSleep): \(DateFormatterCache.shortTime.string(from: manualEntry.wakeTime))", category: .health)
@@ -292,6 +267,15 @@ class HealthKitManager: ObservableObject {
                 AppLogger.info("[WAKE_TIME] ✅ Using manual entry (getSleepEntry): \(DateFormatterCache.shortTime.string(from: manualEntry.wakeTime))", category: .health)
                 #endif
                 return manualEntry.wakeTime
+            }
+
+            // Priority 2: HealthKit data from dailySleepData
+            if let todayRecord = dailySleepData.first(where: { calendar.isDate($0.date, inSameDayAs: today) }),
+               let wakeTime = todayRecord.wakeTime {
+                #if DEBUG
+                AppLogger.info("[WAKE_TIME] ✅ Using HealthKit wake time: \(DateFormatterCache.shortTime.string(from: wakeTime)) (source: \(todayRecord.source))", category: .health)
+                #endif
+                return wakeTime
             }
             
             // ✅ NEW: Priority 2.5: Check yesterday's sleep data if we're before typical wake time
@@ -1470,7 +1454,17 @@ class HealthKitManager: ObservableObject {
         }
 
         AppLogger.info("[SLEEP_PROCESSING] 📈 Sleep breakdown - Actual: \(actualSleepSamples.count), In Bed: \(inBedSamples.count), Unknown: \(unknownSamples.count)", category: .health)
-        
+
+        // Compute deep sleep duration (iOS 16+ only; stays 0 on iOS 15 → deepSleepPercent returns 0.15 fallback)
+        if #available(iOS 16.0, *) {
+            let deepSeconds = samples
+                .filter { $0.value == HKCategoryValueSleepAnalysis.asleepDeep.rawValue }
+                .reduce(0.0) { $0 + $1.endDate.timeIntervalSince($1.startDate) }
+            DispatchQueue.main.async { self.deepSleepDuration = deepSeconds }
+        } else {
+            DispatchQueue.main.async { self.deepSleepDuration = 0 }
+        }
+
         // Log date range of actual sleep samples
         if let firstActual = actualSleepSamples.first, let lastActual = actualSleepSamples.last {
             let dateFormatter = DateFormatter()
@@ -2193,94 +2187,30 @@ class HealthKitManager: ObservableObject {
             AppLogger.info("[SLEEP_STATS] 🔍 Day \(dayOffset) (\(dayName)): Looking for sleep data for: \(dayStart)", category: .health)
             #endif
             
-            // Priority: HealthKit data > Manual entry
-            // Check for HealthKit data first (HealthKit takes precedence)
+            // Priority: Manual entry > HealthKit data
+            // Manual entry is an explicit user override and always wins.
             let manualEntry = ManualSleepManager.shared.getSleepEntry(for: dayStart)
-            
-            // Check persisted HealthKit data first
+
+            // Check persisted HealthKit data (used only when no manual entry exists)
             let dateKey = formatDateKey(dayStart)
             let persistedData = persistedHealthKitSleepData[dateKey]
-            
-            if let samplesForDate = groupedByDate[dayStart] {
-                // Use HealthKit data (preferred over manual)
-                // ✅ FIX: Delete manual entry if it exists, since HealthKit data takes precedence
-                if let manualEntry = manualEntry {
-                    let dateStr = DateFormatterCache.shortDate.string(from: dayStart)
-                    AppLogger.warning("[SLEEP_SYNC] ⚠️ HealthKit data found for \(dateStr) - REPLACING manual entry (\(String(format: "%.1f", manualEntry.sleepDurationHours))h)", category: .health)
-                    
-                    // Delete the manual entry to prevent conflicts
-                    ManualSleepManager.shared.deleteSleepEntry(manualEntry)
-                    AppLogger.info("[SLEEP_SYNC] 🗑️ Deleted manual entry for \(dateStr) (replaced by HealthKit data)", category: .health)
+
+            if let manual = manualEntry {
+                // Manual entry takes priority — user explicitly overrode this day's sleep data
+                AppLogger.info("[SLEEP_SYNC] ✏️ Using manual entry for \(dayName) (\(String(format: "%.1f", manual.sleepDuration / 3600))h) — overrides HealthKit", category: .health)
+
+                // Still persist any live HealthKit data we have so it's available if the user removes the override
+                if let samplesForDate = groupedByDate[dayStart] {
+                    let dailyTotal = calculateUnionOfIntervals(
+                        intervals: samplesForDate.map { (start: $0.startDate, end: $0.endDate) }
+                    )
+                    let sortedSamples = samplesForDate.sorted { $0.startDate < $1.startDate }
+                    let hoursSlept = dailyTotal / 3600.0
+                    let quality = calculateSleepQualityFromHours(hoursSlept)
+                    persistHealthKitSleepData(date: dayStart, durationHours: hoursSlept, quality: quality,
+                                             wakeTime: sortedSamples.last?.endDate, bedtime: sortedSamples.first?.startDate)
                 }
-                
-                // Calculate union of intervals to avoid double-counting overlapping samples
-                let dailyTotal = calculateUnionOfIntervals(
-                    intervals: samplesForDate.map { (start: $0.startDate, end: $0.endDate) }
-                )
-                
-                let sortedSamples = samplesForDate.sorted { $0.startDate < $1.startDate }
-                let bedtime = sortedSamples.first?.startDate
-                let wakeTime = sortedSamples.last?.endDate
-                
-                // Calculate sleep quality from duration
-                let hoursSlept = dailyTotal / 3600.0
-                let quality = calculateSleepQualityFromHours(hoursSlept)
-                
-                // Persist HealthKit data (hours, quality, and wake times)
-                persistHealthKitSleepData(date: dayStart, durationHours: hoursSlept, quality: quality, wakeTime: wakeTime, bedtime: bedtime)
-                
-                dayRecord = DailySleepRecord(
-                    date: dayStart,
-                    duration: dailyTotal,
-                    bedtime: bedtime,
-                    wakeTime: wakeTime,
-                    efficiency: nil,
-                    source: .healthKit
-                )
-                
-                dailySleepDurations.append(dailyTotal)
-                
-                #if DEBUG
-                AppLogger.info("[SLEEP_STATS] 📅 \(dayStart): \(String(format: "%.1f", hoursSlept))h (HealthKit - preferred)", category: .health)
-                #endif
-                
-            } else if let persisted = persistedData {
-                // ✅ FIX: Use persisted HealthKit data BEFORE manual entries
-                // HealthKit data (even persisted) should take precedence over manual entries
-                // Manual entries are only used when there's no HealthKit data at all
-                let duration = persisted.durationHours * 3600.0
-                
-                // ✅ NEW: Delete manual entry if persisted HealthKit data exists
-                if let manualEntry = manualEntry {
-                    let dateStr = DateFormatterCache.shortDate.string(from: dayStart)
-                    AppLogger.warning("[SLEEP_SYNC] ⚠️ Persisted HealthKit data found for \(dateStr) - REPLACING manual entry (\(String(format: "%.1f", manualEntry.sleepDurationHours))h)", category: .health)
-                    
-                    // Delete the manual entry to prevent conflicts
-                    ManualSleepManager.shared.deleteSleepEntry(manualEntry)
-                    AppLogger.info("[SLEEP_SYNC] 🗑️ Deleted manual entry for \(dateStr) (replaced by persisted HealthKit data)", category: .health)
-                }
-                
-                dayRecord = DailySleepRecord(
-                    date: dayStart,
-                    duration: duration,
-                    bedtime: persisted.bedtime,
-                    wakeTime: persisted.wakeTime,
-                    efficiency: nil,
-                    source: .healthKit
-                )
-                
-                dailySleepDurations.append(duration)
-                
-                #if DEBUG
-                let wakeTimeStr = persisted.wakeTime != nil ? DateFormatterCache.shortTime.string(from: persisted.wakeTime!) : "nil"
-                AppLogger.info("[SLEEP_STATS] 📅 \(dayStart): \(String(format: "%.1f", persisted.durationHours))h (Persisted HealthKit - preferred over manual), wakeTime: \(wakeTimeStr)", category: .health)
-                #endif
-                
-            } else if let manual = manualEntry {
-                // ✅ FIX: Manual entries should only be used when there's NO HealthKit data
-                // Manual entries are user-provided overrides, but only when HealthKit data doesn't exist
-                AppLogger.info("🔍 [DEBUG_H1] Manual entry found, no HealthKit data available for \(dayName)", category: .health)
-                
+
                 dayRecord = DailySleepRecord(
                     date: dayStart,
                     duration: manual.sleepDuration,
@@ -2289,12 +2219,57 @@ class HealthKitManager: ObservableObject {
                     efficiency: nil,
                     source: .manual
                 )
-                
+
                 dailySleepDurations.append(manual.sleepDuration)
-                
+
+            } else if let samplesForDate = groupedByDate[dayStart] {
+                // No manual override — use live HealthKit data
+                let dailyTotal = calculateUnionOfIntervals(
+                    intervals: samplesForDate.map { (start: $0.startDate, end: $0.endDate) }
+                )
+
+                let sortedSamples = samplesForDate.sorted { $0.startDate < $1.startDate }
+                let bedtime = sortedSamples.first?.startDate
+                let wakeTime = sortedSamples.last?.endDate
+
+                let hoursSlept = dailyTotal / 3600.0
+                let quality = calculateSleepQualityFromHours(hoursSlept)
+
+                persistHealthKitSleepData(date: dayStart, durationHours: hoursSlept, quality: quality, wakeTime: wakeTime, bedtime: bedtime)
+
+                dayRecord = DailySleepRecord(
+                    date: dayStart,
+                    duration: dailyTotal,
+                    bedtime: bedtime,
+                    wakeTime: wakeTime,
+                    efficiency: nil,
+                    source: .healthKit
+                )
+
+                dailySleepDurations.append(dailyTotal)
+
                 #if DEBUG
-                let hours = manual.sleepDuration / 3600
-                AppLogger.info("[SLEEP_STATS] 📅 \(dayStart): \(String(format: "%.1f", hours))h (Manual - no HealthKit data)", category: .health)
+                AppLogger.info("[SLEEP_STATS] 📅 \(dayStart): \(String(format: "%.1f", hoursSlept))h (HealthKit)", category: .health)
+                #endif
+
+            } else if let persisted = persistedData {
+                // No manual override, no live data — use persisted HealthKit
+                let duration = persisted.durationHours * 3600.0
+
+                dayRecord = DailySleepRecord(
+                    date: dayStart,
+                    duration: duration,
+                    bedtime: persisted.bedtime,
+                    wakeTime: persisted.wakeTime,
+                    efficiency: nil,
+                    source: .healthKit
+                )
+
+                dailySleepDurations.append(duration)
+
+                #if DEBUG
+                let wakeTimeStr = persisted.wakeTime != nil ? DateFormatterCache.shortTime.string(from: persisted.wakeTime!) : "nil"
+                AppLogger.info("[SLEEP_STATS] 📅 \(dayStart): \(String(format: "%.1f", persisted.durationHours))h (Persisted HealthKit), wakeTime: \(wakeTimeStr)", category: .health)
                 #endif
                 
             } else {

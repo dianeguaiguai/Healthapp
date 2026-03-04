@@ -633,9 +633,7 @@ struct ExerciseDetailSheet: View {
                 
                 Spacer()
                 
-                let progress = exerciseTrackingManager.getCurrentWeekProgress()
-                let daysRemaining = getDaysRemainingInWeek()
-                Text("\(daysRemaining) days left")
+                Text("Last 7 days")
                     .font(.caption)
                     .foregroundColor(.secondary)
             }
@@ -750,15 +748,6 @@ struct ExerciseDetailSheet: View {
         }
     }
     
-    private func getDaysRemainingInWeek() -> Int {
-        let calendar = Calendar.current
-        let now = Date()
-        let weekStart = calendar.date(from: calendar.dateComponents([.yearForWeekOfYear, .weekOfYear], from: now)) ?? now
-        let weekEnd = calendar.date(byAdding: .day, value: 7, to: weekStart) ?? now
-        let daysRemaining = calendar.dateComponents([.day], from: now, to: weekEnd).day ?? 0
-        return max(0, daysRemaining)
-    }
-
     // MARK: - Helper Methods
 
     private var hasActiveExerciseBlock: Bool {

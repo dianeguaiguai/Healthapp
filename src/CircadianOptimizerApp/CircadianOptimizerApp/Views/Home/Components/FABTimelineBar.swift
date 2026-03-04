@@ -52,7 +52,7 @@ struct FABTimelineBar: View {
                 RoundedRectangle(cornerRadius: 8)
                     .fill(Color.gray.opacity(0.15))
                     .frame(height: 32)
-                
+
                     // For focus blocks: show red gradient bars when highest energy activity match > 50%
                     if type == .focus {
                         // Red gradient bars for optimal focus windows
@@ -61,13 +61,17 @@ struct FABTimelineBar: View {
                         // Optimal time windows - simple colored bars with glow (for other FABs)
                 optimalWindows(width: geometry.size.width)
                     }
-                
+
                     // Activity markers with emoji icons
                 activityMarkers(width: geometry.size.width)
-                
+
                     // Current time indicator (playhead) - white with circle
                 currentTimeIndicator(width: geometry.size.width)
                 }
+                // drawingGroup flattens everything (incl. shadows) into a single texture,
+                // then clipShape cuts that texture to the bar bounds — preventing glow overflow.
+                .drawingGroup()
+                .clipShape(RoundedRectangle(cornerRadius: 8))
             }
             .frame(height: 32)
             
@@ -148,28 +152,13 @@ struct FABTimelineBar: View {
                     height: 28
                 )
                 .offset(x: width * CGFloat(window.start) / 24)
-                // Dramatic saturated glow for active windows
+                // Subtle glow for active windows — kept small to avoid overflow
                 .shadow(
                     color: isInWindow ?
-                        gradientColor.opacity(1.0) : // Full saturation for active
-                        Color.gray.opacity(0.2), // Subtle gray for inactive
-                    radius: isInWindow ? 24 : 2
+                        gradientColor.opacity(0.7) :
+                        Color.gray.opacity(0.1),
+                    radius: isInWindow ? 6 : 2
                 )
-                .if(isInWindow) { view in
-                    view
-                        .shadow(
-                            color: gradientColor.opacity(0.8), // Strong inner glow
-                            radius: 12
-                        )
-                        .shadow(
-                            color: gradientColor.opacity(0.6), // Medium glow
-                            radius: 8
-                        )
-                        .shadow(
-                            color: Color.white.opacity(0.4), // Bright white highlight
-                            radius: 3
-                        )
-                }
                 .modifier(PulseGlowModifier(intensity: isInWindow ? 1.0 : 0.5, isActive: isInWindow))
                 .modifier(OptimalWindowTooltip(reason: tooltipReason))
         }
@@ -386,8 +375,8 @@ struct FABTimelineBar: View {
                 AppStateStore.shared.energyState.cachedScientificBreakdown
             }
             
-            // ✅ STEP 1: Start with time-based windows (already respects wake/sleep boundaries)
-            var baseWindows = getBaseOptimalWindows(for: type)
+            // ✅ STEP 1: Start with time-based windows (run on main thread to get actual user preferences)
+            let baseWindows = await MainActor.run { getBaseOptimalWindows(for: type) }
             
             // ✅ STEP 2: Refine with energy scores (only for FABs that benefit from energy filtering)
             var refinedWindows: [(start: Double, end: Double)] = []
@@ -1075,7 +1064,10 @@ struct FABTimelineBar: View {
                 if let s = slopeWinStart { windows.append((s, h)); slopeWinStart = nil }
             }
         }
-        if let s = slopeWinStart { windows.append((s, 24.0)) }
+        // Cap at planned sleep time (not midnight) for normal-day sleepers;
+        // cross-midnight sleepers (wakeDecimal > sleepDecimal) correctly stop at 24.0.
+        let slopeWindowEnd = wakeDecimal <= sleepDecimal ? sleepDecimal : 24.0
+        if let s = slopeWinStart { windows.append((s, slopeWindowEnd)) }
 
         // B) Pre-emptive buffer: 30 min before each scheduled focus block (NSDR)
         let calendar = Calendar.current
@@ -1091,6 +1083,13 @@ struct FABTimelineBar: View {
                 return !(w1End <= bufferWindow.0 || w.start >= w2End)
             }
             if !alreadyCovered { windows.append(bufferWindow) }
+        }
+
+        // Final clip: no recovery window may extend past the planned bedtime
+        let bedtimeCap = wakeDecimal <= sleepDecimal ? sleepDecimal : 24.0
+        windows = windows.compactMap { w in
+            guard w.start < bedtimeCap else { return nil }
+            return (w.start, min(w.end, bedtimeCap))
         }
 
         return windows
@@ -1179,8 +1178,7 @@ struct PulseGlowModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .opacity(isActive ? (isPulsing ? 1.0 * intensity : 0.4 * intensity) : 0.8 * intensity) // Dramatic contrast - full brightness to dim
-            .scaleEffect(isActive ? (isPulsing ? 1.03 : 1.0) : 1.0) // More noticeable scale effect
+            .opacity(isActive ? (isPulsing ? 1.0 * intensity : 0.5 * intensity) : 0.8 * intensity)
             .animation(
                 isActive ?
                 .easeInOut(duration: 1.8) // Medium pace for visible pulsing
