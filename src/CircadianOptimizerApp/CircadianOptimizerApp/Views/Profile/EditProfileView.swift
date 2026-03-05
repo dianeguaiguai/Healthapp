@@ -145,7 +145,7 @@ struct EditProfileView: View {
                         Text("Work Hours")
                             .font(.headline)
                         
-                        Text("Used to calculate Work Energy metric")
+                        Text("Used to measure how aligned your work hours are with your body clock's peak")
                             .font(.caption)
                             .foregroundColor(.secondary)
                         

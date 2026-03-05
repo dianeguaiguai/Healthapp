@@ -321,6 +321,8 @@ struct ResultsView: View {
         if let onboarding = onboardingHealthData {
             let currentFocus = onboarding.mealMacroFocus ?? .balanced
             let currentProcessed = onboarding.mealIsProcessed
+            let optimalFocus = recommendedMealFocus(for: onboarding)
+            let focusNeedsImprovement = currentFocus != optimalFocus
 
             comparisons.append(HealthHabitComparison(
                 icon: "fork.knife",
@@ -328,17 +330,17 @@ struct ResultsView: View {
                 currentValue: "",
                 optimalValue: "",
                 color: .orange,
-                hasImprovement: currentFocus != .protein || currentProcessed,
+                hasImprovement: focusNeedsImprovement || currentProcessed,
                 subRows: [
                     HabitSubRow(
                         label: "Focus",
                         currentValue: "\(currentFocus.emoji) \(currentFocus.shortName)",
-                        optimalValue: "🥩 Protein",
-                        hasImprovement: currentFocus != .protein
+                        optimalValue: "\(optimalFocus.emoji) \(optimalFocus.shortName)",
+                        hasImprovement: focusNeedsImprovement
                     ),
                     HabitSubRow(
                         label: "Source",
-                        currentValue: currentProcessed ? "Packaged / Fast Food" : "Whole Foods",
+                        currentValue: currentProcessed ? "Processed" : "Whole Foods",
                         optimalValue: "Whole Foods",
                         hasImprovement: currentProcessed
                     )
@@ -349,7 +351,7 @@ struct ResultsView: View {
             let currentMovement = onboarding.postMealMovement ? "Yes" : "No"
             comparisons.append(HealthHabitComparison(
                 icon: "figure.walk",
-                label: "Walk",
+                label: "Post-Meal Walk",
                 currentValue: currentMovement,
                 optimalValue: "Yes",
                 color: .green,
@@ -430,7 +432,22 @@ struct ResultsView: View {
         let displayHour = hour == 0 ? 12 : (hour > 12 ? hour - 12 : hour)
         return "\(displayHour) \(period)"
     }
-    
+
+    /// Derive the optimal macro focus from exercise frequency and energy problem
+    private func recommendedMealFocus(for onboarding: OnboardingHealthData) -> MacroFocus {
+        let exercisesRegularly = onboarding.weeklyExerciseFrequency >= 3
+        let energyProblem = UserPreferencesManager.shared.primaryEnergyProblem
+        let hasGlucoseIssue = [
+            OnboardingEnergyProblem.afternoonDip,
+            OnboardingEnergyProblem.postMealSlump,
+            OnboardingEnergyProblem.inconsistentEnergy
+        ].contains(energyProblem)
+        if exercisesRegularly || hasGlucoseIssue {
+            return .protein
+        }
+        return .balanced
+    }
+
     var body: some View {
         ScrollView {
             VStack(spacing: 32) {

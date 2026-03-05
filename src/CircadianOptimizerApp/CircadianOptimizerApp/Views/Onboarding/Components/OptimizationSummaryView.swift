@@ -199,7 +199,7 @@ struct HealthHabitRow: View {
                 .frame(width: 28)
             Text(comparison.label)
                 .font(.subheadline)
-                .lineLimit(1)
+                .lineLimit(2)
                 .frame(width: 70, alignment: .leading)
             Spacer()
             Text(comparison.currentValue)
@@ -244,19 +244,19 @@ struct HealthHabitRow: View {
     // MARK: Expanded layout — individual sub-row
     private func subRowView(_ sub: HabitSubRow) -> some View {
         HStack(spacing: 8) {
-            // Indent to align label with the main label column
             Spacer().frame(width: 36)
             Text(sub.label)
                 .font(.caption)
                 .foregroundColor(.secondary)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false) // never truncate — label drives its own width
-            Spacer()
+                .fixedSize(horizontal: true, vertical: false)
+            Spacer(minLength: 4)
+            // Current column — flexible width, right-aligned, compresses before optimal
             Text(sub.currentValue)
                 .font(.subheadline)
                 .foregroundColor(.secondary)
                 .lineLimit(1)
-                .frame(width: 70, alignment: .trailing)
+                .layoutPriority(0)
+            // Optimal column — fixed 95pt, enough for "🥩 Protein ✓"
             HStack(spacing: 4) {
                 Text(sub.optimalValue)
                     .font(.subheadline)
@@ -269,7 +269,7 @@ struct HealthHabitRow: View {
                         .foregroundColor(.green)
                 }
             }
-            .frame(width: 80, alignment: .trailing)
+            .frame(width: 95, alignment: .trailing)
         }
         .padding(.vertical, 4)
         .padding(.horizontal, 8)
@@ -286,10 +286,6 @@ struct EnergyInsightsSection: View {
 
     private var strengths: [HealthHabitComparison] {
         comparisons.filter { !$0.hasImprovement }
-    }
-
-    private var topImprovements: [HealthHabitComparison] {
-        Array(comparisons.filter { $0.hasImprovement }.prefix(2))
     }
 
     var body: some View {
@@ -334,30 +330,6 @@ struct EnergyInsightsSection: View {
                     }
                 }
             }
-
-            // Top improvements
-            if !topImprovements.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    Label("Quick wins", systemImage: "arrow.up.circle.fill")
-                        .font(.subheadline).fontWeight(.semibold).foregroundColor(.blue)
-                    ForEach(Array(topImprovements.enumerated()), id: \.offset) { _, comp in
-                        HStack(spacing: 10) {
-                            Image(systemName: comp.icon)
-                                .foregroundColor(comp.color).frame(width: 22)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(comp.label)
-                                    .font(.subheadline).fontWeight(.medium)
-                                Text(improvementDetail(comp))
-                                    .font(.caption).foregroundColor(.secondary)
-                            }
-                            Spacer()
-                        }
-                        .padding(.vertical, 8).padding(.horizontal, 12)
-                        .background(comp.color.opacity(0.08))
-                        .cornerRadius(10)
-                    }
-                }
-            }
         }
         .padding(16)
         .background(Color.gray.opacity(0.05))
@@ -373,17 +345,6 @@ struct EnergyInsightsSection: View {
         let period = hour >= 12 ? "PM" : "AM"
         let h = hour == 0 ? 12 : (hour > 12 ? hour - 12 : hour)
         return "\(h) \(period)"
-    }
-
-    private func improvementDetail(_ comp: HealthHabitComparison) -> String {
-        // For expanded rows use the first sub-row that needs improvement
-        if let subRows = comp.subRows, let first = subRows.first(where: { $0.hasImprovement }) {
-            return "\(first.currentValue) → \(first.optimalValue)"
-        }
-        guard !comp.currentValue.isEmpty, !comp.optimalValue.isEmpty else {
-            return "Optimize \(comp.label.lowercased())"
-        }
-        return "\(comp.currentValue) → \(comp.optimalValue)"
     }
 }
 
@@ -799,7 +760,7 @@ struct OptimizationSummaryView_Previews: PreviewProvider {
                     ),
                     HealthHabitComparison(
                         icon: "figure.walk",
-                        label: "Walk",
+                        label: "Post-Meal Walk",
                         currentValue: "No",
                         optimalValue: "Yes",
                         color: .green,

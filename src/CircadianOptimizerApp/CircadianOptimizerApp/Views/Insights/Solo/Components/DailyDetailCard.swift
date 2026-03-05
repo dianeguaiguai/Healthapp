@@ -54,24 +54,28 @@ struct DailyDetailCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else if let metrics = calculateMetrics() {
                 VStack(alignment: .leading, spacing: 16) {
-                    // Metric 1: Work Energy
+                    // Metric 1: Focus Energy
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Work Energy")
+                                Text("Focus Energy")
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundColor(.primary)
-                                Text("Average energy level during your work hours")
+                                Text("How aligned your work hours are with your body clock's peak")
                                     .font(.system(size: 10))
                                     .foregroundColor(.secondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             Spacer()
                             VStack(alignment: .trailing, spacing: 2) {
-                                Text("\(metrics.workEnergyPercentage)%")
+                                Text(metrics.workEnergyIsPeak ? "100%+" : "\(metrics.workEnergyPercentage)%")
                                     .font(.system(size: 20, weight: .bold))
                                     .foregroundColor(metrics.workEnergyPercentage > 0 ? .purple : .gray)
-                                if metrics.workEnergyPercentage == 0 {
+                                if metrics.workEnergyIsPeak {
+                                    Text("Peak Performance")
+                                        .font(.system(size: 9, weight: .semibold))
+                                        .foregroundColor(.purple)
+                                } else if metrics.workEnergyPercentage == 0 {
                                     Text("No data")
                                         .font(.system(size: 9))
                                         .foregroundColor(.secondary)
@@ -80,7 +84,7 @@ struct DailyDetailCard: View {
                         }
                         // Additional explanation for 0%
                         if metrics.workEnergyPercentage == 0 {
-                            Text("Work energy is calculated from your energy levels during your configured work hours. If you haven't set work hours or there's no energy data for today, this will show 0%.")
+                            Text("Set your work hours in Profile to see how well they align with your body clock's peak energy window.")
                                 .font(.system(size: 9))
                                 .foregroundColor(.secondary)
                                 .padding(.top, 4)
