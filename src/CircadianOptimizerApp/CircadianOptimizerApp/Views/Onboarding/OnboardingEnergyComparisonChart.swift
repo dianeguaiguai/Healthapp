@@ -507,11 +507,20 @@ struct OnboardingEnergyComparisonChart: View {
             for j in 0..<segments {
                 let t = CGFloat(j) / CGFloat(segments)
                 var point = catmullRomInterpolate(p0: p0, p1: p1, p2: p2, p3: p3, t: t)
-                
+
                 // ✅ FIX: Clamp interpolated y-coordinate to chart bounds (0 to height)
                 // This prevents the spline from going above 100% (y < 0) or below 0% (y > height)
                 let originalY = point.y
                 point.y = max(0, min(chartHeight, point.y))
+
+                // ✅ FIX: Prevent spline from anticipating the sleep→awake energy jump.
+                // Catmull-Rom "looks ahead" at the steep morning rise and starts curving
+                // upward 1-2 hours before wake (visible as energy rising at 2-3 AM).
+                // When p1 is in the sleep-floor region (score ≤ 0.6, ~12% on 120% scale),
+                // clamp interpolated y to not go above p1's energy level.
+                if p1.y > chartHeight * 0.90 {
+                    point.y = max(point.y, p1.y)
+                }
                 
                 #if DEBUG
                 // Log if interpolation created a point outside bounds
@@ -1777,7 +1786,7 @@ struct EnergyScenarioCard: View {
                 
                 // Metric 1: Work Energy
                 HStack {
-                    Text("Work Energy:")
+                    Text("Focus Energy:")
                         .font(.caption2)
                         .foregroundColor(.secondary)
                     Spacer()

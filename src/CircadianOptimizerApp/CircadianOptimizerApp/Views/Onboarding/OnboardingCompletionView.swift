@@ -402,9 +402,26 @@ struct ResultsView: View {
     private var overallImprovementPercent: Double {
         let baselineAvg = baselineScoresArray.reduce(0, +) / Double(max(baselineScoresArray.count, 1))
         let optimalAvg = optimalScoresArray.reduce(0, +) / Double(max(optimalScoresArray.count, 1))
-        
+
         guard baselineAvg > 0.01 else { return 0.0 }
         return ((optimalAvg - baselineAvg) / baselineAvg) * 100.0
+    }
+
+    /// Hour with the highest optimal energy score (awake hours only)
+    private var peakEnergyHour: Int? {
+        guard !optimalEnergyProfile.isEmpty else { return nil }
+        let wakeHour = Calendar.current.component(.hour, from: UserPreferencesManager.shared.wakeTime)
+        return optimalEnergyProfile
+            .filter { $0.key >= wakeHour }
+            .max(by: { $0.value < $1.value })?.key
+    }
+
+    /// Hour with the lowest optimal energy score in the 10 AM–7 PM daytime window
+    private var lowEnergyHour: Int? {
+        guard !optimalEnergyProfile.isEmpty else { return nil }
+        return optimalEnergyProfile
+            .filter { 10...19 ~= $0.key }
+            .min(by: { $0.value < $1.value })?.key
     }
     
     /// Format hour for display (e.g., "9 AM")
@@ -490,7 +507,9 @@ struct ResultsView: View {
                     OptimizationSummaryView(
                         healthComparisons: healthHabitComparisons,
                         scheduleComparison: scheduleComparisonData,
-                        overallImprovement: overallImprovementPercent
+                        overallImprovement: overallImprovementPercent,
+                        peakHour: peakEnergyHour,
+                        lowEnergyHour: lowEnergyHour
                     )
                     .padding(.horizontal, 24)
                     .padding(.bottom, 24)

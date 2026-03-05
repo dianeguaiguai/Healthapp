@@ -50,15 +50,24 @@ struct OptimizationSummaryView: View {
     let healthComparisons: [HealthHabitComparison]
     let scheduleComparison: ScheduleComparison?
     let overallImprovement: Double
-    
+    var peakHour: Int? = nil
+    var lowEnergyHour: Int? = nil
+
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
             // Header with overall improvement
             OverallImprovementHeader(improvement: overallImprovement)
-            
+
+            // Energy Insights: strengths, quick wins, peak/dip windows
+            EnergyInsightsSection(
+                comparisons: healthComparisons,
+                peakHour: peakHour,
+                lowEnergyHour: lowEnergyHour
+            )
+
             // Health Habits Comparison Table
             HealthHabitsComparisonTable(comparisons: healthComparisons)
-            
+
             // Schedule Timeline (if schedule changes exist)
             if let schedule = scheduleComparison, !schedule.activities.isEmpty {
                 ScheduleComparisonSection(schedule: schedule)
@@ -268,6 +277,141 @@ struct HealthHabitRow: View {
     }
 }
 
+// MARK: - Energy Insights Section
+
+struct EnergyInsightsSection: View {
+    let comparisons: [HealthHabitComparison]
+    let peakHour: Int?
+    let lowEnergyHour: Int?
+
+    private var strengths: [HealthHabitComparison] {
+        comparisons.filter { !$0.hasImprovement }
+    }
+
+    private var topImprovements: [HealthHabitComparison] {
+        Array(comparisons.filter { $0.hasImprovement }.prefix(2))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            // Header
+            HStack(spacing: 6) {
+                Image(systemName: "sparkles")
+                    .foregroundColor(.purple)
+                Text("Your Energy Snapshot")
+                    .font(.headline)
+                    .fontWeight(.semibold)
+            }
+
+            // Peak + Dip windows
+            if peakHour != nil || lowEnergyHour != nil {
+                HStack(spacing: 10) {
+                    if let peak = peakHour {
+                        EnergyWindowBadge(icon: "bolt.fill",  label: "Peak", time: formatHourRange(peak, span: 2), color: .green)
+                    }
+                    if let dip = lowEnergyHour {
+                        EnergyWindowBadge(icon: "moon.zzz.fill", label: "Dip",  time: formatHourRange(dip, span: 2),  color: .orange)
+                    }
+                    Spacer()
+                }
+            }
+
+            // Strengths
+            if !strengths.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("You're already nailing", systemImage: "checkmark.seal.fill")
+                        .font(.subheadline).fontWeight(.semibold).foregroundColor(.green)
+                    HStack(spacing: 6) {
+                        ForEach(Array(strengths.prefix(5).enumerated()), id: \.offset) { _, comp in
+                            Label(comp.label, systemImage: comp.icon)
+                                .font(.caption)
+                                .padding(.horizontal, 10).padding(.vertical, 5)
+                                .background(Color.green.opacity(0.12))
+                                .foregroundColor(.green)
+                                .cornerRadius(20)
+                        }
+                        Spacer()
+                    }
+                }
+            }
+
+            // Top improvements
+            if !topImprovements.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("Quick wins", systemImage: "arrow.up.circle.fill")
+                        .font(.subheadline).fontWeight(.semibold).foregroundColor(.blue)
+                    ForEach(Array(topImprovements.enumerated()), id: \.offset) { _, comp in
+                        HStack(spacing: 10) {
+                            Image(systemName: comp.icon)
+                                .foregroundColor(comp.color).frame(width: 22)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(comp.label)
+                                    .font(.subheadline).fontWeight(.medium)
+                                Text(improvementDetail(comp))
+                                    .font(.caption).foregroundColor(.secondary)
+                            }
+                            Spacer()
+                        }
+                        .padding(.vertical, 8).padding(.horizontal, 12)
+                        .background(comp.color.opacity(0.08))
+                        .cornerRadius(10)
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .background(Color.gray.opacity(0.05))
+        .cornerRadius(16)
+    }
+
+    private func formatHourRange(_ hour: Int, span: Int) -> String {
+        let end = (hour + span) % 24
+        return "\(formatHour(hour)) – \(formatHour(end))"
+    }
+
+    private func formatHour(_ hour: Int) -> String {
+        let period = hour >= 12 ? "PM" : "AM"
+        let h = hour == 0 ? 12 : (hour > 12 ? hour - 12 : hour)
+        return "\(h) \(period)"
+    }
+
+    private func improvementDetail(_ comp: HealthHabitComparison) -> String {
+        // For expanded rows use the first sub-row that needs improvement
+        if let subRows = comp.subRows, let first = subRows.first(where: { $0.hasImprovement }) {
+            return "\(first.currentValue) → \(first.optimalValue)"
+        }
+        guard !comp.currentValue.isEmpty, !comp.optimalValue.isEmpty else {
+            return "Optimize \(comp.label.lowercased())"
+        }
+        return "\(comp.currentValue) → \(comp.optimalValue)"
+    }
+}
+
+struct EnergyWindowBadge: View {
+    let icon: String
+    let label: String
+    let time: String
+    let color: Color
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon)
+                .font(.caption).foregroundColor(color)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(label)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(color)
+                Text(time)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(.primary)
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .background(color.opacity(0.10))
+        .cornerRadius(12)
+    }
+}
+
 // MARK: - Schedule Comparison Section
 
 struct ScheduleComparisonSection: View {
@@ -321,35 +465,6 @@ struct ScheduleComparisonSection: View {
             } else {
                 // Vertical schedule comparison
                 VerticalScheduleComparison(activities: sortedActivities, wakeHour: schedule.wakeHour, bedHour: schedule.bedHour)
-                
-                // Only show Key Changes if there are activities that moved
-                if !activitiesThatMoved.isEmpty {
-                    // Divider
-                    Rectangle()
-                        .fill(Color.gray.opacity(0.2))
-                        .frame(height: 1)
-                        .padding(.vertical, 4)
-                    
-                    // Key changes summary
-                    HStack {
-                        Text("Key Changes")
-                            .font(.subheadline)
-                            .fontWeight(.semibold)
-                            .foregroundColor(.secondary)
-                        
-                        Spacer()
-                        
-                        Text("\(activitiesThatMoved.count) optimized")
-                            .font(.caption)
-                            .foregroundColor(.green)
-                    }
-                    
-                    VStack(spacing: 8) {
-                        ForEach(Array(activitiesThatMoved.prefix(3).enumerated()), id: \.offset) { _, activity in
-                            ScheduleChangeRow(activity: activity)
-                        }
-                    }
-                }
             }
         }
         .padding(16)
