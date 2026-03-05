@@ -317,19 +317,32 @@ struct ResultsView: View {
             ))
         }
         
-        // Meal quality comparison - use descriptive names
+        // Meal quality comparison — Focus + Source sub-rows
         if let onboarding = onboardingHealthData {
-            let currentQuality = onboarding.mealQuality
-            let currentQualityLevel = MealQualityLevel(rawValue: currentQuality) ?? .minimallyProcessed
-            let optimalQualityLevel = MealQualityLevel.nutrientDense
-            
+            let currentFocus = onboarding.mealMacroFocus ?? .balanced
+            let currentProcessed = onboarding.mealIsProcessed
+
             comparisons.append(HealthHabitComparison(
                 icon: "fork.knife",
                 label: "Meals",
-                currentValue: currentQualityLevel.shortDescription,
-                optimalValue: optimalQualityLevel.shortDescription,
+                currentValue: "",
+                optimalValue: "",
                 color: .orange,
-                hasImprovement: currentQuality < 5
+                hasImprovement: currentFocus != .protein || currentProcessed,
+                subRows: [
+                    HabitSubRow(
+                        label: "Focus",
+                        currentValue: "\(currentFocus.emoji) \(currentFocus.shortName)",
+                        optimalValue: "🥩 Protein",
+                        hasImprovement: currentFocus != .protein
+                    ),
+                    HabitSubRow(
+                        label: "Source",
+                        currentValue: currentProcessed ? "Packaged / Fast Food" : "Whole Foods",
+                        optimalValue: "Whole Foods",
+                        hasImprovement: currentProcessed
+                    )
+                ]
             ))
             
             // Post-meal movement
@@ -680,6 +693,8 @@ struct ResultsView: View {
         
         // Other user inputs
         let mealQuality = healthHabitsData["mealQuality"] as? Int ?? 3
+        let mealMacroFocus = (healthHabitsData["mealMacroFocus"] as? String).flatMap { MacroFocus(rawValue: $0) }
+        let mealIsProcessed = healthHabitsData["mealIsProcessed"] as? Bool ?? false
         let practicesIF = healthHabitsData["practicesIntermittentFasting"] as? Bool ?? false
         let postMealMovement = healthHabitsData["postMealMovement"] as? Bool ?? false
         
@@ -727,6 +742,8 @@ struct ResultsView: View {
         
         return OnboardingHealthData(
             mealQuality: mealQuality,
+            mealMacroFocus: mealMacroFocus,
+            mealIsProcessed: mealIsProcessed,
             breakfastTime: breakfastTime,
             lunchTime: lunchTime,
             dinnerTime: dinnerTime,
@@ -948,6 +965,24 @@ struct ResultsView: View {
             }
         }
         
+        // Compute S_gold: weighted work-hour average of the optimal energy profile
+        let workStartHour = calendar.component(.hour, from: UserPreferencesManager.shared.workStartTime)
+        let workEndHour   = calendar.component(.hour, from: UserPreferencesManager.shared.workEndTime)
+        let analyticsManager = EnergyAnalyticsManager.shared
+        var sGoldWeights: [(score: Double, weight: Double)] = []
+        for hour in 0..<24 {
+            guard let score = optimal[hour], score > 0 else { continue }
+            if analyticsManager.isWorkHour(hour: hour, workStartHour: workStartHour, workEndHour: workEndHour) {
+                sGoldWeights.append((score: score, weight: analyticsManager.workHourWeight(hour: hour)))
+            }
+        }
+        if !sGoldWeights.isEmpty {
+            let totalWeight = sGoldWeights.reduce(0) { $0 + $1.weight }
+            let sGold = sGoldWeights.reduce(0) { $0 + $1.score * $1.weight } / totalWeight
+            UserPreferencesManager.shared.idealWorkEnergy = sGold
+            AppLogger.info("📊 [S_GOLD] Computed idealWorkEnergy: \(String(format: "%.3f", sGold))", category: .energy)
+        }
+
         // ✅ DEBUG: Log baseline and optimal averages
         let baselineAvg = baseline.values.reduce(0.0, +) / Double(baseline.count)
         let optimalAvg = optimal.values.reduce(0.0, +) / Double(optimal.count)
@@ -1087,7 +1122,14 @@ struct ResultsView: View {
                 AppLogger.info("🔒 [ACTIVITY_OPTIMIZER]   Skipping fixed: \(activity.type.displayName) at \(activity.startHour):00", category: .energy)
                 continue
             }
-            
+
+            // Skip activities before wake time — energy model returns 0.5 (floor) for sleep hours,
+            // creating fake "+100% improvement" when the optimizer moves them to daytime.
+            guard activity.startHour >= wakeHour else {
+                AppLogger.info("⏰ [ACTIVITY_OPTIMIZER]   Skipping pre-wake activity: \(activity.type.displayName) at \(activity.startHour):00 (wake: \(wakeHour):00)", category: .energy)
+                continue
+            }
+
             let startTime = calendar.date(bySettingHour: activity.startHour, minute: 0, second: 0, of: today) ?? today
             let duration = TimeInterval(activity.durationHours * 3600)
             
@@ -1115,7 +1157,13 @@ struct ResultsView: View {
                 AppLogger.info("🔒 [ACTIVITY_OPTIMIZER]   Fixed stays: \(optimizedActivity.type.displayName) at \(optimizedActivity.originalStartHour):00", category: .energy)
                 continue
             }
-            
+
+            // Skip if the original slot was pre-wake — optimizer shouldn't move sleep-window activities
+            guard optimizedActivity.originalStartHour >= wakeHour else {
+                AppLogger.info("⏰ [ACTIVITY_OPTIMIZER]   Skipping pre-wake optimized: \(optimizedActivity.type.displayName) (was \(optimizedActivity.originalStartHour):00)", category: .energy)
+                continue
+            }
+
             let startTime = calendar.date(bySettingHour: optimizedActivity.optimizedStartHour, minute: 0, second: 0, of: today) ?? today
             let duration = TimeInterval(optimizedActivity.durationHours * 3600)
             
