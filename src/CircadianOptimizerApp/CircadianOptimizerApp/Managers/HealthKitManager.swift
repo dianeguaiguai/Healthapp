@@ -81,12 +81,20 @@ class HealthKitManager: ObservableObject {
     @Published var todayWakeTime: Date? // Today's actual wake time from HealthKit
     @Published var sleepDebt: TimeInterval = 0
     @Published var deepSleepDuration: TimeInterval = 0 // Deep sleep last night (seconds); 0 = no stage data
+    @Published var remSleepDuration: TimeInterval = 0  // REM sleep last night (seconds); 0 = no stage data
 
     /// Deep sleep as a fraction of total actual sleep.
     /// Returns 0.15 (neutral target) when no stage data is available (iOS 15 fallback).
     var deepSleepPercent: Double {
         guard deepSleepDuration > 0 else { return 0.15 }
         return deepSleepDuration / max(1, lastNightActualSleep)
+    }
+
+    /// REM sleep as a fraction of total actual sleep.
+    /// Returns 0.20 (neutral target) when no stage data is available (iOS 15 fallback).
+    var remSleepPercent: Double {
+        guard remSleepDuration > 0 else { return 0.20 }
+        return remSleepDuration / max(1, lastNightActualSleep)
     }
 
     // Internal storage for temporary calculation values (doesn't trigger view updates)
@@ -1455,14 +1463,23 @@ class HealthKitManager: ObservableObject {
 
         AppLogger.info("[SLEEP_PROCESSING] 📈 Sleep breakdown - Actual: \(actualSleepSamples.count), In Bed: \(inBedSamples.count), Unknown: \(unknownSamples.count)", category: .health)
 
-        // Compute deep sleep duration (iOS 16+ only; stays 0 on iOS 15 → deepSleepPercent returns 0.15 fallback)
+        // Compute deep and REM sleep duration (iOS 16+ only; stays 0 on iOS 15 → neutral fallbacks)
         if #available(iOS 16.0, *) {
             let deepSeconds = samples
                 .filter { $0.value == HKCategoryValueSleepAnalysis.asleepDeep.rawValue }
                 .reduce(0.0) { $0 + $1.endDate.timeIntervalSince($1.startDate) }
-            DispatchQueue.main.async { self.deepSleepDuration = deepSeconds }
+            let remSeconds = samples
+                .filter { $0.value == HKCategoryValueSleepAnalysis.asleepREM.rawValue }
+                .reduce(0.0) { $0 + $1.endDate.timeIntervalSince($1.startDate) }
+            DispatchQueue.main.async {
+                self.deepSleepDuration = deepSeconds
+                self.remSleepDuration = remSeconds
+            }
         } else {
-            DispatchQueue.main.async { self.deepSleepDuration = 0 }
+            DispatchQueue.main.async {
+                self.deepSleepDuration = 0
+                self.remSleepDuration = 0
+            }
         }
 
         // Log date range of actual sleep samples

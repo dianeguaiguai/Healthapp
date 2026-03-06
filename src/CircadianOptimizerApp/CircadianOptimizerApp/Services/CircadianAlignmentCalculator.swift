@@ -339,20 +339,23 @@ class CircadianAlignmentCalculator {
                 qualityScore += 0.5
             }
 
-            // Deep sleep percentage component (30% weight)
-            if deepSleepPercentage >= 0.20 {
-                qualityScore += 1.0
-            } else if deepSleepPercentage >= 0.15 {
-                qualityScore += 0.7
-            } else if deepSleepPercentage >= 0.10 {
-                qualityScore += 0.4
-            }
+            // Stage quality component — dual-stage SQI (deep + REM when available).
+            // SQI ∈ [0.30, 1.0]; map linearly to bonus ∈ [0.0, 1.0].
+            let remPct = sleepData?.remSleepPercentage ?? 0.20  // neutral when absent
+            let sqi = HomeostaticPressureCalculator.computeSQI(
+                deepSleepPercent: deepSleepPercentage,
+                remSleepPercent: remPct
+            )
+            qualityScore += (sqi - 0.3) / 0.7  // maps [0.30, 1.0] → [0.0, 1.0]
 
             let finalScore = clampToEnergyRange(qualityScore)
 
+            let hasREM = sleepData?.remSleepPercentage != nil
             let description: String
             if sleepEfficiency >= 0.85 && deepSleepPercentage >= 0.15 {
-                description = "Excellent sleep quality - restorative and efficient"
+                description = hasREM
+                    ? "Excellent sleep quality - restorative, efficient, with strong deep and REM recovery"
+                    : "Excellent sleep quality - restorative and efficient"
             } else if sleepEfficiency >= 0.80 {
                 description = "Good sleep quality - minor room for improvement"
             } else if sleepEfficiency >= 0.75 {
@@ -593,5 +596,6 @@ struct CircadianSleepData {
     let wakeTime: Date?
     let efficiency: Double?
     let deepSleepPercentage: Double?
+    let remSleepPercentage: Double?   // nil when no Apple Watch staged data available
     let duration: TimeInterval?
 }

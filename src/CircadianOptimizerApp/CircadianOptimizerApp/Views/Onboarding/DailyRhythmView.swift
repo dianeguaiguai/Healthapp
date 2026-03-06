@@ -576,10 +576,11 @@ private struct CardConfirmationOverlay: View {
     let onConfirm: () -> Void
     let onEdit: () -> Void
 
-    private var healthKitExtras: (deepSleepPct: Double?, moderateMins: Double, vigorousMins: Double) {
+    private var healthKitExtras: (deepSleepPct: Double?, remSleepPct: Double?, moderateMins: Double, vigorousMins: Double) {
         let d = UserDefaults.standard.dictionary(forKey: "onboardingHealthKitAnalysis") ?? [:]
         return (
             deepSleepPct: d["sleepDeepPercent"] as? Double,
+            remSleepPct:  d["sleepREMPercent"]  as? Double,
             moderateMins: d["exerciseModerateMinutes"] as? Double ?? 0,
             vigorousMins: d["exerciseVigorousMinutes"] as? Double ?? 0
         )
@@ -750,7 +751,11 @@ private struct CardConfirmationOverlay: View {
             if let pct = extras.deepSleepPct {
                 let deepPct = Int(pct.rounded())
                 let quality = deepPct >= 20 ? "Excellent" : deepPct >= 15 ? "Good" : deepPct >= 10 ? "Fair" : "Poor"
-                sleepLines.append("Sleep Quality: \(quality)  ·  Deep Sleep: \(deepPct)%")
+                if let remPct = extras.remSleepPct {
+                    sleepLines.append("Sleep Quality: \(quality)  ·  Deep: \(deepPct)%  ·  REM: \(Int(remPct.rounded()))%")
+                } else {
+                    sleepLines.append("Sleep Quality: \(quality)  ·  Deep Sleep: \(deepPct)%")
+                }
             }
             return ("🌙", "Sleep",
                     "Sleep is where real recovery happens.",
@@ -1581,6 +1586,7 @@ struct SleepCard: View {
                 if let wake = sleepAnalysis.averageWakeTime { saved["sleepAvgWakeTime"] = wake.timeIntervalSince1970 }
                 if let bed = sleepAnalysis.averageBedtime { saved["sleepAvgBedtime"] = bed.timeIntervalSince1970 }
                 if let pct = sleepAnalysis.deepSleepPercent { saved["sleepDeepPercent"] = pct }
+                if let pct = sleepAnalysis.remSleepPercent { saved["sleepREMPercent"] = pct }
             }
             
             if exerciseAnalysis.hasData {

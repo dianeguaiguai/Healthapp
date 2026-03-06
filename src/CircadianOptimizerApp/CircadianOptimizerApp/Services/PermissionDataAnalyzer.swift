@@ -27,44 +27,54 @@ class PermissionDataAnalyzer {
                 averageWakeTime: nil,
                 averageBedtime: nil,
                 qualityScore: nil,
+                deepSleepPercent: nil,
+                remSleepPercent: nil,
                 hasData: false
             )
         }
-        
-        // Query sleep data from HealthKit
-        let sleepData = await querySleepData(from: thirtyDaysAgo, to: now)
-        
+
+        // Query sleep data and sleep stages in parallel (single stage query covers both deep + REM)
+        async let sleepDataResult = querySleepData(from: thirtyDaysAgo, to: now)
+        async let sleepStagesResult = querySleepStagePercents(from: thirtyDaysAgo, to: now)
+
+        let sleepData = await sleepDataResult
+        let sleepStages = await sleepStagesResult
+
         guard !sleepData.isEmpty else {
             return Sleep30DayAnalysis(
                 medianHours: 0.0,
                 averageWakeTime: nil,
                 averageBedtime: nil,
                 qualityScore: nil,
+                deepSleepPercent: nil,
+                remSleepPercent: nil,
                 hasData: false
             )
         }
-        
+
         // ✅ FIX: Calculate median sleep hours (more robust to outliers than average)
         let hours = sleepData.map { $0.durationHours }.sorted()
         let medianHours = calculateMedian(hours)
-        
+
         // ✅ FIX: Use same approach as sleep FAB analysis - use circular time averaging
         // This properly handles times that cross midnight (e.g., 11:30 PM bedtime, 7:00 AM wake)
         let wakeTimes = sleepData.compactMap { $0.wakeTime }
         let averageWakeTime = calculateCircularAverageTime(from: wakeTimes)
-        
+
         // ✅ FIX: Use same approach for bedtime
         let bedtimes = sleepData.compactMap { $0.bedtime }
         let averageBedtime = calculateCircularAverageTime(from: bedtimes)
-        
+
         // Calculate sleep quality score based on median hours
         let qualityScore = calculateSleepQualityScore(medianHours: medianHours)
-        
+
         return Sleep30DayAnalysis(
             medianHours: medianHours,
             averageWakeTime: averageWakeTime,
             averageBedtime: averageBedtime,
             qualityScore: qualityScore,
+            deepSleepPercent: sleepStages?.deep,
+            remSleepPercent: sleepStages?.rem,
             hasData: true
         )
     }
@@ -325,6 +335,59 @@ class PermissionDataAnalyzer {
     
     // MARK: - Private Helper Methods
     
+    /// Returns average deep and REM percentages over the date range in a single HealthKit query.
+    /// Returns nil if the user has no Apple Watch staged sleep data (iOS 16+ required).
+    private func querySleepStagePercents(from startDate: Date, to endDate: Date) async -> (deep: Double, rem: Double)? {
+        guard #available(iOS 16.0, *),
+              let sleepType = HKObjectType.categoryType(forIdentifier: .sleepAnalysis) else { return nil }
+        let healthStore = healthKitManager.healthStoreAccess
+        let predicate = HKQuery.predicateForSamples(withStart: startDate, end: endDate, options: [])
+
+        return await withCheckedContinuation { continuation in
+            let query = HKSampleQuery(
+                sampleType: sleepType,
+                predicate: predicate,
+                limit: HKObjectQueryNoLimit,
+                sortDescriptors: nil
+            ) { _, samples, error in
+                guard let samples = samples as? [HKCategorySample], error == nil else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+
+                // asleepUnspecified=1, asleepCore=3, asleepDeep=4, asleepREM=5
+                let asleepValues: Set<Int> = [1, 3, 4, 5]
+                let deepValue = 4
+                let remValue  = 5
+
+                let asleepSamples = samples.filter { asleepValues.contains($0.value) }
+                let deepSamples   = samples.filter { $0.value == deepValue }
+
+                // Require staged data (deep must be present; REM may be 0 on older Watches)
+                guard !asleepSamples.isEmpty, !deepSamples.isEmpty else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+
+                let totalAsleep = asleepSamples.reduce(0.0) { $0 + $1.endDate.timeIntervalSince($1.startDate) }
+                guard totalAsleep > 0 else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+
+                let totalDeep = deepSamples.reduce(0.0) { $0 + $1.endDate.timeIntervalSince($1.startDate) }
+                let remSamples = samples.filter { $0.value == remValue }
+                let totalREM   = remSamples.reduce(0.0) { $0 + $1.endDate.timeIntervalSince($1.startDate) }
+
+                continuation.resume(returning: (
+                    deep: (totalDeep / totalAsleep) * 100.0,
+                    rem:  (totalREM  / totalAsleep) * 100.0
+                ))
+            }
+            healthStore.execute(query)
+        }
+    }
+
     private func querySleepData(from startDate: Date, to endDate: Date) async -> [DailySleepRecord] {
         // Use HealthKitManager's existing sleep data
         // The dailySleepData property contains last 7 days, but we need 30 days
@@ -1167,6 +1230,8 @@ struct Sleep30DayAnalysis {
     let averageWakeTime: Date?
     let averageBedtime: Date?
     let qualityScore: String? // "Excellent", "Good", "Fair", "Poor", "Very Poor"
+    let deepSleepPercent: Double? // nil if no Apple Watch staged data
+    let remSleepPercent: Double?  // nil if no Apple Watch staged data
     let hasData: Bool
 }
 

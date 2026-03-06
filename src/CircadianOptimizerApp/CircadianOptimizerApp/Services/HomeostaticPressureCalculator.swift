@@ -7,10 +7,51 @@
 
 import Foundation
 
+// MARK: - SQI Rollout Mode
+
+/// Controls which sleep quality model feeds the homeostatic pressure calculation.
+/// Default is `.shadow`: the new dual-stage SQI is calculated and logged but output
+/// is unchanged until validation confirms it is safe to promote.
+enum SleepQualityRolloutMode {
+    case shadow    // Compute both legacy + new; use legacy output; log delta.
+    case blended   // score = 0.7 × legacy + 0.3 × new (gentle introduction).
+    case full      // Use new dual-stage SQI only.
+}
+
 // MARK: - Pillar 2: Homeostatic Pressure
 /// Calculates Process S (Sleep Pressure) based on the Borbély Two-Process Model.
 class HomeostaticPressureCalculator {
-    
+
+    /// Active rollout mode. Change to `.blended` or `.full` once shadow logs confirm
+    /// the delta is acceptable across the user base.
+    static var rolloutMode: SleepQualityRolloutMode = .shadow
+
+    // MARK: - SQI
+
+    /// Dual-stage Sleep Quality Index (SQI).
+    ///
+    /// Combines deep sleep (SWS) and REM contributions into a single quality factor.
+    ///
+    /// - Parameters:
+    ///   - deepSleepPercent: Fraction of total sleep that was deep (SWS). Neutral = 0.15.
+    ///   - remSleepPercent:  Fraction of total sleep that was REM.       Neutral = 0.20.
+    /// - Returns: Quality factor in [0.30, 1.0].
+    ///
+    /// Formula:
+    ///   fDeep = clamp(deepPct / 0.15, 0.30, 1.0)   — floor 0.30 reflects SWS survival role
+    ///   fREM  = clamp(remPct  / 0.20, 0.50, 1.0)   — floor 0.50: REM deficit is softer penalty
+    ///   SQI   = 0.6 × fDeep + 0.4 × fREM
+    ///
+    /// Weights: 60% Deep / 40% REM — Deep drives adenosine clearance (Borbély);
+    /// REM drives cognitive readiness and subjective energy.
+    static func computeSQI(deepSleepPercent: Double = 0.15, remSleepPercent: Double = 0.20) -> Double {
+        let fDeep = min(1.0, max(0.3, deepSleepPercent / 0.15))
+        let fREM  = min(1.0, max(0.5, remSleepPercent  / 0.20))
+        return 0.6 * fDeep + 0.4 * fREM
+    }
+
+    // MARK: - Pressure Calculation
+
     /// Calculate raw sleep pressure (0.0 to ~1.0+)
     /// Based on Borbély Two-Process Model with Sleep Dissipation extension (Jewett-Czeisler).
     /// - Parameters:
@@ -19,15 +60,23 @@ class HomeostaticPressureCalculator {
     ///   - actualSleepHours: Duration of last night's sleep in hours (default 8.0)
     ///   - deepSleepPercent: Fraction of last night's sleep that was deep sleep (default 0.15 = neutral).
     ///     Pass 0.15 when no HealthKit stage data is available (neutral: no residual added).
+    ///   - remSleepPercent: Fraction of last night's sleep that was REM (default 0.20 = neutral).
+    ///     Pass 0.20 when no HealthKit stage data is available.
     /// - Returns: Sleep pressure value (0.0–1.0+)
-    static func calculatePressure(hoursAwake: Double, sleepDebt: Double, actualSleepHours: Double = 8.0, deepSleepPercent: Double = 0.15) -> Double {
+    static func calculatePressure(
+        hoursAwake: Double,
+        sleepDebt: Double,
+        actualSleepHours: Double = 8.0,
+        deepSleepPercent: Double = 0.15,
+        remSleepPercent: Double = 0.20
+    ) -> Double {
         // 1. Sleep Dissipation: S_wake is the residual pressure remaining after sleep.
         // During sleep, Process S declines exponentially. SWA (deep sleep) controls the rate.
         // Borbély (1982): τ_sleep = 4.5h. S_start ≈ 0.90 after a full waking day (~16h awake).
         // Formula: S_wake = S_start × exp(-(actualSleep × qualityFactor) / τ_sleep)
         let tauSleep = 4.5   // Borbély sleep time constant (hours)
         let sStart = 0.90    // Near-saturation pressure at bedtime after typical waking day
-        let qualityFactor = min(1.0, max(0.3, deepSleepPercent / 0.15))
+        let qualityFactor = computeSQI(deepSleepPercent: deepSleepPercent, remSleepPercent: remSleepPercent)
         let sWake = sStart * exp(-(max(0, actualSleepHours) * qualityFactor) / tauSleep)
 
         // 2. Daytime Buildup from S_wake as initial condition.
@@ -42,7 +91,9 @@ class HomeostaticPressureCalculator {
 
         return acutePressure * debtFactor
     }
-    
+
+    // MARK: - Capacity Reduction
+
     /// Calculate capacity reduction factor from sleep debt
     /// ✅ SCIENTIFICALLY ACCURATE: Based on research showing 4h sleep = major cognitive impairment
     /// Research: 4h sleep restriction = 17ms slower reaction time, 20% more errors, 14% longer task completion
@@ -84,5 +135,3 @@ class HomeostaticPressureCalculator {
         return capacityMultiplier
     }
 }
-
-

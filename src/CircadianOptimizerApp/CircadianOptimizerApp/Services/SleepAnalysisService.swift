@@ -94,8 +94,21 @@ class SleepAnalysisService: ObservableObject {
         let efficiency = healthKitManager.sleepEfficiency
         let duration = healthKitManager.lastNightSleep
 
-        // Estimate deep sleep percentage (HealthKit doesn't directly provide this)
-        let deepSleepPercentage: Double? = efficiency > 0 ? estimateDeepSleepPercentage(efficiency: efficiency) : nil
+        // Prefer real staged data (Apple Watch); fall back to efficiency-based estimate.
+        let deepSleepPercentage: Double?
+        let remSleepPercentage: Double?
+        if healthKitManager.deepSleepDuration > 0 {
+            // Real staged data available
+            deepSleepPercentage = healthKitManager.deepSleepPercent
+            remSleepPercentage  = healthKitManager.remSleepDuration > 0 ? healthKitManager.remSleepPercent : nil
+        } else if efficiency > 0 {
+            // No staging — estimate deep from efficiency; REM unknown
+            deepSleepPercentage = estimateDeepSleepPercentage(efficiency: efficiency)
+            remSleepPercentage  = nil
+        } else {
+            deepSleepPercentage = nil
+            remSleepPercentage  = nil
+        }
 
         // Only return data if we have at least basic sleep timing
         guard bedtime != nil || wakeTime != nil || duration > 0 else {
@@ -103,13 +116,14 @@ class SleepAnalysisService: ObservableObject {
             return nil
         }
 
-        AppLogger.info("[SLEEP_ANALYSIS] Retrieved HealthKit sleep data - Duration: \(duration/3600)h, Efficiency: \(String(format: "%.1f", efficiency*100))%", category: .health)
+        AppLogger.info("[SLEEP_ANALYSIS] Retrieved HealthKit sleep data - Duration: \(duration/3600)h, Efficiency: \(String(format: "%.1f", efficiency*100))%, deep=\(deepSleepPercentage.map { String(format: "%.1f", $0 * 100) + "%" } ?? "est"), rem=\(remSleepPercentage.map { String(format: "%.1f", $0 * 100) + "%" } ?? "n/a")", category: .health)
 
         return CircadianSleepData(
             bedtime: bedtime,
             wakeTime: wakeTime,
             efficiency: efficiency > 0 ? efficiency : nil,
             deepSleepPercentage: deepSleepPercentage,
+            remSleepPercentage: remSleepPercentage,
             duration: duration > 0 ? duration : nil
         )
     }

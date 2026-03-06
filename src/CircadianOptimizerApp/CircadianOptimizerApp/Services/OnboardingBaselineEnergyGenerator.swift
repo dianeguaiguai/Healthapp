@@ -28,6 +28,16 @@ class OnboardingBaselineEnergyGenerator: ObservableObject {
         }
     }
 
+    /// Convert a sleep quality string to an estimated REM-sleep fraction.
+    /// Used alongside deepSleepPercent to keep the dual-stage SQI consistent during onboarding.
+    static func remSleepPercent(forQuality quality: String) -> Double {
+        switch quality {
+        case "good": return 0.22           // above-target REM
+        case "needs improvement": return 0.12  // poor REM
+        default: return 0.17               // "moderate" and unknown
+        }
+    }
+
     // MARK: - Public Methods
     
     /// Generate and store baseline energy scores from onboarding analysis
@@ -225,6 +235,7 @@ class OnboardingBaselineEnergyGenerator: ObservableObject {
         let originalSleepDebt = healthKitManager.sleepDebt
         let originalLastNightSleep = healthKitManager.lastNightSleep
         let originalDeepSleepDuration = healthKitManager.deepSleepDuration
+        let originalREMSleepDuration  = healthKitManager.remSleepDuration
         let originalLastNightActualSleep = healthKitManager.lastNightActualSleep
 
         // Always use report's sleep analysis for baseline (most accurate 7-day median)
@@ -237,12 +248,14 @@ class OnboardingBaselineEnergyGenerator: ObservableObject {
         healthKitManager.lastNightSleep = medianSleepSeconds
         healthKitManager.sleepDebt = medianSleepDebt
 
-        // Set deep sleep duration so deepSleepPercent reflects user's actual quality (not 0.15 neutral).
+        // Set deep + REM sleep duration so SQI reflects user's actual quality (not neutral defaults).
         // Uses onboardingData.sleepQuality if available, else report quality.
         let baselineSleepQuality = onboardingData?.sleepQuality ?? report.sleepAnalysis.quality
         let baselineDeepPercent = Self.deepSleepPercent(forQuality: baselineSleepQuality)
+        let baselineREMPercent  = Self.remSleepPercent(forQuality: baselineSleepQuality)
         healthKitManager.lastNightActualSleep = medianSleepSeconds
         healthKitManager.deepSleepDuration = medianSleepSeconds * baselineDeepPercent
+        healthKitManager.remSleepDuration  = medianSleepSeconds * baselineREMPercent
 
         AppLogger.info("🐛 [BASELINE_FIX] ═════ APPLIED MEDIAN SLEEP DATA ═════", category: .energy)
         AppLogger.info("🐛 [BASELINE_FIX] • Using report.sleepAnalysis.averageHours (MEDIAN): \(medianSleepHours)h", category: .energy)
@@ -261,6 +274,7 @@ class OnboardingBaselineEnergyGenerator: ObservableObject {
             healthKitManager.sleepDebt = originalSleepDebt
             healthKitManager.lastNightSleep = originalLastNightSleep
             healthKitManager.deepSleepDuration = originalDeepSleepDuration
+            healthKitManager.remSleepDuration  = originalREMSleepDuration
             healthKitManager.lastNightActualSleep = originalLastNightActualSleep
             AppLogger.info("🐛 [BASELINE_FIX] Restored original HealthKit sleep values", category: .energy)
         }
@@ -370,17 +384,19 @@ class OnboardingBaselineEnergyGenerator: ObservableObject {
         let originalSleepDebt = healthKitManager.sleepDebt
         let originalLastNightSleep = healthKitManager.lastNightSleep
         let originalDeepSleepDuration = healthKitManager.deepSleepDuration
+        let originalREMSleepDuration  = healthKitManager.remSleepDuration
         let originalLastNightActualSleep = healthKitManager.lastNightActualSleep
 
-        // Set perfect 8-hour sleep with optimal 15% deep sleep
+        // Set perfect 8-hour sleep with optimal 15% deep + 20% REM
         // ✅ FIX: Already on MainActor, so direct assignment is safe
         let targetSleep = AppConstants.Sleep.targetHours // 8 hours = 28800 seconds
         healthKitManager.lastNightSleep = targetSleep
         healthKitManager.sleepDebt = 0
         healthKitManager.lastNightActualSleep = targetSleep
         healthKitManager.deepSleepDuration = targetSleep * 0.15  // 15% deep = optimal target
+        healthKitManager.remSleepDuration  = targetSleep * 0.20  // 20% REM  = optimal target
 
-        AppLogger.info("🐛 [OPTIMAL_DEBUG] Set perfect sleep for optimal profile: \(targetSleep/3600)h, sleep debt: 0h, deep: 15%", category: .energy)
+        AppLogger.info("🐛 [OPTIMAL_DEBUG] Set perfect sleep for optimal profile: \(targetSleep/3600)h, sleep debt: 0h, deep: 15%, rem: 20%", category: .energy)
 
         defer {
             // Restore original values after calculation
@@ -388,6 +404,7 @@ class OnboardingBaselineEnergyGenerator: ObservableObject {
             healthKitManager.sleepDebt = originalSleepDebt
             healthKitManager.lastNightSleep = originalLastNightSleep
             healthKitManager.deepSleepDuration = originalDeepSleepDuration
+            healthKitManager.remSleepDuration  = originalREMSleepDuration
             healthKitManager.lastNightActualSleep = originalLastNightActualSleep
             AppLogger.info("🐛 [OPTIMAL_DEBUG] Restored original sleep: \(originalLastNightSleep/3600)h, sleep debt: \(originalSleepDebt/3600)h", category: .energy)
         }
@@ -536,6 +553,7 @@ class OnboardingBaselineEnergyGenerator: ObservableObject {
         let originalSleepDebt = healthKitManager.sleepDebt
         let originalLastNightSleep = healthKitManager.lastNightSleep
         let originalDeepSleepDuration = healthKitManager.deepSleepDuration
+        let originalREMSleepDuration  = healthKitManager.remSleepDuration
         let originalLastNightActualSleep = healthKitManager.lastNightActualSleep
 
         if useOptimalSleep {
@@ -544,9 +562,10 @@ class OnboardingBaselineEnergyGenerator: ObservableObject {
             healthKitManager.sleepDebt = 0
             healthKitManager.lastNightActualSleep = targetSleep
             healthKitManager.deepSleepDuration = targetSleep * 0.15  // optimal = 15% deep
-            AppLogger.info("📊 [VALIDATION]   - Sleep OVERRIDDEN to optimal: 8.0h, 0h debt, 15% deep", category: .energy)
+            healthKitManager.remSleepDuration  = targetSleep * 0.20  // optimal = 20% REM
+            AppLogger.info("📊 [VALIDATION]   - Sleep OVERRIDDEN to optimal: 8.0h, 0h debt, 15% deep, 20% rem", category: .energy)
         } else {
-            AppLogger.info("📊 [VALIDATION]   - Sleep KEPT at caller's value: \(String(format: "%.1f", healthKitManager.lastNightSleep / 3600))h, deep: \(String(format: "%.0f", healthKitManager.deepSleepPercent * 100))%", category: .energy)
+            AppLogger.info("📊 [VALIDATION]   - Sleep KEPT at caller's value: \(String(format: "%.1f", healthKitManager.lastNightSleep / 3600))h, deep: \(String(format: "%.0f", healthKitManager.deepSleepPercent * 100))%, rem: \(String(format: "%.0f", healthKitManager.remSleepPercent * 100))%", category: .energy)
         }
 
         defer {
@@ -555,6 +574,7 @@ class OnboardingBaselineEnergyGenerator: ObservableObject {
                 healthKitManager.sleepDebt = originalSleepDebt
                 healthKitManager.lastNightSleep = originalLastNightSleep
                 healthKitManager.deepSleepDuration = originalDeepSleepDuration
+                healthKitManager.remSleepDuration  = originalREMSleepDuration
                 healthKitManager.lastNightActualSleep = originalLastNightActualSleep
             }
         }
