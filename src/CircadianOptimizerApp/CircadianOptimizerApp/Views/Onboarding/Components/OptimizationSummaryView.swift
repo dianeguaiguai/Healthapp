@@ -199,9 +199,10 @@ struct HealthHabitRow: View {
                 .frame(width: 28)
             Text(comparison.label)
                 .font(.subheadline)
-                .lineLimit(2)
-                .frame(width: 70, alignment: .leading)
-            Spacer()
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .frame(width: 110, alignment: .leading)
+            Spacer(minLength: 4)
             Text(comparison.currentValue)
                 .font(.subheadline)
                 .foregroundColor(.secondary)
@@ -242,34 +243,35 @@ struct HealthHabitRow: View {
     }
 
     // MARK: Expanded layout — individual sub-row
-    private func subRowView(_ sub: HabitSubRow) -> some View {
+    @ViewBuilder private func subRowView(_ sub: HabitSubRow) -> some View {
         HStack(spacing: 8) {
             Spacer().frame(width: 36)
             Text(sub.label)
                 .font(.caption)
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: true, vertical: false)
-            Spacer(minLength: 4)
-            // Current column — flexible width, right-aligned, compresses before optimal
+            Spacer(minLength: 6)
             Text(sub.currentValue)
-                .font(.subheadline)
+                .font(.caption)
                 .foregroundColor(.secondary)
                 .lineLimit(1)
-                .layoutPriority(0)
-            // Optimal column — fixed 95pt, enough for "🥩 Protein ✓"
+                .minimumScaleFactor(0.8)
+                .multilineTextAlignment(.trailing)
+                .frame(width: 70, alignment: .trailing)
             HStack(spacing: 4) {
                 Text(sub.optimalValue)
-                    .font(.subheadline)
+                    .font(.caption)
                     .fontWeight(sub.hasImprovement ? .semibold : .medium)
                     .foregroundColor(sub.hasImprovement ? .green : .primary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                 if sub.hasImprovement {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.caption2)
                         .foregroundColor(.green)
                 }
             }
-            .frame(width: 95, alignment: .trailing)
+            .frame(width: 80, alignment: .trailing)
         }
         .padding(.vertical, 4)
         .padding(.horizontal, 8)
@@ -577,7 +579,8 @@ struct TimeSlotRowView: View {
                 ScheduleActivityPill(
                     activity: activity,
                     isOptimized: true,
-                    isBlockStart: row.isOptimizedBlockStart
+                    isBlockStart: row.isOptimizedBlockStart,
+                    isTypeChanged: row.currentActivity?.type != activity.type
                 )
                 .frame(maxWidth: .infinity)
             } else {
@@ -598,7 +601,8 @@ struct ScheduleActivityPill: View {
     let activity: OptimizedActivity
     let isOptimized: Bool
     let isBlockStart: Bool  // Kept for API compatibility but not used
-    
+    var isTypeChanged: Bool = false  // True only when this hour's type differs from the current schedule
+
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: activity.type.icon)
@@ -616,7 +620,7 @@ struct ScheduleActivityPill: View {
         .overlay(
             RoundedRectangle(cornerRadius: 6)
                 .strokeBorder(
-                    isOptimized && activity.shouldMove ? Color.green : Color.clear,
+                    isOptimized && isTypeChanged ? Color.green : Color.clear,
                     lineWidth: 1.5
                 )
         )

@@ -57,6 +57,9 @@ struct DailyRhythmView: View {
     @State private var showingBreakfastPicker = false
     @State private var showingLunchPicker = false
     @State private var showingDinnerPicker = false
+    @State private var skipBreakfast = false
+    @State private var skipLunch = false
+    @State private var skipDinner = false
     
     @State private var wakeTime: Date
     @State private var sleepTime: Date
@@ -156,7 +159,10 @@ struct DailyRhythmView: View {
                     dinnerTime: $dinnerTime,
                     showingBreakfastPicker: $showingBreakfastPicker,
                     showingLunchPicker: $showingLunchPicker,
-                    showingDinnerPicker: $showingDinnerPicker
+                    showingDinnerPicker: $showingDinnerPicker,
+                    skipBreakfast: $skipBreakfast,
+                    skipLunch: $skipLunch,
+                    skipDinner: $skipDinner
                 )
                 .tag(2)
                 
@@ -324,6 +330,9 @@ struct DailyRhythmView: View {
                 weeklyExerciseFrequency: weeklyExerciseFrequency,
                 preferredWorkoutHour: preferredWorkoutHour,
                 cycleTrackingEnabled: cycleTrackingEnabled,
+                skipBreakfast: skipBreakfast,
+                skipLunch: skipLunch,
+                skipDinner: skipDinner,
                 onConfirm: { advanceNow() },
                 onEdit:    { dismissOverlay() }
             )
@@ -373,9 +382,12 @@ struct DailyRhythmView: View {
         healthHabitsData["mealMacroFocus"] = mealMacroFocus.rawValue
         healthHabitsData["mealIsProcessed"] = mealIsProcessed
         healthHabitsData["mealQuality"] = derivedMealQuality(mealMacroFocus, mealIsProcessed)
-        healthHabitsData["breakfastTime"] = breakfastTime.timeIntervalSince1970
-        healthHabitsData["lunchTime"] = lunchTime.timeIntervalSince1970
-        healthHabitsData["dinnerTime"] = dinnerTime.timeIntervalSince1970
+        healthHabitsData["skipBreakfast"] = skipBreakfast
+        healthHabitsData["skipLunch"] = skipLunch
+        healthHabitsData["skipDinner"] = skipDinner
+        healthHabitsData["breakfastTime"] = skipBreakfast ? nil : breakfastTime.timeIntervalSince1970
+        healthHabitsData["lunchTime"] = skipLunch ? nil : lunchTime.timeIntervalSince1970
+        healthHabitsData["dinnerTime"] = skipDinner ? nil : dinnerTime.timeIntervalSince1970
         
         healthHabitsData["weeklyExerciseFrequency"] = weeklyExerciseFrequency
         healthHabitsData["preferredWorkoutHour"] = preferredWorkoutHour
@@ -419,6 +431,9 @@ struct DailyRhythmView: View {
                 mealMacroFocus = legacyMacroFocus(from: qualityValue)
             }
             mealIsProcessed = healthHabitsData["mealIsProcessed"] as? Bool ?? false
+            skipBreakfast = healthHabitsData["skipBreakfast"] as? Bool ?? false
+            skipLunch = healthHabitsData["skipLunch"] as? Bool ?? false
+            skipDinner = healthHabitsData["skipDinner"] as? Bool ?? false
             if let breakfastTimestamp = healthHabitsData["breakfastTime"] as? TimeInterval {
                 breakfastTime = Date(timeIntervalSince1970: breakfastTimestamp)
             }
@@ -555,8 +570,20 @@ private struct CardConfirmationOverlay: View {
     let weeklyExerciseFrequency: Int
     let preferredWorkoutHour: Int
     let cycleTrackingEnabled: Bool
+    let skipBreakfast: Bool
+    let skipLunch: Bool
+    let skipDinner: Bool
     let onConfirm: () -> Void
     let onEdit: () -> Void
+
+    private var healthKitExtras: (deepSleepPct: Double?, moderateMins: Double, vigorousMins: Double) {
+        let d = UserDefaults.standard.dictionary(forKey: "onboardingHealthKitAnalysis") ?? [:]
+        return (
+            deepSleepPct: d["sleepDeepPercent"] as? Double,
+            moderateMins: d["exerciseModerateMinutes"] as? Double ?? 0,
+            vigorousMins: d["exerciseVigorousMinutes"] as? Double ?? 0
+        )
+    }
 
     private func fmt(_ date: Date) -> String {
         let f = DateFormatter()
@@ -655,24 +682,38 @@ private struct CardConfirmationOverlay: View {
                     lines, statusMsg)
 
         case 2:
-            let breakfastHour = Double(Calendar.current.component(.hour, from: breakfastTime)) + Double(Calendar.current.component(.minute, from: breakfastTime)) / 60
-            let dinnerHour    = Double(Calendar.current.component(.hour, from: dinnerTime))    + Double(Calendar.current.component(.minute, from: dinnerTime))    / 60
+            let firstMealTime = skipBreakfast ? lunchTime : breakfastTime
+            let lastMealTime  = skipDinner    ? lunchTime : dinnerTime
+            let breakfastHour = Double(Calendar.current.component(.hour, from: firstMealTime)) + Double(Calendar.current.component(.minute, from: firstMealTime)) / 60
+            let dinnerHour    = Double(Calendar.current.component(.hour, from: lastMealTime))  + Double(Calendar.current.component(.minute, from: lastMealTime))  / 60
             var window = dinnerHour - breakfastHour
             if window < 0 { window += 24 }
+            let qualityGood = !mealIsProcessed && (mealMacroFocus == .balanced || mealMacroFocus == .protein)
+            let windowTight = window <= 10
             let statusMsg: String
-            if window <= 10 {
-                statusMsg = "A tight eating window — great for metabolic health and energy stability."
-            } else if window <= 12 {
-                statusMsg = "Well-spaced meals support steady energy throughout the day."
-            } else {
-                statusMsg = "An earlier dinner could improve your sleep and overnight recovery."
+            switch (qualityGood, windowTight) {
+            case (true, true):
+                statusMsg = "Excellent habits — tight eating window and quality food choices are a powerful combination."
+            case (true, false):
+                statusMsg = "Great food choices. Moving dinner a bit earlier could improve your sleep further."
+            case (false, true):
+                statusMsg = "Tight eating window is a strong start. Whole foods would amplify the benefit."
+            case (false, false):
+                if window > 12 {
+                    statusMsg = "Two easy wins here: earlier dinner and more whole foods would both lift your energy noticeably."
+                } else {
+                    statusMsg = "An earlier dinner and more whole foods could both lift your energy noticeably."
+                }
             }
+            let bfLine = skipBreakfast ? "Breakfast  —" : "Breakfast  \(fmt(breakfastTime))"
+            let lnLine = skipLunch    ? "Lunch         —" : "Lunch         \(fmt(lunchTime))"
+            let dnLine = skipDinner   ? "Dinner          —" : "Dinner          \(fmt(dinnerTime))"
             return ("🍽️", "Meals",
                     "Meal timing shapes your energy all day long.",
                     [
-                        "Breakfast  \(fmt(breakfastTime))",
-                        "Lunch         \(fmt(lunchTime))",
-                        "Dinner          \(fmt(dinnerTime))",
+                        bfLine,
+                        lnLine,
+                        dnLine,
                         "\(mealMacroFocus.shortName)  ·  \(mealIsProcessed ? "Processed" : "Whole Foods")"
                     ],
                     statusMsg)
@@ -680,26 +721,40 @@ private struct CardConfirmationOverlay: View {
         case 3:
             let cal = Calendar.current
             let sleepMins = { () -> Int in
-                var s = cal.dateComponents([.hour, .minute], from: sleepTime)
-                var w = cal.dateComponents([.hour, .minute], from: wakeTime)
+                let s = cal.dateComponents([.hour, .minute], from: sleepTime)
+                let w = cal.dateComponents([.hour, .minute], from: wakeTime)
                 var m = (w.hour ?? 0) * 60 + (w.minute ?? 0) - (s.hour ?? 0) * 60 - (s.minute ?? 0)
                 if m <= 0 { m += 24 * 60 }
                 return m
             }()
             let sleepHours = Double(sleepMins) / 60
+            let extras = healthKitExtras
+            let deepPctInt = extras.deepSleepPct.map { Int($0.rounded()) }
             let statusMsg: String
-            if sleepHours < 6 {
+            if sleepHours >= 7 && sleepHours <= 9 {
+                if let q = deepPctInt, q >= 20 {
+                    statusMsg = "You're already in the top tier — optimal sleep duration and excellent deep sleep quality."
+                } else if let q = deepPctInt, q >= 15 {
+                    statusMsg = "Solid sleep window and good quality. You're well set for peak daytime energy."
+                } else {
+                    statusMsg = "That's an excellent sleep window — right in the sweet spot."
+                }
+            } else if sleepHours < 6 {
                 statusMsg = "More sleep would be the single biggest upgrade to your energy and focus."
             } else if sleepHours < 7 {
                 statusMsg = "A bit more sleep here could noticeably sharpen your cognitive performance."
-            } else if sleepHours <= 9 {
-                statusMsg = "That's an excellent sleep window — right in the sweet spot."
             } else {
                 statusMsg = "Plenty of recovery time — your body appreciates the investment."
             }
+            var sleepLines = ["Sleep \(fmt(sleepTime))  →  Wake \(fmt(wakeTime))  (\(sleepDuration()))"]
+            if let pct = extras.deepSleepPct {
+                let deepPct = Int(pct.rounded())
+                let quality = deepPct >= 20 ? "Excellent" : deepPct >= 15 ? "Good" : deepPct >= 10 ? "Fair" : "Poor"
+                sleepLines.append("Sleep Quality: \(quality)  ·  Deep Sleep: \(deepPct)%")
+            }
             return ("🌙", "Sleep",
                     "Sleep is where real recovery happens.",
-                    ["Sleep \(fmt(sleepTime))  →  Wake \(fmt(wakeTime))  (\(sleepDuration()))"],
+                    sleepLines,
                     statusMsg)
 
         case 4:
@@ -719,17 +774,47 @@ private struct CardConfirmationOverlay: View {
                     statusMsg)
 
         case 5:
+            let extras = healthKitExtras
+            let whoEquivalent = extras.moderateMins + extras.vigorousMins * 2
+            let hasHKData = extras.moderateMins > 0 || extras.vigorousMins > 0
             let statusMsg: String
             switch weeklyExerciseFrequency {
-            case 0:  statusMsg = "No worries — we'll meet you where you are and build from here."
-            case 1:  statusMsg = "Any regular movement is a strong start. You're building a real foundation."
-            case 3:  statusMsg = "That's a solid routine — right in the sweet spot for circadian health."
-            case 5:  statusMsg = "Impressive consistency. Just make sure recovery days are part of the plan."
-            default: statusMsg = "Daily movement is powerful — listen to your body and protect rest days."
+            case 0:
+                statusMsg = "No worries — we'll meet you where you are and build from here."
+            case 1:
+                statusMsg = "Any regular movement is a strong start. You're building a real foundation."
+            default:
+                if hasHKData {
+                    if whoEquivalent >= 300 {
+                        statusMsg = "You're well above the recommended 150 min/week — impressive consistency. Protect your recovery days too."
+                    } else if whoEquivalent >= 150 {
+                        statusMsg = "You're already meeting the WHO's recommended 150 min/week. Solid foundation for circadian health."
+                    } else if weeklyExerciseFrequency >= 5 {
+                        statusMsg = "Impressive consistency. Just make sure recovery days are part of the plan."
+                    } else {
+                        statusMsg = "That's a solid routine — right in the sweet spot for circadian health."
+                    }
+                } else {
+                    switch weeklyExerciseFrequency {
+                    case 3:  statusMsg = "That's a solid routine — right in the sweet spot for circadian health."
+                    case 5:  statusMsg = "Impressive consistency. Just make sure recovery days are part of the plan."
+                    default: statusMsg = "Daily movement is powerful — listen to your body and protect rest days."
+                    }
+                }
+            }
+            var exerciseLines = ["\(frequencyLabel)  ·  \(workoutTimeLabel)"]
+            if hasHKData {
+                let modInt = Int(extras.moderateMins.rounded())
+                let vigInt = Int(extras.vigorousMins.rounded())
+                if vigInt > 0 {
+                    exerciseLines.append("~\(modInt) min moderate  +  \(vigInt) min vigorous/week")
+                } else {
+                    exerciseLines.append("~\(modInt) min active/week")
+                }
             }
             return ("🏋️", "Exercise",
                     "Movement is one of the best circadian anchors.",
-                    ["\(frequencyLabel)  ·  \(workoutTimeLabel)"],
+                    exerciseLines,
                     statusMsg)
 
         case 6:
@@ -1075,6 +1160,9 @@ struct MealsCard: View {
     @Binding var showingBreakfastPicker: Bool
     @Binding var showingLunchPicker: Bool
     @Binding var showingDinnerPicker: Bool
+    @Binding var skipBreakfast: Bool
+    @Binding var skipLunch: Bool
+    @Binding var skipDinner: Bool
 
     var body: some View {
         ScrollView {
@@ -1094,21 +1182,15 @@ struct MealsCard: View {
 
                 // Meal times
                 VStack(spacing: 12) {
-                    MealTimeRow(
-                        title: "Breakfast",
-                        time: breakfastTime,
-                        onTap: { showingBreakfastPicker = true }
-                    )
-                    MealTimeRow(
-                        title: "Lunch",
-                        time: lunchTime,
-                        onTap: { showingLunchPicker = true }
-                    )
-                    MealTimeRow(
-                        title: "Dinner",
-                        time: dinnerTime,
-                        onTap: { showingDinnerPicker = true }
-                    )
+                    mealRow(title: "Breakfast", time: breakfastTime, isSkipped: $skipBreakfast) {
+                        showingBreakfastPicker = true
+                    }
+                    mealRow(title: "Lunch", time: lunchTime, isSkipped: $skipLunch) {
+                        showingLunchPicker = true
+                    }
+                    mealRow(title: "Dinner", time: dinnerTime, isSkipped: $skipDinner) {
+                        showingDinnerPicker = true
+                    }
                 }
 
                 // Macro Focus (replaces 5-level quality picker)
@@ -1150,6 +1232,51 @@ struct MealsCard: View {
         .cornerRadius(24)
         .shadow(color: .black.opacity(0.1), radius: 16, y: 8)
         .padding()
+    }
+
+    private func mealRow(title: String, time: Date, isSkipped: Binding<Bool>, onChangeTap: @escaping () -> Void) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+                if isSkipped.wrappedValue {
+                    Text("Skipped")
+                        .font(.title3)
+                        .fontWeight(.semibold)
+                        .foregroundColor(.secondary)
+                } else {
+                    Text(time, style: .time)
+                        .font(.title3)
+                        .fontWeight(.semibold)
+                        .foregroundColor(.orange)
+                }
+            }
+            Spacer()
+            if !isSkipped.wrappedValue {
+                Button("Change") {
+                    onChangeTap()
+                    HapticManager.shared.impact(style: .light)
+                }
+                .font(.subheadline)
+                .foregroundColor(.orange)
+                .padding(.trailing, 8)
+            }
+            Toggle("", isOn: isSkipped)
+                .labelsHidden()
+                .tint(.gray)
+        }
+        .padding(20)
+        .background(
+            RoundedRectangle(cornerRadius: 16)
+                .fill(Color(UIColor.secondarySystemBackground))
+                .opacity(isSkipped.wrappedValue ? 0.6 : 1)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .stroke(Color.gray.opacity(0.2), lineWidth: 1)
+        )
+        .animation(.easeInOut(duration: 0.2), value: isSkipped.wrappedValue)
     }
 
     private func macroFocusButton(_ focus: MacroFocus) -> some View {
