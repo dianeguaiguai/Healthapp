@@ -65,6 +65,13 @@ class UserPreferencesManager: ObservableObject {
         }
     }
 
+    @Published var idealWorkEnergy: Double {
+        didSet {
+            UserDefaults.standard.set(idealWorkEnergy, forKey: Keys.idealWorkEnergy)
+            // No CloudKit sync needed — recomputed on device
+        }
+    }
+
     @Published var personalEnergyPeaks: [Int] {
         didSet { saveIntArray(personalEnergyPeaks, forKey: Keys.personalEnergyPeaks) }
     }
@@ -97,6 +104,10 @@ class UserPreferencesManager: ObservableObject {
                 UserDefaults.standard.removeObject(forKey: Keys.userAge)
             }
         }
+    }
+
+    @Published var biologicalSex: String {   // "male" | "female" | "preferNotToSay"
+        didSet { UserDefaults.standard.set(biologicalSex, forKey: Keys.biologicalSex) }
     }
 
     // MARK: - Onboarding Flow State
@@ -206,13 +217,15 @@ class UserPreferencesManager: ObservableObject {
         static let sleepTime = "sleepTime"
         static let workStartTime = "workStartTime"
         static let workEndTime = "workEndTime"
+        static let idealWorkEnergy = "idealWorkEnergy"
         static let preferredMealStartTime = "preferredMealStartTime"
         static let personalEnergyPeaks = "personalEnergyPeaks"
         static let personalEnergySlugs = "personalEnergySlugs"
         static let primaryEnergyProblem = "primaryEnergyProblem"
         static let highEnergyActivities = "highEnergyActivities"
         static let userAge = "userAge"
-        
+        static let biologicalSex = "biologicalSex"
+
         // Onboarding flow keys
         static let isFirstTime = "isFirstTime"
         static let currentStep = "currentStep"
@@ -256,6 +269,7 @@ class UserPreferencesManager: ObservableObject {
         static let cycleTrackingEnabled = "cycleTrackingEnabled"
         static let lastPeriodStartDate  = "lastPeriodStartDate"
         static let cycleLengthDays      = "cycleLengthDays"
+
     }
 
     // MARK: - Computed Properties
@@ -396,6 +410,9 @@ class UserPreferencesManager: ObservableObject {
         self.workEndTime = UserDefaults.standard.object(forKey: Keys.workEndTime) as? Date
             ?? Calendar.current.date(bySettingHour: 17, minute: 0, second: 0, of: Date()) ?? Date()
 
+        let savedIdeal = UserDefaults.standard.double(forKey: Keys.idealWorkEnergy)
+        self.idealWorkEnergy = savedIdeal > 0 ? savedIdeal : 6.0 // fallback keeps old behavior
+
         // Load preferred meal start (optional)
         self.preferredMealStartTime = UserDefaults.standard.object(forKey: Keys.preferredMealStartTime) as? Date
 
@@ -420,6 +437,8 @@ class UserPreferencesManager: ObservableObject {
         } else {
             self.userAge = nil
         }
+
+        self.biologicalSex = UserDefaults.standard.string(forKey: Keys.biologicalSex) ?? ""
 
         // Load onboarding state
         let hasCompletedOnboardingValue = UserDefaults.standard.bool(forKey: Keys.hasCompletedOnboarding)

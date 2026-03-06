@@ -15,7 +15,8 @@ struct QuickSetupView: View {
     
     @FocusState private var isNameFocused: Bool
     @State private var selectedAgeRange: String? = nil
-    
+    @State private var selectedBiologicalSex: String? = nil
+
     // Age range options
     static let ageRanges = ["18-25", "26-35", "36-45", "46-55", "56-65", "65+"]
     
@@ -133,7 +134,45 @@ struct QuickSetupView: View {
                     }
                 }
                 .padding(.horizontal)
-                
+
+                // Biological sex
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Biological sex")
+                        .font(.subheadline)
+                        .fontWeight(.medium)
+                        .foregroundColor(.primary)
+                    HStack(spacing: 10) {
+                        ForEach(["Male", "Female", "Prefer not to say"], id: \.self) { option in
+                            Button(action: {
+                                withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) {
+                                    selectedBiologicalSex = option
+                                    onboardingManager.biologicalSex = option.lowercased()
+                                        .replacingOccurrences(of: " ", with: "")
+                                }
+                                HapticManager.shared.impact(style: .light)
+                            }) {
+                                Text(option)
+                                    .font(.subheadline)
+                                    .fontWeight(selectedBiologicalSex == option ? .semibold : .regular)
+                                    .foregroundColor(selectedBiologicalSex == option ? .purple : .primary)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 12)
+                                    .background(selectedBiologicalSex == option ? Color.purple.opacity(0.1) : Color.clear)
+                                    .overlay(RoundedRectangle(cornerRadius: 12)
+                                        .stroke(selectedBiologicalSex == option ? Color.purple : Color.gray.opacity(0.3),
+                                                lineWidth: 2))
+                                    .cornerRadius(12)
+                            }
+                        }
+                    }
+                    if selectedBiologicalSex == nil {
+                        Text("Required")
+                            .font(.caption)
+                            .foregroundColor(.red)
+                    }
+                }
+                .padding(.horizontal)
+
                 // Continue button
                 Button(action: {
                     HapticManager.shared.impact(style: .medium)
@@ -181,6 +220,14 @@ struct QuickSetupView: View {
             if let existingAge = onboardingManager.userAge {
                 selectedAgeRange = convertAgeToAgeRange(existingAge)
             }
+            // Pre-fill biological sex if already set
+            if !onboardingManager.biologicalSex.isEmpty {
+                switch onboardingManager.biologicalSex {
+                case "male":   selectedBiologicalSex = "Male"
+                case "female": selectedBiologicalSex = "Female"
+                default:       selectedBiologicalSex = "Prefer not to say"
+                }
+            }
         }
     }
     
@@ -193,10 +240,10 @@ struct QuickSetupView: View {
     }
     
     private var isQuickSetupComplete: Bool {
-        // Both fields are now required
         let hasName = !onboardingManager.userName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let hasAge = selectedAgeRange != nil
-        return hasName && hasAge
+        let hasAge  = selectedAgeRange != nil
+        let hasSex  = selectedBiologicalSex != nil
+        return hasName && hasAge && hasSex
     }
     
     // MARK: - Helper Functions

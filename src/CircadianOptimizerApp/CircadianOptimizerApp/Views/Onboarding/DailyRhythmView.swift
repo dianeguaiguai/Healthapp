@@ -15,6 +15,7 @@ struct DailyRhythmView: View {
     
     @ObservedObject private var userPreferences = UserPreferencesManager.shared
     @State private var currentCard: Int = 0
+    @State private var showingConfirmation: Bool = false
     
     // Card data states
     @State private var hasGoodHydrationHabits: Bool = true
@@ -76,7 +77,9 @@ struct DailyRhythmView: View {
     @State private var showingCycleDatePicker = false
 
     private let calendar = Calendar.current
-    private let totalCards = 8  // hydration, coffee, meals, sleep, work hours, exercise, daylight, cycle
+    private var totalCards: Int {
+        userPreferences.biologicalSex == "female" ? 8 : 7
+    }
     
     init(onNext: @escaping () -> Void, onBack: @escaping () -> Void) {
         self.onNext = onNext
@@ -90,6 +93,7 @@ struct DailyRhythmView: View {
     }
     
     var body: some View {
+        ZStack {
         VStack(spacing: 24) {
             // Header
             HStack {
@@ -176,12 +180,14 @@ struct DailyRhythmView: View {
                 DaylightEducationCard()
                     .tag(6)
 
-                CycleCard(
-                    cycleTrackingEnabled: $cycleTrackingEnabled,
-                    lastPeriodStartDate: $lastPeriodStartDate,
-                    showingCycleDatePicker: $showingCycleDatePicker
-                )
-                .tag(7)
+                if userPreferences.biologicalSex == "female" {
+                    CycleCard(
+                        cycleTrackingEnabled: $cycleTrackingEnabled,
+                        lastPeriodStartDate: $lastPeriodStartDate,
+                        showingCycleDatePicker: $showingCycleDatePicker
+                    )
+                    .tag(7)
+                }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             .animation(.spring(response: 0.4, dampingFraction: 0.8), value: currentCard)
@@ -207,10 +213,11 @@ struct DailyRhythmView: View {
                 
                 Button(action: {
                     if currentCard < totalCards - 1 {
-                        withAnimation {
-                            currentCard += 1
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) {
+                            showingConfirmation = true
                         }
-                        HapticManager.shared.impact(style: .light)
+                        HapticManager.shared.notification(type: .success)
+                        // overlay stays until user taps Edit or All set →
                     } else {
                         saveAllData()
                         HapticManager.shared.notification(type: .success)
@@ -290,8 +297,58 @@ struct DailyRhythmView: View {
         .onAppear {
             loadExistingData()
         }
+
+        // Confirmation overlay
+        if showingConfirmation {
+            Color.black.opacity(0.3)
+                .ignoresSafeArea()
+                .transition(.opacity)
+
+            CardConfirmationOverlay(
+                card: currentCard,
+                biologicalSex: userPreferences.biologicalSex,
+                hasGoodHydrationHabits: hasGoodHydrationHabits,
+                hasCoffee: hasCoffee,
+                numberOfCups: numberOfCups,
+                firstCoffeeTime: firstCoffeeTime,
+                lastCoffeeTime: lastCoffeeTime,
+                mealMacroFocus: mealMacroFocus,
+                mealIsProcessed: mealIsProcessed,
+                breakfastTime: breakfastTime,
+                lunchTime: lunchTime,
+                dinnerTime: dinnerTime,
+                wakeTime: wakeTime,
+                sleepTime: sleepTime,
+                workStartTime: workStartTime,
+                workEndTime: workEndTime,
+                weeklyExerciseFrequency: weeklyExerciseFrequency,
+                preferredWorkoutHour: preferredWorkoutHour,
+                cycleTrackingEnabled: cycleTrackingEnabled,
+                onConfirm: { advanceNow() },
+                onEdit:    { dismissOverlay() }
+            )
+            .transition(.scale(scale: 0.85).combined(with: .opacity))
+        }
+        } // end ZStack
     }
-    
+
+    private func advanceNow() {
+        guard showingConfirmation else { return }
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) {
+            showingConfirmation = false
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            withAnimation { currentCard += 1 }
+            HapticManager.shared.impact(style: .light)
+        }
+    }
+
+    private func dismissOverlay() {
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) {
+            showingConfirmation = false
+        }
+    }
+
     // MARK: - Data Management
     
     private func saveAllData() {
@@ -474,6 +531,294 @@ struct DailyRhythmView: View {
         if avg < 4.0 { return 3 }
         if avg < 6.0 { return 5 }
         return 7
+    }
+}
+
+// MARK: - Card Confirmation Overlay
+private struct CardConfirmationOverlay: View {
+    let card: Int
+    let biologicalSex: String
+    let hasGoodHydrationHabits: Bool
+    let hasCoffee: Bool
+    let numberOfCups: Int
+    let firstCoffeeTime: Date
+    let lastCoffeeTime: Date
+    let mealMacroFocus: MacroFocus
+    let mealIsProcessed: Bool
+    let breakfastTime: Date
+    let lunchTime: Date
+    let dinnerTime: Date
+    let wakeTime: Date
+    let sleepTime: Date
+    let workStartTime: Date
+    let workEndTime: Date
+    let weeklyExerciseFrequency: Int
+    let preferredWorkoutHour: Int
+    let cycleTrackingEnabled: Bool
+    let onConfirm: () -> Void
+    let onEdit: () -> Void
+
+    private func fmt(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.dateFormat = "h:mm a"
+        return f.string(from: date)
+    }
+
+    private func sleepDuration() -> String {
+        let cal = Calendar.current
+        let s = cal.dateComponents([.hour, .minute], from: sleepTime)
+        let w = cal.dateComponents([.hour, .minute], from: wakeTime)
+        var mins = (w.hour ?? 0) * 60 + (w.minute ?? 0) - (s.hour ?? 0) * 60 - (s.minute ?? 0)
+        if mins <= 0 { mins += 24 * 60 }
+        let h = mins / 60; let m = mins % 60
+        return m == 0 ? "\(h)h" : "\(h)h \(m)m"
+    }
+
+    private func workDuration() -> String {
+        let secs = abs(workEndTime.timeIntervalSince(workStartTime))
+        let h = Int(secs / 3600); let m = Int(secs.truncatingRemainder(dividingBy: 3600) / 60)
+        return m == 0 ? "\(h)h" : "\(h)h \(m)m"
+    }
+
+    private var workoutTimeLabel: String {
+        let options = [(6, "Early Morning"), (9, "Morning"), (12, "Midday"),
+                       (15, "Afternoon"), (18, "Evening"), (21, "Night")]
+        return options.min(by: { abs($0.0 - preferredWorkoutHour) < abs($1.0 - preferredWorkoutHour) })?.1 ?? "Morning"
+    }
+
+    private var frequencyLabel: String {
+        switch weeklyExerciseFrequency {
+        case 0: return "No exercise"
+        case 1: return "1–2×/week"
+        case 3: return "3–4×/week"
+        case 5: return "5–6×/week"
+        case 7: return "Daily"
+        default: return "\(weeklyExerciseFrequency)×/week"
+        }
+    }
+
+    private var confirmationData: (emoji: String, title: String, tagline: String, lines: [String], statusComment: String) {
+        switch card {
+        case 0:
+            let hydrationGoal: String
+            let statusMsg: String
+            if biologicalSex == "female" {
+                hydrationGoal = "Women need around 2 L per day"
+                statusMsg = hasGoodHydrationHabits
+                    ? "Women need around 2 L per day — you're on the right track."
+                    : "Women need around 2 L per day — small improvements here make a big difference."
+            } else if biologicalSex == "male" {
+                hydrationGoal = "Men need around 3 L per day"
+                statusMsg = hasGoodHydrationHabits
+                    ? "Men need around 3 L per day — you're on the right track."
+                    : "Men need around 3 L per day — small improvements here make a big difference."
+            } else {
+                hydrationGoal = "Around 2.5 L per day"
+                statusMsg = hasGoodHydrationHabits
+                    ? "You're already ahead — hydration is one of the highest-leverage habits."
+                    : "Small improvements in hydration make a surprisingly big difference in energy."
+            }
+            return ("💧", "Hydration",
+                    "Hydration is the foundation of steady energy.",
+                    [hasGoodHydrationHabits ? "Good habits" : "Needs work", hydrationGoal],
+                    statusMsg)
+
+        case 1:
+            if !hasCoffee {
+                return ("☕", "Coffee",
+                        "Timed well, caffeine becomes a superpower.",
+                        ["No coffee"],
+                        "Caffeine-free is a powerful choice for stable, crash-free energy.")
+            }
+            let wakeHour = Calendar.current.component(.hour, from: wakeTime)
+            let firstHour = Calendar.current.component(.hour, from: firstCoffeeTime)
+            let lastHour  = Calendar.current.component(.hour, from: lastCoffeeTime)
+            let minutesAfterWake = (firstHour - wakeHour) * 60 + Calendar.current.component(.minute, from: firstCoffeeTime) - Calendar.current.component(.minute, from: wakeTime)
+            let statusMsg: String
+            if numberOfCups == 1 {
+                statusMsg = minutesAfterWake >= 90
+                    ? "Perfect timing — you're working with your cortisol, not against it."
+                    : "Try waiting 90 min after waking for an even better caffeine effect."
+            } else {
+                statusMsg = lastHour < 14
+                    ? "Good cutoff time — this protects your sleep quality."
+                    : "Moving your last cup a bit earlier could noticeably improve your sleep."
+            }
+            let lines: [String]
+            if numberOfCups == 1 {
+                lines = ["1 cup · first at \(fmt(firstCoffeeTime))"]
+            } else {
+                lines = ["\(numberOfCups) cups · first at \(fmt(firstCoffeeTime)) · last at \(fmt(lastCoffeeTime))"]
+            }
+            return ("☕", "Coffee",
+                    "Timed well, caffeine becomes a superpower.",
+                    lines, statusMsg)
+
+        case 2:
+            let breakfastHour = Double(Calendar.current.component(.hour, from: breakfastTime)) + Double(Calendar.current.component(.minute, from: breakfastTime)) / 60
+            let dinnerHour    = Double(Calendar.current.component(.hour, from: dinnerTime))    + Double(Calendar.current.component(.minute, from: dinnerTime))    / 60
+            var window = dinnerHour - breakfastHour
+            if window < 0 { window += 24 }
+            let statusMsg: String
+            if window <= 10 {
+                statusMsg = "A tight eating window — great for metabolic health and energy stability."
+            } else if window <= 12 {
+                statusMsg = "Well-spaced meals support steady energy throughout the day."
+            } else {
+                statusMsg = "An earlier dinner could improve your sleep and overnight recovery."
+            }
+            return ("🍽️", "Meals",
+                    "Meal timing shapes your energy all day long.",
+                    [
+                        "Breakfast  \(fmt(breakfastTime))",
+                        "Lunch         \(fmt(lunchTime))",
+                        "Dinner          \(fmt(dinnerTime))",
+                        "\(mealMacroFocus.shortName)  ·  \(mealIsProcessed ? "Processed" : "Whole Foods")"
+                    ],
+                    statusMsg)
+
+        case 3:
+            let cal = Calendar.current
+            let sleepMins = { () -> Int in
+                var s = cal.dateComponents([.hour, .minute], from: sleepTime)
+                var w = cal.dateComponents([.hour, .minute], from: wakeTime)
+                var m = (w.hour ?? 0) * 60 + (w.minute ?? 0) - (s.hour ?? 0) * 60 - (s.minute ?? 0)
+                if m <= 0 { m += 24 * 60 }
+                return m
+            }()
+            let sleepHours = Double(sleepMins) / 60
+            let statusMsg: String
+            if sleepHours < 6 {
+                statusMsg = "More sleep would be the single biggest upgrade to your energy and focus."
+            } else if sleepHours < 7 {
+                statusMsg = "A bit more sleep here could noticeably sharpen your cognitive performance."
+            } else if sleepHours <= 9 {
+                statusMsg = "That's an excellent sleep window — right in the sweet spot."
+            } else {
+                statusMsg = "Plenty of recovery time — your body appreciates the investment."
+            }
+            return ("🌙", "Sleep",
+                    "Sleep is where real recovery happens.",
+                    ["Sleep \(fmt(sleepTime))  →  Wake \(fmt(wakeTime))  (\(sleepDuration()))"],
+                    statusMsg)
+
+        case 4:
+            let workSecs = abs(workEndTime.timeIntervalSince(workStartTime))
+            let workHours = workSecs / 3600
+            let statusMsg: String
+            if workHours <= 6 {
+                statusMsg = "A focused, efficient day — quality beats quantity every time."
+            } else if workHours <= 9 {
+                statusMsg = "A well-balanced schedule — there's room for recovery in your day."
+            } else {
+                statusMsg = "Long days add up — protecting your recovery time will pay off."
+            }
+            return ("💼", "Work Hours",
+                    "Protecting your best hours starts with awareness.",
+                    ["\(fmt(workStartTime)) – \(fmt(workEndTime))  (\(workDuration()))"],
+                    statusMsg)
+
+        case 5:
+            let statusMsg: String
+            switch weeklyExerciseFrequency {
+            case 0:  statusMsg = "No worries — we'll meet you where you are and build from here."
+            case 1:  statusMsg = "Any regular movement is a strong start. You're building a real foundation."
+            case 3:  statusMsg = "That's a solid routine — right in the sweet spot for circadian health."
+            case 5:  statusMsg = "Impressive consistency. Just make sure recovery days are part of the plan."
+            default: statusMsg = "Daily movement is powerful — listen to your body and protect rest days."
+            }
+            return ("🏋️", "Exercise",
+                    "Movement is one of the best circadian anchors.",
+                    ["\(frequencyLabel)  ·  \(workoutTimeLabel)"],
+                    statusMsg)
+
+        case 6:
+            return ("☀️", "Daylight",
+                    "Morning light sets your internal clock for the day.",
+                    ["Morning light is key!"],
+                    "Getting outside within an hour of waking is one of the highest-leverage habits you can build.")
+
+        default:
+            let statusMsg = cycleTrackingEnabled
+                ? "Cycle data gives us a powerful lens into your natural energy rhythms."
+                : "No problem at all — you can always enable cycle tracking later in settings."
+            return ("🔄", "Cycle",
+                    "Cycle patterns reveal powerful rhythms in your energy.",
+                    [cycleTrackingEnabled ? "Tracking on" : "Tracking off"],
+                    statusMsg)
+        }
+    }
+
+    var body: some View {
+        let data = confirmationData
+        VStack(spacing: 16) {
+            Text(data.emoji)
+                .font(.system(size: 48))
+
+            HStack(spacing: 6) {
+                Text(data.title)
+                    .font(.title2)
+                    .fontWeight(.bold)
+                Text("✓")
+                    .font(.title2)
+                    .fontWeight(.bold)
+                    .foregroundColor(.green)
+            }
+
+            Text(data.tagline)
+                .font(.subheadline)
+                .italic()
+                .foregroundColor(.secondary)
+                .multilineTextAlignment(.center)
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Array(data.lines.enumerated()), id: \.offset) { _, line in
+                    Text(line)
+                        .font(.subheadline)
+                        .foregroundColor(.primary)
+                }
+            }
+
+            Divider()
+
+            Text(data.statusComment)
+                .font(.subheadline)
+                .fontWeight(.medium)
+                .foregroundColor(Color.purple)
+                .multilineTextAlignment(.center)
+
+            HStack(spacing: 12) {
+                Button(action: onEdit) {
+                    Text("Edit")
+                        .fontWeight(.semibold)
+                        .foregroundColor(.primary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(Color.gray.opacity(0.15))
+                        .cornerRadius(12)
+                }
+                Button(action: onConfirm) {
+                    Text("All set →")
+                        .fontWeight(.semibold)
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(LinearGradient(
+                            colors: [Color.primaryRed, Color.blue],
+                            startPoint: .leading, endPoint: .trailing
+                        ))
+                        .cornerRadius(12)
+                }
+            }
+            .padding(.top, 4)
+        }
+        .padding(28)
+        .background(.ultraThinMaterial)
+        .cornerRadius(20)
+        .shadow(color: .black.opacity(0.2), radius: 20, x: 0, y: 10)
+        .padding(40)
     }
 }
 
@@ -870,7 +1215,8 @@ struct SleepCard: View {
     @ObservedObject private var healthKitManager = HealthKitManager.shared
     @State private var isRequestingHealthKit = false
     @State private var healthKitDenied = false
-    
+    @State private var deepSleepPercent: Double? = nil
+
     var body: some View {
         ScrollView {
             VStack(spacing: 24) {
@@ -1017,16 +1363,39 @@ struct SleepCard: View {
                 HStack {
                     Image(systemName: "bed.double.fill")
                         .foregroundColor(.purple)
-                    
+
                     Text("Sleep Duration: \(calculateSleepDuration())")
                         .font(.subheadline)
                         .foregroundColor(.secondary)
-                    
+
                     Spacer()
                 }
                 .padding()
                 .background(Color.purple.opacity(0.1))
                 .cornerRadius(12)
+
+                if let pct = deepSleepPercent {
+                    let deepPct = Int(pct.rounded())
+                    let sleepQuality: String = {
+                        switch deepPct {
+                        case 20...: return "Excellent"
+                        case 15...: return "Good"
+                        case 10...: return "Fair"
+                        default:    return "Poor"
+                        }
+                    }()
+                    HStack {
+                        Image(systemName: "waveform.path.ecg")
+                            .foregroundColor(.indigo)
+                        Text("Sleep Quality: \(sleepQuality)  ·  Deep Sleep: \(deepPct)%")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                        Spacer()
+                    }
+                    .padding()
+                    .background(Color.indigo.opacity(0.08))
+                    .cornerRadius(12)
+                }
             }
             .padding()
         }
@@ -1037,6 +1406,9 @@ struct SleepCard: View {
         .onAppear {
             if permissionManager.healthKitEnabled {
                 loadHealthKitSleepData()
+            } else if let cached = UserDefaults.standard.dictionary(forKey: "onboardingHealthKitAnalysis"),
+                      let pct = cached["sleepDeepPercent"] as? Double {
+                deepSleepPercent = pct
             }
         }
     }
@@ -1081,11 +1453,14 @@ struct SleepCard: View {
                 saved["sleepMedianHours"] = sleepAnalysis.medianHours
                 if let wake = sleepAnalysis.averageWakeTime { saved["sleepAvgWakeTime"] = wake.timeIntervalSince1970 }
                 if let bed = sleepAnalysis.averageBedtime { saved["sleepAvgBedtime"] = bed.timeIntervalSince1970 }
+                if let pct = sleepAnalysis.deepSleepPercent { saved["sleepDeepPercent"] = pct }
             }
             
             if exerciseAnalysis.hasData {
                 saved["exerciseHasData"] = true
                 saved["exerciseAvgWorkoutsPerWeek"] = exerciseAnalysis.averageWorkoutsPerWeek
+                saved["exerciseModerateMinutes"] = exerciseAnalysis.averageModerateMinutesPerWeek
+                saved["exerciseVigorousMinutes"] = exerciseAnalysis.averageVigorousMinutesPerWeek
                 if let avgHour = exerciseAnalysis.averageWorkoutHour {
                     saved["exerciseAvgWorkoutHour"] = avgHour
                 }
@@ -1105,11 +1480,12 @@ struct SleepCard: View {
                    let newSleep = cal.date(bySettingHour: cal.component(.hour, from: avgBed), minute: cal.component(.minute, from: avgBed), second: 0, of: Date()) {
                     sleepTime = newSleep
                 }
+                deepSleepPercent = sleepAnalysis.deepSleepPercent
                 prePopulated = true
             }
         }
     }
-    
+
     private func calculateSleepDuration() -> String {
         let calendar = Calendar.current
         let wakeComponents = calendar.dateComponents([.hour, .minute], from: wakeTime)
@@ -1267,7 +1643,9 @@ struct ExerciseCard: View {
     @State private var healthKitDenied = false
     @State private var healthKitChecked = false
     @State private var exercisePermissionRequested = false
-    
+    @State private var moderateMinutes: Double = 0
+    @State private var vigorousMinutes: Double = 0
+
     let exerciseOptions = [
         (value: 0, label: "0 times", description: "No regular exercise"),
         (value: 1, label: "1-2 times", description: "Occasional exercise"),
@@ -1288,6 +1666,13 @@ struct ExerciseCard: View {
     private var matchedTimingHour: Int {
         let sorted = timingOptions.sorted { abs($0.hour - preferredWorkoutHour) < abs($1.hour - preferredWorkoutHour) }
         return sorted.first?.hour ?? 9
+    }
+
+    private func formatMinutes(_ minutes: Int) -> String {
+        guard minutes >= 60 else { return "\(minutes) min" }
+        let h = minutes / 60
+        let m = minutes % 60
+        return m == 0 ? "\(h) hr" : "\(h) hr \(m) min"
     }
     
     var body: some View {
@@ -1319,6 +1704,42 @@ struct ExerciseCard: View {
                     .padding(.vertical, 8)
                     .background(Color.pink.opacity(0.08))
                     .cornerRadius(10)
+
+                    let totalMinutes = moderateMinutes + vigorousMinutes
+                    if totalMinutes > 0 {
+                        VStack(spacing: 8) {
+                            HStack {
+                                Image(systemName: "timer")
+                                    .foregroundColor(.purple)
+                                Text("~\(formatMinutes(Int(totalMinutes.rounded()))) active/week")
+                                    .font(.subheadline)
+                                    .foregroundColor(.secondary)
+                                Spacer()
+                            }
+                            HStack(spacing: 12) {
+                                HStack(spacing: 6) {
+                                    Circle()
+                                        .fill(Color.orange)
+                                        .frame(width: 8, height: 8)
+                                    Text("Moderate: \(formatMinutes(Int(moderateMinutes.rounded())))")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                }
+                                HStack(spacing: 6) {
+                                    Circle()
+                                        .fill(Color.red)
+                                        .frame(width: 8, height: 8)
+                                    Text("Vigorous: \(formatMinutes(Int(vigorousMinutes.rounded())))")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                }
+                                Spacer()
+                            }
+                        }
+                        .padding()
+                        .background(Color.purple.opacity(0.07))
+                        .cornerRadius(12)
+                    }
                 } else if !exercisePermissionRequested && !healthKitDenied {
                     VStack(spacing: 10) {
                         HStack(spacing: 10) {
@@ -1494,6 +1915,8 @@ struct ExerciseCard: View {
                 if let avgHour = saved["exerciseAvgWorkoutHour"] as? Int {
                     preferredWorkoutHour = avgHour
                 }
+                if let mod = saved["exerciseModerateMinutes"] as? Double { moderateMinutes = mod }
+                if let vig = saved["exerciseVigorousMinutes"] as? Double { vigorousMinutes = vig }
                 prePopulated = true
                 exercisePermissionRequested = true
                 return
@@ -1538,19 +1961,23 @@ struct ExerciseCard: View {
             var saved: [String: Any] = UserDefaults.standard.dictionary(forKey: "onboardingHealthKitAnalysis") ?? [:]
             saved["exerciseHasData"] = true
             saved["exerciseAvgWorkoutsPerWeek"] = analysis.averageWorkoutsPerWeek
+            saved["exerciseModerateMinutes"] = analysis.averageModerateMinutesPerWeek
+            saved["exerciseVigorousMinutes"] = analysis.averageVigorousMinutesPerWeek
             if let avgHour = analysis.averageWorkoutHour {
                 saved["exerciseAvgWorkoutHour"] = avgHour
             }
             UserDefaults.standard.set(saved, forKey: "onboardingHealthKitAnalysis")
-            
+
             await MainActor.run {
                 weeklyExerciseFrequency = DailyRhythmView.mapWorkoutsToFrequency(analysis.averageWorkoutsPerWeek)
                 if let avgHour = analysis.averageWorkoutHour {
                     preferredWorkoutHour = avgHour
                 }
+                moderateMinutes = analysis.averageModerateMinutesPerWeek
+                vigorousMinutes = analysis.averageVigorousMinutesPerWeek
                 prePopulated = true
                 healthKitChecked = true
-                AppLogger.info("[ExerciseCard] Pre-populated exercise from HealthKit: freq=\(weeklyExerciseFrequency), hour=\(preferredWorkoutHour)", category: .general)
+                AppLogger.info("[ExerciseCard] Pre-populated exercise from HealthKit: freq=\(weeklyExerciseFrequency), hour=\(preferredWorkoutHour), moderate=\(Int(moderateMinutes))min, vigorous=\(Int(vigorousMinutes))min", category: .general)
             }
         }
     }
@@ -1605,12 +2032,12 @@ struct DaylightEducationCard: View {
                 
                 Divider()
                 
-                // Location permission — enables sunrise/sunset & timezone
+                // Location permission — enables sunrise/sunset & light exposure tracking
                 if locationGranted || permissionManager.locationEnabled {
                     HStack(spacing: 8) {
                         Image(systemName: "checkmark.circle.fill")
                             .foregroundColor(.green)
-                        Text("Location enabled — we'll show sunrise & sunset times for your area.")
+                        Text("Daylight tracking enabled — sunrise & sunset times set for your location.")
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
@@ -1621,19 +2048,19 @@ struct DaylightEducationCard: View {
                 } else if !locationDenied {
                     VStack(spacing: 10) {
                         HStack(spacing: 10) {
-                            Image(systemName: "location.fill")
-                                .foregroundColor(.blue)
+                            Image(systemName: "sun.horizon.fill")
+                                .foregroundColor(.orange)
                                 .font(.title3)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Enable Location for Smarter Insights")
+                                Text("Enable Daylight Tracking")
                                     .font(.subheadline)
                                     .fontWeight(.semibold)
-                                Text("Your location helps us calculate sunrise & sunset times, detect your timezone, and personalize daylight recommendations.")
+                                Text("Used to calculate sunrise & sunset times for your area so we can personalize your light exposure recommendations.")
                                     .font(.caption)
                                     .foregroundColor(.secondary)
                             }
                         }
-                        
+
                         if isRequestingLocation {
                             HStack(spacing: 8) {
                                 ProgressView()
@@ -1646,14 +2073,14 @@ struct DaylightEducationCard: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
                             .background(
-                                LinearGradient(colors: [.blue, .cyan], startPoint: .leading, endPoint: .trailing)
+                                LinearGradient(colors: [.orange, .yellow], startPoint: .leading, endPoint: .trailing)
                             )
                             .cornerRadius(10)
                         } else {
                             Button(action: requestLocation) {
                                 HStack(spacing: 6) {
-                                    Image(systemName: "location.fill")
-                                    Text("Enable Location")
+                                    Image(systemName: "sun.horizon.fill")
+                                    Text("Enable Daylight Tracking")
                                         .fontWeight(.medium)
                                 }
                                 .font(.subheadline)
@@ -1661,24 +2088,24 @@ struct DaylightEducationCard: View {
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 10)
                                 .background(
-                                    LinearGradient(colors: [.blue, .cyan], startPoint: .leading, endPoint: .trailing)
+                                    LinearGradient(colors: [.orange, .yellow], startPoint: .leading, endPoint: .trailing)
                                 )
                                 .cornerRadius(10)
                             }
                         }
                     }
                     .padding(14)
-                    .background(Color.blue.opacity(0.04))
+                    .background(Color.orange.opacity(0.04))
                     .overlay(
                         RoundedRectangle(cornerRadius: 14)
-                            .stroke(Color.blue.opacity(0.2), lineWidth: 1)
+                            .stroke(Color.orange.opacity(0.2), lineWidth: 1)
                     )
                     .cornerRadius(14)
                 } else {
                     HStack(spacing: 8) {
                         Image(systemName: "info.circle")
                             .foregroundColor(.orange)
-                        Text("No worries — you can enable location later in Settings.")
+                        Text("No worries — daylight insights will use default sunrise & sunset times.")
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
