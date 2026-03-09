@@ -21,13 +21,15 @@ class ActivityOptimizer {
     func optimizeActivities(
         typicalDay: UserTypicalDay,
         baselineEnergyProfile: [Int: Double],
-        wakeHour: Int
+        wakeHour: Int,
+        preferredDurations: [OnboardingActivityType: Int] = [:]
     ) -> ActivityOptimizationResult {
         
         let allActivities = typicalDay.getActivities()
         var optimizedActivities: [OptimizedActivity] = []
-        
-        var occupiedHours: Set<Int> = typicalDay.getFixedHours()
+
+        let fixedHours: Set<Int> = typicalDay.getFixedHours()
+        var occupiedHours: Set<Int> = fixedHours
         
         let fixedActivities = allActivities.filter { $0.isFixed }
         let flexibleActivities = allActivities.filter { !$0.isFixed }
@@ -49,6 +51,7 @@ class ActivityOptimizer {
                 originalStartHour: activity.startHour,
                 optimizedStartHour: activity.startHour,
                 durationHours: activity.durationHours,
+                originalDurationHours: activity.durationHours,
                 improvement: 0.0,
                 improvementPercent: 0.0,
                 reason: "Fixed time block - cannot be moved",
@@ -76,11 +79,13 @@ class ActivityOptimizer {
                 energyProfile: baselineEnergyProfile,
                 wakeHour: wakeHour,
                 workHours: constraintHours,
-                occupiedHours: occupiedHours
+                occupiedHours: occupiedHours,
+                fixedHours: fixedHours,
+                preferredDuration: preferredDurations[activity.type]
             )
             optimizedActivities.append(optimized)
-            
-            for i in 0..<activity.durationHours {
+
+            for i in 0..<optimized.durationHours {
                 let hour = (optimized.optimizedStartHour + i) % 24
                 occupiedHours.insert(hour)
             }
@@ -102,12 +107,74 @@ class ActivityOptimizer {
         )
     }
     
+    // MARK: - Energy-Demand Scoring
+
+    /// Score how well an energy level matches an activity's demand tier (0.0–1.0)
+    private func energyMatchScore(tier: EnergyDemandTier, energy: Double, peakEnergy: Double) -> Double {
+        guard peakEnergy > 0 else { return 0.5 }
+        let normalized = min(energy / peakEnergy, 1.0)
+        switch tier {
+        case .high:
+            // Prefer the highest-energy slots
+            return normalized
+        case .mediumHigh:
+            // Prefer ~60% of peak
+            return 1.0 - abs(normalized - 0.6)
+        case .medium:
+            // Prefer ~40% of peak
+            return 1.0 - abs(normalized - 0.4)
+        case .low:
+            // Prefer the lowest-energy slots (natural dip)
+            return 1.0 - normalized
+        }
+    }
+
+    /// Circadian timing bonus for an activity at a given absolute hour (0.0–0.4)
+    private func circadianBonus(type: OnboardingActivityType, hour: Int, wakeHour: Int) -> Double {
+        let h = (hour - wakeHour + 24) % 24  // Hours after wake
+        switch type {
+        case .deepWork:
+            return h >= 2 && h <= 5 ? 0.3 : 0.0
+        case .exercise:
+            // Primary: cortisol window (wake+1 to wake+3); secondary: afternoon rebound (3–5 PM)
+            if h >= 1 && h <= 3 { return 0.3 }
+            if hour >= 15 && hour <= 17 { return 0.15 }
+            return 0.0
+        case .creative:
+            return h >= 3 && h <= 6 ? 0.2 : 0.0
+        case .learning:
+            return h >= 4 && h <= 8 ? 0.2 : 0.0
+        case .meeting:
+            return hour >= 9 && hour <= 14 ? 0.2 : 0.0
+        case .admin:
+            return h >= 6 && h <= 13 ? 0.15 : 0.0
+        case .recovery, .familyTime, .childcare, .commute, .lunch:
+            return 0.0
+        }
+    }
+
+    /// Find the lowest-energy hour in the afternoon window for Recovery placement
+    private func findNadirHour(after minHour: Int, in energyProfile: [Int: Double]) -> Int {
+        return energyProfile
+            .filter { $0.key >= minHour && $0.key <= 17 }
+            .min(by: { $0.value < $1.value })?.key ?? 14
+    }
+
+    /// Minimum allowed start hour for an activity (prevents meetings at 6 AM etc.)
+    private func getMinimumHourForActivity(_ type: OnboardingActivityType) -> Int {
+        switch type {
+        case .meeting: return 9
+        case .recovery: return 12
+        default: return 0
+        }
+    }
+
     /// Whether this activity type should be constrained to work hours
     private func isWorkTypeActivity(_ type: OnboardingActivityType) -> Bool {
         switch type {
         case .deepWork, .creative, .admin, .learning, .meeting:
             return true
-        case .exercise, .recovery, .familyTime, .childcare, .commute:
+        case .exercise, .recovery, .familyTime, .childcare, .commute, .lunch:
             return false
         }
     }
@@ -130,277 +197,137 @@ class ActivityOptimizer {
             return 4   // Low-cognitive tasks
         case .recovery:
             return 2   // Lowest flexible priority — fills remaining gaps
-        case .familyTime, .childcare, .commute:
+        case .familyTime, .childcare, .commute, .lunch:
             return 0   // Fixed activities - not optimized
         }
     }
     
-    /// Optimize a single activity's timing
+    /// Optimize a single activity's timing using energy-demand matching.
+    /// Guarantees the activity always appears in the output — never silently dropped.
     private func optimizeActivity(
         activity: ActivityWindow,
         energyProfile: [Int: Double],
         wakeHour: Int,
         workHours: [Int],
-        occupiedHours: Set<Int>
+        occupiedHours: Set<Int>,
+        fixedHours: Set<Int> = [],
+        preferredDuration: Int? = nil
     ) -> OptimizedActivity {
-        
-        // Get ideal timing rules for this activity type
-        let idealTiming = getIdealTimingForActivity(activity.type, wakeHour: wakeHour)
-        
-        // Find best time window within work hours and ideal range, avoiding occupied hours
-        let bestWindow = findBestTimeWindow(
-            activityType: activity.type,
-            durationHours: activity.durationHours,
-            idealStartHour: idealTiming.startHour,
-            idealEndHour: idealTiming.endHour,
-            energyProfile: energyProfile,
-            constrainedToHours: workHours,
-            occupiedHours: occupiedHours
-        )
-        
-        // Calculate improvement
+
+        let effectiveDuration = preferredDuration ?? activity.durationHours
+        let peakEnergy = energyProfile.values.max() ?? 1.0
+        let minHour = getMinimumHourForActivity(activity.type)
+        let nadirHour = activity.type == .recovery ? findNadirHour(after: 12, in: energyProfile) : nil
+
+        // Constraint hours respecting the activity-type minimum
+        let constraintHours = workHours.filter { $0 >= minHour }
+        let constraintSet = Set(constraintHours)
+
+        // Score every candidate start hour — track best conflict-free and best fallback separately
+        var bestConflictFreeHour: Int? = nil
+        var bestConflictFreeScore = -Double.infinity
+        var bestFallbackHour: Int? = nil
+        var bestFallbackScore = -Double.infinity
+
+        for startHour in constraintHours {
+            let hoursNeeded = (0..<effectiveDuration).map { (startHour + $0) % 24 }
+
+            // All hours must fit within the constraint window
+            guard hoursNeeded.allSatisfy({ constraintSet.contains($0) }) else { continue }
+
+            // Hard constraint: never place over a fixed activity's hours
+            guard hoursNeeded.allSatisfy({ !fixedHours.contains($0) }) else { continue }
+
+            // Energy match across the whole duration
+            let avgEnergyScore = hoursNeeded.map { hour -> Double in
+                let energy = energyProfile[hour] ?? 0.0
+                return energyMatchScore(tier: activity.type.energyDemandTier, energy: energy, peakEnergy: peakEnergy)
+            }.reduce(0, +) / Double(effectiveDuration)
+
+            // Circadian bonus for this start hour
+            let bonus = circadianBonus(type: activity.type, hour: startHour, wakeHour: wakeHour)
+
+            // Recovery: extra bonus for being close to the actual energy nadir
+            let nadirBonus: Double
+            if let nadir = nadirHour {
+                let dist = abs(startHour - nadir)
+                nadirBonus = dist == 0 ? 0.4 : (dist == 1 ? 0.2 : (dist == 2 ? 0.1 : 0.0))
+            } else {
+                nadirBonus = 0.0
+            }
+
+            let score = avgEnergyScore + bonus + nadirBonus
+            let conflictCount = hoursNeeded.filter { occupiedHours.contains($0) }.count
+
+            if conflictCount == 0 {
+                if score > bestConflictFreeScore {
+                    bestConflictFreeScore = score
+                    bestConflictFreeHour = startHour
+                }
+            } else {
+                // Penalise but track: least-bad fallback in case schedule is fully packed
+                let fallbackScore = score - Double(conflictCount) * 10.0
+                if fallbackScore > bestFallbackScore {
+                    bestFallbackScore = fallbackScore
+                    bestFallbackHour = startHour
+                }
+            }
+        }
+
+        // Guaranteed placement: conflict-free → fallback → keep original
+        let isConstrained: Bool
+        let bestStartHour: Int
+
+        if let hour = bestConflictFreeHour {
+            bestStartHour = hour
+            isConstrained = false
+        } else if let hour = bestFallbackHour {
+            bestStartHour = hour
+            isConstrained = true
+            AppLogger.warning("⚠️ [OPTIMIZER] No conflict-free slot for \(activity.type.displayName) — constrained to \(hour):00", category: .energy)
+        } else {
+            bestStartHour = activity.startHour
+            isConstrained = true
+            AppLogger.warning("⚠️ [OPTIMIZER] No valid slot for \(activity.type.displayName) — keeping original \(activity.startHour):00", category: .energy)
+        }
+
+        // Improvement calculation
         let originalEnergy = calculateAverageEnergy(
             startHour: activity.startHour,
-            durationHours: activity.durationHours,
+            durationHours: effectiveDuration,
             energyProfile: energyProfile
         )
-        
         let optimizedEnergy = calculateAverageEnergy(
-            startHour: bestWindow.startHour,
-            durationHours: activity.durationHours,
+            startHour: bestStartHour,
+            durationHours: effectiveDuration,
             energyProfile: energyProfile
         )
-        
         let improvement = optimizedEnergy - originalEnergy
-        
-        // Cap improvement percentage to realistic values and handle edge cases
+
         var improvementPercent = 0.0
         if originalEnergy > 0.01 {
-            // Normal case: calculate percentage
             improvementPercent = (improvement / originalEnergy) * 100.0
-            // Cap to reasonable range: -50% to +100%
             improvementPercent = max(-50.0, min(100.0, improvementPercent))
         } else {
-            // Edge case: originalEnergy near zero, use absolute improvement
-            improvementPercent = improvement * 20.0 // Scale to percentage-like value
+            improvementPercent = improvement * 20.0
             improvementPercent = max(0.0, min(100.0, improvementPercent))
         }
-        
+
+        let reason = isConstrained
+            ? "\(formatHour(bestStartHour)) — schedule is packed (suboptimal slot)"
+            : generateOptimizationReason(activityType: activity.type, newStartHour: bestStartHour)
+
         return OptimizedActivity(
             type: activity.type,
             originalStartHour: activity.startHour,
-            optimizedStartHour: bestWindow.startHour,
-            durationHours: activity.durationHours,
+            optimizedStartHour: bestStartHour,
+            durationHours: effectiveDuration,
+            originalDurationHours: activity.durationHours,
             improvement: improvement,
             improvementPercent: improvementPercent,
-            reason: bestWindow.reason,
+            reason: reason,
             isFixed: false
         )
-    }
-    
-    /// Get ideal timing range for an activity type based on circadian science
-    private func getIdealTimingForActivity(_ type: OnboardingActivityType, wakeHour: Int) -> (startHour: Int, endHour: Int) {
-        switch type {
-        case .deepWork:
-            // Peak cognitive performance: 2-4 hours after wake
-            let start = (wakeHour + 2) % 24
-            let end = (wakeHour + 5) % 24
-            return (start, end)
-            
-        case .creative:
-            // Creative thinking: AVOID afternoon dip (1-3 PM)
-            // Best in late morning (10-12) or late afternoon (3-5 PM)
-            // Late morning is often better - use 3-5 hours after wake
-            let start = (wakeHour + 3) % 24
-            let end = (wakeHour + 6) % 24
-            return (start, end)
-            
-        case .meeting:
-            // Social energy peaks: 9 AM - 2 PM (never before 9 AM - not reasonable)
-            return (9, 14)
-            
-        case .admin:
-            // Low-cognitive tasks: afternoon dip or evening
-            let start = (wakeHour + 6) % 24
-            let end = (wakeHour + 13) % 24
-            return (start, end)
-            
-        case .learning:
-            // Learning: good in morning (after Deep Work peak) or late afternoon
-            // 4-7 hours after wake - after the peak focus window
-            let start = (wakeHour + 4) % 24
-            let end = (wakeHour + 8) % 24
-            return (start, end)
-            
-        case .exercise:
-            // Exercise boost: morning (1-2h after wake) or afternoon (3-5 PM)
-            let start = (wakeHour + 1) % 24
-            let end = 17  // 5 PM
-            return (start, end)
-            
-        case .recovery:
-            // Recovery/rest: IDEAL during afternoon dip (1-4 PM)
-            // This is when alertness naturally drops - perfect for rest/nap
-            return (13, 16)  // 1 PM - 4 PM (fixed hours, not relative to wake)
-            
-        case .familyTime, .childcare, .commute:
-            // Fixed activities - return current position (won't be optimized)
-            return (0, 23)
-        }
-    }
-    
-    /// Get minimum allowed hour for an activity type (for realistic scheduling)
-    private func getMinimumHourForActivity(_ type: OnboardingActivityType) -> Int {
-        switch type {
-        case .meeting:
-            // Meetings shouldn't be scheduled before 9 AM
-            return 9
-        case .recovery:
-            // Recovery/rest shouldn't be in early morning - that's wake-up time!
-            // Best during afternoon dip (1-4 PM) or evening
-            return 12
-        default:
-            return 0  // No restriction
-        }
-    }
-    
-    /// Find the best time window within an ideal range and work hours constraint
-    private func findBestTimeWindow(
-        activityType: OnboardingActivityType,
-        durationHours: Int,
-        idealStartHour: Int,
-        idealEndHour: Int,
-        energyProfile: [Int: Double],
-        constrainedToHours: [Int],
-        occupiedHours: Set<Int>
-    ) -> (startHour: Int, reason: String) {
-        
-        // ✅ Get minimum hour constraint for this activity type
-        let minimumHour = getMinimumHourForActivity(activityType)
-        
-        // ✅ Filter work hours to respect minimum hour constraint
-        let validWorkHours = constrainedToHours.filter { $0 >= minimumHour }
-        
-        // ✅ FIX: Default to first valid work hour, not ideal hour (which might be outside work hours)
-        var bestStartHour = validWorkHours.first ?? constrainedToHours.first ?? idealStartHour
-        var bestAvgEnergy = 0.0
-        
-        // Search within ideal window AND valid work hours
-        let idealHours = idealEndHour >= idealStartHour 
-            ? Set(idealStartHour...idealEndHour)
-            : Set(idealStartHour..<24).union(Set(0...idealEndHour))
-        
-        let workHoursSet = Set(validWorkHours)
-        let searchHours = Array(idealHours.intersection(workHoursSet)).sorted()
-        
-        // If no overlap, just use valid work hours
-        let finalSearchHours = searchHours.isEmpty ? validWorkHours : searchHours
-        
-        for startHour in finalSearchHours {
-            // ✅ FIX: Check if ANY hour in this window is occupied
-            var hasConflict = false
-            for i in 0..<durationHours {
-                let hour = (startHour + i) % 24
-                if occupiedHours.contains(hour) {
-                    hasConflict = true
-                    break
-                }
-            }
-            
-            if hasConflict { continue }  // ✅ Skip this time slot if occupied
-            
-            // Make sure the entire duration fits within work hours
-            var allHoursFit = true
-            for i in 0..<durationHours {
-                let hour = (startHour + i) % 24
-                if !workHoursSet.contains(hour) {
-                    allHoursFit = false
-                    break
-                }
-            }
-            
-            if !allHoursFit { continue }
-            
-            let avgEnergy = calculateAverageEnergy(
-                startHour: startHour,
-                durationHours: durationHours,
-                energyProfile: energyProfile
-            )
-            
-            if avgEnergy > bestAvgEnergy {
-                bestAvgEnergy = avgEnergy
-                bestStartHour = startHour
-            }
-        }
-        
-        // ✅ FIX: If no unoccupied slot found in ideal window, expand search to all valid work hours
-        if bestAvgEnergy == 0.0 {
-            for startHour in validWorkHours {
-                // Check for conflicts
-                var hasConflict = false
-                for i in 0..<durationHours {
-                    let hour = (startHour + i) % 24
-                    if occupiedHours.contains(hour) {
-                        hasConflict = true
-                        break
-                    }
-                }
-                
-                if hasConflict { continue }
-                
-                // Make sure entire duration fits
-                var allHoursFit = true
-                for i in 0..<durationHours {
-                    let hour = (startHour + i) % 24
-                    if !workHoursSet.contains(hour) {
-                        allHoursFit = false
-                        break
-                    }
-                }
-                
-                if !allHoursFit { continue }
-                
-                let avgEnergy = calculateAverageEnergy(
-                    startHour: startHour,
-                    durationHours: durationHours,
-                    energyProfile: energyProfile
-                )
-                
-                if avgEnergy > bestAvgEnergy {
-                    bestAvgEnergy = avgEnergy
-                    bestStartHour = startHour
-                }
-            }
-        }
-        
-        // ✅ FIX: If no valid slot was found (energy still 0), keep within valid work hours
-        if bestAvgEnergy == 0.0 {
-            // Last resort: use first available valid work hour that fits
-            let validHoursSet = Set(validWorkHours)
-            for startHour in validWorkHours {
-                var allHoursFit = true
-                for i in 0..<durationHours {
-                    let hour = (startHour + i) % 24
-                    if !validHoursSet.contains(hour) {
-                        allHoursFit = false
-                        break
-                    }
-                }
-                if allHoursFit {
-                    bestStartHour = startHour
-                    break
-                }
-            }
-            AppLogger.warning("⚠️ [OPTIMIZER] No optimal slot found for \(activityType.displayName), using first available: \(bestStartHour):00", category: .energy)
-        }
-        
-        // Generate reason
-        let reason = generateOptimizationReason(
-            activityType: activityType,
-            newStartHour: bestStartHour
-        )
-        
-        return (bestStartHour, reason)
     }
     
     /// Calculate average energy for a time window
@@ -442,7 +369,7 @@ class ActivityOptimizer {
             return "Move to \(timeFormatted) for maximum energy boost"
         case .recovery:
             return "Move to \(timeFormatted) during your natural energy dip"
-        case .familyTime, .childcare, .commute:
+        case .familyTime, .childcare, .commute, .lunch:
             return "Fixed time block - cannot be moved"
         }
     }
@@ -490,7 +417,8 @@ struct OptimizedActivity {
     let type: OnboardingActivityType
     let originalStartHour: Int
     let optimizedStartHour: Int
-    let durationHours: Int
+    let durationHours: Int            // Effective duration (may be fatigue-adjusted)
+    let originalDurationHours: Int    // Input schedule duration (never adjusted by fatigue)
     let improvement: Double           // Raw energy score improvement
     let improvementPercent: Double    // Percentage improvement
     let reason: String                // Human-readable reason

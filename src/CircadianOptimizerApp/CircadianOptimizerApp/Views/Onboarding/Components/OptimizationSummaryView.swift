@@ -488,11 +488,11 @@ struct VerticalScheduleComparison: View {
         var optimizedMap: [Int: OptimizedActivity] = [:]
         
         for activity in activities {
-            for i in 0..<activity.durationHours {
+            for i in 0..<activity.originalDurationHours {
                 let hour = (activity.originalStartHour + i) % 24
                 currentMap[hour] = activity
             }
-            
+
             for i in 0..<activity.durationHours {
                 let hour = (activity.optimizedStartHour + i) % 24
                 optimizedMap[hour] = activity
@@ -727,6 +727,7 @@ extension OnboardingActivityType {
         case .familyTime: return "Family"
         case .childcare: return "Kids"
         case .commute: return "Travel"
+        case .lunch: return "Lunch"
         }
     }
 }
@@ -794,6 +795,7 @@ struct OptimizationSummaryView_Previews: PreviewProvider {
                             originalStartHour: 10,
                             optimizedStartHour: 9,
                             durationHours: 2,
+                            originalDurationHours: 2,
                             improvement: 0.5,
                             improvementPercent: 38,
                             reason: "Peak focus time",
@@ -804,6 +806,7 @@ struct OptimizationSummaryView_Previews: PreviewProvider {
                             originalStartHour: 13,
                             optimizedStartHour: 14,
                             durationHours: 1,
+                            originalDurationHours: 1,
                             improvement: 0.1,
                             improvementPercent: 8,
                             reason: "Save peak hours",
@@ -814,6 +817,7 @@ struct OptimizationSummaryView_Previews: PreviewProvider {
                             originalStartHour: 14,
                             optimizedStartHour: 13,
                             durationHours: 2,
+                            originalDurationHours: 2,
                             improvement: 0.08,
                             improvementPercent: 6,
                             reason: "Creativity peaks",
