@@ -74,6 +74,33 @@ struct AppConstants {
         static let timeDecay = 0.9
     }
 
+    // MARK: - Energy Scoring Display Constants
+    struct EnergyScoring {
+        /// Theoretical max score from the scientific model.
+        static let theoreticalMaxScore: Double = 10.0
+
+        /// Score that maps to 100% on charts.
+        /// Test candidates: 7.5, 8.0, 9.0 (current default: 8.0).
+        static let chartNormalizationAnchor: Double = 8.0
+
+        /// Top of chart display scale for elite performance headroom.
+        static let chartMaxPercentage: Double = 120.0
+
+        /// Enable adaptive chart anchor so 100% tracks reachable user peaks.
+        static let adaptiveChartAnchorEnabled: Bool = true
+        /// Rolling historical window used to estimate reachable highs.
+        static let adaptiveAnchorWindowDays: Int = 30
+        /// Use high percentile (not absolute max) to avoid outlier-driven jumps.
+        static let adaptiveAnchorPercentile: Double = 0.95
+        /// Slow smoothing to prevent visible goalpost shifts day-to-day.
+        static let adaptiveAnchorSmoothingAlpha: Double = 0.20
+        /// Guardrails for adaptive anchor.
+        static let adaptiveAnchorMin: Double = 5.5
+        static let adaptiveAnchorMax: Double = 9.5
+        /// Minimum samples before adaptive anchor is trusted.
+        static let adaptiveAnchorMinSamples: Int = 24
+    }
+
     // MARK: - Sleep Debt Constants
 
     /// Sleep debt impact on energy calculations

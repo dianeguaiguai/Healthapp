@@ -92,7 +92,7 @@ class EnergyAnalyticsManager: ObservableObject {
         let hasValidWorkHours = workStartHour != workEndHour
         
         // Calculate metrics
-        var workScores: [Double] = []
+        var workScoreWeights: [(score: Double, weight: Double)] = []
         var peakHours: Double = 0
         
         // ✅ FIX: For today, only use actual hours (past + current), not predicted future hours
@@ -111,8 +111,8 @@ class EnergyAnalyticsManager: ObservableObject {
             // Check if hour is during work hours (for Work Energy)
             // ✅ FIX: Only check work hours if they're valid
             if hasValidWorkHours {
-                if isHourDuringWork(hour: hour, workStartHour: workStartHour, workEndHour: workEndHour) {
-                    workScores.append(score)
+                if isWorkHour(hour: hour, workStartHour: workStartHour, workEndHour: workEndHour) {
+                    workScoreWeights.append((score: score, weight: workHourWeight(hour: hour)))
                 }
             }
             
@@ -125,9 +125,9 @@ class EnergyAnalyticsManager: ObservableObject {
         // ✅ FIX: Calculate work energy average
         // If work hours are not set or no work hours in the day, use average of all hours as fallback for historical dates
         let workAverage: Double
-        if workScores.isEmpty {
+        if workScoreWeights.isEmpty {
             if !isToday && hasValidData && maxHour > 0 {
-                // Historical date: if no work hours data but we have valid energy data, 
+                // Historical date: if no work hours data but we have valid energy data,
                 // calculate average of all valid hours (6 AM - 10 PM active hours)
                 let activeHours = Array(6..<22) // 6 AM to 10 PM
                 let activeScores = activeHours.compactMap { hour -> Double? in
@@ -135,7 +135,7 @@ class EnergyAnalyticsManager: ObservableObject {
                     let score = scores[hour]
                     return score > 0.0 ? score : nil // Only include non-zero scores
                 }
-                
+
                 if !activeScores.isEmpty {
                     workAverage = activeScores.reduce(0, +) / Double(activeScores.count)
                 } else {
@@ -147,28 +147,47 @@ class EnergyAnalyticsManager: ObservableObject {
                 workAverage = 0.0
             }
         } else {
-            workAverage = workScores.reduce(0, +) / Double(workScores.count)
+            let totalWeight = workScoreWeights.reduce(0) { $0 + $1.weight }
+            workAverage = workScoreWeights.reduce(0) { $0 + $1.score * $1.weight } / totalWeight
         }
         
-        return DailyEnergyMetrics(
+        let metrics = DailyEnergyMetrics(
             date: date,
             workEnergy: workAverage,
             peakHours: peakHours
         )
+
+        #if DEBUG
+        AppLogger.debug(
+            "📊 [FOCUS_METRIC_DEBUG] date=\(DateFormatterCache.shortDate.string(from: date)) workEnergy=\(String(format: "%.2f", metrics.workEnergy)) idealWorkEnergy=\(String(format: "%.2f", UserPreferencesManager.shared.idealWorkEnergy)) focusEnergy=\(metrics.workEnergyPercentage)%",
+            category: .energy
+        )
+        #endif
+        
+        return metrics
     }
     
     /// Helper: Check if hour is during work hours
-    private func isHourDuringWork(hour: Int, workStartHour: Int, workEndHour: Int) -> Bool {
+    func isWorkHour(hour: Int, workStartHour: Int, workEndHour: Int) -> Bool {
         if workStartHour == workEndHour {
             return false // No work window defined
         }
-        
+
         if workStartHour < workEndHour {
             // Work window doesn't cross midnight (e.g., 9 AM - 5 PM)
             return hour >= workStartHour && hour < workEndHour
         } else {
             // Work window crosses midnight (e.g., 10 PM - 6 AM)
             return hour >= workStartHour || hour < workEndHour
+        }
+    }
+
+    /// Weight for a given work hour: prime morning 1.5×, post-lunch trough 0.7×, otherwise 1.0×
+    func workHourWeight(hour: Int) -> Double {
+        switch hour {
+        case 9..<12: return 1.5
+        case 14..<16: return 0.7
+        default:     return 1.0
         }
     }
 

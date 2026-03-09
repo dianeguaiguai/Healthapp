@@ -1143,10 +1143,18 @@ class EnergyScoringEngine: ObservableObject {
     /// Uses linear conversion for consistency and clarity: score / 6.0 * 100
     /// ✅ FIX: Handle negative scores by returning 0%
     static func convertEnergyScoreToPercentage(_ score: Double) -> Int {
-        if score < 0.0 {
-            return 0
-        }
-        return Int((score / 6.0) * 100)
+        guard score.isFinite, score >= 0.0 else { return 0 }
+        return Int(min(100.0, (score / 6.0) * 100.0))
+    }
+
+    /// Convert energy score to chart display percentage using the configurable anchor.
+    /// Matches DailyEnergyMetrics.workEnergyPercentage (Logbook) for app-wide consistency.
+    /// AppConstants.EnergyScoring.chartNormalizationAnchor = 100%.
+    static func convertEnergyScoreToChartPercentage(_ score: Double) -> Int {
+        guard score.isFinite, score >= 0 else { return 0 }
+        let anchor = AdaptiveChartAnchorService.shared.currentAnchor()
+        let percentage = (score / anchor) * 100.0
+        return Int(round(min(AppConstants.EnergyScoring.chartMaxPercentage, percentage)))
     }
 
     /// Convert energy score (0-6) to progress value (0.0-1.0) for UI components

@@ -16,9 +16,28 @@ struct DailyEnergyMetrics: Codable {
     var highEnergyDuration: Double { peakHours }
     
     // Helper computed properties for display
+    
+    /// Personalized anchor for Focus Energy normalization.
+    /// Uses onboarding-derived S_GOLD when available so 100% means "your optimized ideal".
+    /// Falls back to the global chart anchor when S_GOLD is unavailable.
+    private var focusEnergyAnchor: Double {
+        let personalized = UserPreferencesManager.shared.idealWorkEnergy
+        if personalized.isFinite, personalized > 0.1 {
+            return personalized
+        }
+        return AppConstants.EnergyScoring.chartNormalizationAnchor
+    }
+
+    /// True when work energy exceeds the user's personalized ideal anchor.
+    var workEnergyIsPeak: Bool {
+        return workEnergy > focusEnergyAnchor
+    }
+
     var workEnergyPercentage: Int {
-        // Convert 0-6 scale to 0-100%
-        return Int(round((workEnergy / 6.0) * 100.0))
+        let ratio = workEnergy / focusEnergyAnchor // linear 0–1 (may exceed 1.0 on peak days)
+        let clamped = min(1.0, max(0.0, ratio))
+        let curved = pow(clamped, 0.65)       // sigmoid-like: maps 50% → ~64%, 100% → 100%
+        return min(100, Int(round(curved * 100.0)))
     }
     
     // Legacy property name

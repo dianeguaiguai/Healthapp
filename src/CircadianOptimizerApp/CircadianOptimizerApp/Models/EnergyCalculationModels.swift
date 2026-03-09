@@ -81,13 +81,19 @@ struct TemporaryHealthData {
     /// Focus blocks for dopamine boost (consumes energy but boosts neural multiplier)
     let focusBlocks: [FocusBlock]?
 
+    /// Circadian anchoring shift in hours (negative = earlier φ₁).
+    /// Set to a positive value for optimal profiles to simulate circadian anchoring from
+    /// better light/sleep habits (shifts the circadian alerting peak earlier).
+    let circadianAnchoringShift: Double
+
     init(
         meals: [EnhancedMealEntry]? = nil,
         coffeeLogs: [CoffeeLog]? = nil,
         hydrationLogs: [HydrationLog]? = nil,
         exerciseSessions: [ExerciseSession]? = nil,
         lightExposure: LightExposure? = nil,
-        focusBlocks: [FocusBlock]? = nil
+        focusBlocks: [FocusBlock]? = nil,
+        circadianAnchoringShift: Double = 0.0
     ) {
         self.meals = meals
         self.coffeeLogs = coffeeLogs
@@ -95,6 +101,7 @@ struct TemporaryHealthData {
         self.exerciseSessions = exerciseSessions
         self.lightExposure = lightExposure
         self.focusBlocks = focusBlocks
+        self.circadianAnchoringShift = circadianAnchoringShift
     }
 }
 
@@ -102,7 +109,7 @@ struct TemporaryHealthData {
 
 /// Result of energy calculation with modifiers
 struct EnergyScoreWithModifiers {
-    /// Final energy score (0-6 scale)
+    /// Final energy score (0.5-10.0 scale)
     let score: Double
     
     /// TCM base score (circadian rhythm)
@@ -128,7 +135,7 @@ struct EnergyScoreWithModifiers {
         metadata: EnergyCalculationMetadata? = nil,
         pillarBreakdown: ScientificPillarBreakdown? = nil
     ) {
-        self.score = max(0.5, min(6.0, score)) // Clamp to valid range
+        self.score = max(0.5, min(AppConstants.EnergyScoring.theoreticalMaxScore, score)) // Clamp to valid range
         self.tcmBase = tcmBase
         self.modifiers = modifiers
         self.confidence = confidence

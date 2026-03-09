@@ -71,19 +71,32 @@ struct OnboardingEnergyComparisonChart: View {
     private let minPercentage: Int = 0
     private let maxPercentage: Int = 120  // ✅ Allow 120% to show peak performance (scores > 6.0)
     
-    // ✅ FIX: Use linear conversion for onboarding charts to show true improvement potential
-    // This ensures improvements are accurately represented when scores exceed 5.5
-    // EnergyScoringEngine.convertEnergyScoreToPercentage() caps at 100% for 5.5-6.0, which hides improvements
+    // Dedicated onboarding anchor:
+    // - Prefer optimized-curve peak so onboarding "best case" can visually reach ~100%.
+    // - Fallback to personalized S_GOLD, then global default.
+    private var onboardingChartAnchor: Double {
+        let optimizedPeak = optimalScores
+            .filter { $0.isFinite && $0 > 0.5 }
+            .max() ?? 0.0
+        if optimizedPeak > 0.5 {
+            return min(AppConstants.EnergyScoring.theoreticalMaxScore, optimizedPeak)
+        }
+        let sGold = UserPreferencesManager.shared.idealWorkEnergy
+        if sGold.isFinite && sGold > 0.5 {
+            return min(AppConstants.EnergyScoring.theoreticalMaxScore, sGold)
+        }
+        return AppConstants.EnergyScoring.chartNormalizationAnchor
+    }
+
+    // Convert score using onboarding-specific anchor (does not affect global chart scaling).
+    // The onboarding anchor maps to 100%; values above it appear in the 100-120% elite zone.
     private func scoreToPercentage(_ score: Double) -> Int {
-        // ✅ VALIDATION: Handle edge cases
         guard score.isFinite else {
             AppLogger.warning("📊 [CHART_VALIDATION] Invalid score (not finite): \(score)", category: .energy)
             return 0
         }
-
-        // Linear conversion: (score / 6.0) * 100, clamped to 0-120% to show peak performance
-        let percentage = max(0.0, min(120.0, (score / 6.0) * 100.0))
-        return Int(round(percentage))
+        let percentage = (score / onboardingChartAnchor) * 100.0
+        return Int(round(min(AppConstants.EnergyScoring.chartMaxPercentage, max(0.0, percentage))))
     }
     
     // Track which hours have peak performance (score > 6.0) for rocket indicators
@@ -201,6 +214,7 @@ struct OnboardingEnergyComparisonChart: View {
                     let optimalAvg = optimalScores.reduce(0, +) / Double(optimalScores.count)
                     AppLogger.info("📊 [CHART_RENDER]   Optimal avg: \(String(format: "%.2f", optimalAvg))", category: .energy)
                 }
+                AppLogger.info("📊 [CHART_RENDER]   Onboarding anchor: \(String(format: "%.2f", onboardingChartAnchor))", category: .energy)
             }()
             
             // Header + legend
@@ -304,13 +318,20 @@ struct OnboardingEnergyComparisonChart: View {
                         }
                         .frame(height: 200)
                         
-                        // X-axis labels (below the chart)
-                        HStack(spacing: 0) {
-                            ForEach([0, 6, 12, 18], id: \.self) { hour in
-                                Text(formatHourForXAxis(hour))
-                                    .font(.system(size: 8))
-                                    .foregroundColor(.white.opacity(0.8))
-                                    .frame(maxWidth: .infinity, alignment: .center)
+                        // X-axis labels — positioned to match data x = width * hour / 24
+                        GeometryReader { labelGeo in
+                            ZStack(alignment: .topLeading) {
+                                ForEach([0, 6, 12, 18] as [Int], id: \.self) { hour in
+                                    Text(formatHourForXAxis(hour))
+                                        .font(.system(size: 8))
+                                        .foregroundColor(.white.opacity(0.8))
+                                        .fixedSize()
+                                        .position(
+                                            x: max(12, min(labelGeo.size.width - 12,
+                                                           labelGeo.size.width * CGFloat(hour) / 24.0)),
+                                            y: 8
+                                        )
+                                }
                             }
                         }
                         .frame(height: 16)
@@ -512,15 +533,6 @@ struct OnboardingEnergyComparisonChart: View {
                 // This prevents the spline from going above 100% (y < 0) or below 0% (y > height)
                 let originalY = point.y
                 point.y = max(0, min(chartHeight, point.y))
-
-                // ✅ FIX: Prevent spline from anticipating the sleep→awake energy jump.
-                // Catmull-Rom "looks ahead" at the steep morning rise and starts curving
-                // upward 1-2 hours before wake (visible as energy rising at 2-3 AM).
-                // When p1 is in the sleep-floor region (score ≤ 0.6, ~12% on 120% scale),
-                // clamp interpolated y to not go above p1's energy level.
-                if p1.y > chartHeight * 0.90 {
-                    point.y = max(point.y, p1.y)
-                }
                 
                 #if DEBUG
                 // Log if interpolation created a point outside bounds
@@ -682,7 +694,16 @@ struct OnboardingEnergyComparisonChart: View {
             }
         }
         
-        return DailyEnergyMetrics(date: Date(), workEnergy: workAverage, peakHours: peakHours)
+        let metrics = DailyEnergyMetrics(date: Date(), workEnergy: workAverage, peakHours: peakHours)
+        
+        #if DEBUG
+        AppLogger.debug(
+            "📊 [FOCUS_METRIC_DEBUG] source=onboarding workEnergy=\(String(format: "%.2f", metrics.workEnergy)) idealWorkEnergy=\(String(format: "%.2f", UserPreferencesManager.shared.idealWorkEnergy)) focusEnergy=\(metrics.workEnergyPercentage)%",
+            category: .energy
+        )
+        #endif
+        
+        return metrics
     }
     
     // Helper: Check if hour is during work hours
@@ -1226,7 +1247,7 @@ struct OnboardingEnergyComparisonChart: View {
             // Just log a brief summary
             let baselineAvg = baselineScores.reduce(0, +) / Double(max(1, baselineScores.count))
             let optimalAvg = optimalScores.reduce(0, +) / Double(max(1, optimalScores.count))
-            let improvement = ((optimalAvg - baselineAvg) / 6.0) * 100.0
+            let improvement = baselineAvg > 0 ? ((optimalAvg - baselineAvg) / baselineAvg) * 100.0 : 0.0
             AppLogger.info("📊 [ENERGY_SUMMARY] Baseline avg: \(String(format: "%.2f", baselineAvg)), Optimal avg: \(String(format: "%.2f", optimalAvg)), Improvement: \(String(format: "+%.1f%%", improvement))", category: .energy)
             return
         }
@@ -1274,7 +1295,7 @@ struct OnboardingEnergyComparisonChart: View {
         AppLogger.info("🐛 [COMPREHENSIVE_DEBUG] " + String(repeating: "-", count: headerLine.count), category: .energy)
         let baselineAvg = baselineScores.reduce(0, +) / Double(baselineScores.count)
         let optimalAvg = optimalScores.reduce(0, +) / Double(optimalScores.count)
-        let optimalImprovement = ((optimalAvg - baselineAvg) / 6.0) * 100.0
+        let optimalImprovement = baselineAvg > 0 ? ((optimalAvg - baselineAvg) / baselineAvg) * 100.0 : 0.0
 
         var avgLine = String(format: "Avg  | %6.2f | %6.2f", baselineAvg, optimalAvg)
         // ✅ Add optimized schedule average if available
@@ -1292,19 +1313,19 @@ struct OnboardingEnergyComparisonChart: View {
         // ✅ Add optimized schedule improvement if available
         if let optimizedScores = metricsScores, !optimizedScores.isEmpty {
             let optimizedAvg = optimizedScores.reduce(0, +) / Double(optimizedScores.count)
-            let optimizedImprovement = ((optimizedAvg - baselineAvg) / 6.0) * 100.0
+            let optimizedImprovement = baselineAvg > 0 ? ((optimizedAvg - baselineAvg) / baselineAvg) * 100.0 : 0.0
             impLine += String(format: " | %8.1f", optimizedImprovement)
         }
         for scenario in scenarios.prefix(4) {
             let scenarioAvg = scenario.scenarioScores.reduce(0, +) / Double(scenario.scenarioScores.count)
-            let scenarioImprovement = ((scenarioAvg - baselineAvg) / 6.0) * 100.0
+            let scenarioImprovement = baselineAvg > 0 ? ((scenarioAvg - baselineAvg) / baselineAvg) * 100.0 : 0.0
             impLine += String(format: " | %8.1f", scenarioImprovement)
         }
         AppLogger.info("🐛 [COMPREHENSIVE_DEBUG] \(impLine)", category: .energy)
 
         AppLogger.info("🐛 [COMPREHENSIVE_DEBUG] ═══════════════════════════════════════", category: .energy)
         AppLogger.info("🐛 [COMPREHENSIVE_DEBUG] Energy scores are on 0.5-6.0 scale (Raw)", category: .energy)
-        AppLogger.info("🐛 [COMPREHENSIVE_DEBUG] Improvement percentages calculated as: ((avg - baseline) / 6.0) * 100", category: .energy)
+        AppLogger.info("🐛 [COMPREHENSIVE_DEBUG] Improvement percentages calculated as: ((avg - baseline) / baseline) * 100", category: .energy)
         AppLogger.info("🐛 [COMPREHENSIVE_DEBUG] ═══════════════════════════════════════", category: .energy)
         #endif
     }
@@ -1621,10 +1642,21 @@ struct EnergyScenarioCard: View {
         scenario.scenarioScores.map { scoreToPercentage($0) }
     }
 
-    // Map raw score to chart percentage using EnergyScoringEngine conversion (same as energy rings)
-    // ✅ Use EnergyScoringEngine.convertEnergyScoreToPercentage() for consistency
+    // Onboarding mini-card anchor:
+    // Use personalized S_GOLD for consistency across onboarding recommendation cards.
+    private var onboardingCardAnchor: Double {
+        let sGold = UserPreferencesManager.shared.idealWorkEnergy
+        if sGold.isFinite && sGold > 0.5 {
+            return min(AppConstants.EnergyScoring.theoreticalMaxScore, sGold)
+        }
+        return AppConstants.EnergyScoring.chartNormalizationAnchor
+    }
+
+    // Map raw score with onboarding-specific anchor (kept local to onboarding UI).
     private func scoreToPercentage(_ score: Double) -> Int {
-        return EnergyScoringEngine.convertEnergyScoreToPercentage(score)
+        guard score.isFinite else { return 0 }
+        let percentage = (score / onboardingCardAnchor) * 100.0
+        return Int(round(min(AppConstants.EnergyScoring.chartMaxPercentage, max(0.0, percentage))))
     }
     
     // Helper to format hour for display
