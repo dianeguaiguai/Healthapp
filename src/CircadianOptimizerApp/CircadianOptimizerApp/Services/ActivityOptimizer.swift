@@ -66,14 +66,17 @@ class ActivityOptimizer {
         }
         
         AppLogger.info("🎯 [OPTIMIZER] Optimizing \(flexibleActivities.count) flexible activities (priority-sorted)", category: .energy)
-        
+
+        var exerciseEndHour: Int? = nil
+        var focusBlockEndHours: [Int: OnboardingActivityType] = [:]
+
         for activity in sortedActivities {
             AppLogger.info("🎯 [OPTIMIZER]   Processing: \(activity.type.displayName) (was \(activity.startHour):00, duration: \(activity.durationHours)h)", category: .energy)
-            
+
             // Work-type activities stay within work hours; personal activities use all waking hours
             let isWorkActivity = workHourSet.contains(activity.startHour) && isWorkTypeActivity(activity.type)
             let constraintHours = isWorkActivity ? workHours : allWakingHours
-            
+
             let optimized = optimizeActivity(
                 activity: activity,
                 energyProfile: baselineEnergyProfile,
@@ -81,15 +84,26 @@ class ActivityOptimizer {
                 workHours: constraintHours,
                 occupiedHours: occupiedHours,
                 fixedHours: fixedHours,
-                preferredDuration: preferredDurations[activity.type]
+                preferredDuration: preferredDurations[activity.type],
+                exerciseEndHour: exerciseEndHour,
+                focusBlockEndHours: focusBlockEndHours
             )
             optimizedActivities.append(optimized)
+
+            // Track post-exercise dopamine window and focus depletion window
+            if activity.type == .exercise {
+                exerciseEndHour = (optimized.optimizedStartHour + optimized.durationHours) % 24
+            }
+            if isFocusActivity(activity.type) {
+                let endHour = (optimized.optimizedStartHour + optimized.durationHours) % 24
+                focusBlockEndHours[endHour] = activity.type
+            }
 
             for i in 0..<optimized.durationHours {
                 let hour = (optimized.optimizedStartHour + i) % 24
                 occupiedHours.insert(hour)
             }
-            
+
             AppLogger.info("🎯 [OPTIMIZER]   → Optimized to: \(optimized.optimizedStartHour):00", category: .energy)
         }
         
@@ -179,6 +193,14 @@ class ActivityOptimizer {
         }
     }
     
+    /// Returns true for focus-type activities that should compete for highest-energy slots
+    private func isFocusActivity(_ type: OnboardingActivityType) -> Bool {
+        switch type {
+        case .deepWork, .creative, .learning: return true
+        default: return false
+        }
+    }
+
     /// Get priority for activity type (higher = optimize first)
     /// Higher priority activities get first pick of their ideal time slots
     private func getActivityPriority(_ type: OnboardingActivityType) -> Int {
@@ -211,7 +233,9 @@ class ActivityOptimizer {
         workHours: [Int],
         occupiedHours: Set<Int>,
         fixedHours: Set<Int> = [],
-        preferredDuration: Int? = nil
+        preferredDuration: Int? = nil,
+        exerciseEndHour: Int? = nil,
+        focusBlockEndHours: [Int: OnboardingActivityType] = [:]
     ) -> OptimizedActivity {
 
         let effectiveDuration = preferredDuration ?? activity.durationHours
@@ -239,9 +263,11 @@ class ActivityOptimizer {
             guard hoursNeeded.allSatisfy({ !fixedHours.contains($0) }) else { continue }
 
             // Energy match across the whole duration
+            // Focus activities always compete for the highest-energy slots
+            let effectiveTier: EnergyDemandTier = isFocusActivity(activity.type) ? .high : activity.type.energyDemandTier
             let avgEnergyScore = hoursNeeded.map { hour -> Double in
                 let energy = energyProfile[hour] ?? 0.0
-                return energyMatchScore(tier: activity.type.energyDemandTier, energy: energy, peakEnergy: peakEnergy)
+                return energyMatchScore(tier: effectiveTier, energy: energy, peakEnergy: peakEnergy)
             }.reduce(0, +) / Double(effectiveDuration)
 
             // Circadian bonus for this start hour
@@ -256,7 +282,29 @@ class ActivityOptimizer {
                 nadirBonus = 0.0
             }
 
-            let score = avgEnergyScore + bonus + nadirBonus
+            // Post-exercise dopamine bonus: focus activities placed 0–2h after exercise end score higher
+            let dopamineBonus: Double
+            if isFocusActivity(activity.type), let exEnd = exerciseEndHour {
+                let hoursAfterExercise = (startHour - exEnd + 24) % 24
+                dopamineBonus = hoursAfterExercise <= 2 ? 0.3 : 0.0
+            } else {
+                dopamineBonus = 0.0
+            }
+
+            // Depletion penalty: focus activities placed within 1h of a DIFFERENT focus block end score lower.
+            // Same-type continuation (e.g. Deep Work after Deep Work) is not penalized.
+            let depletionPenalty: Double
+            if isFocusActivity(activity.type) {
+                let isInDepletionWindow = focusBlockEndHours.contains(where: { (endHour, endType) in
+                    endType != activity.type &&
+                    (startHour - endHour + 24) % 24 <= 1
+                })
+                depletionPenalty = isInDepletionWindow ? 0.3 : 0.0
+            } else {
+                depletionPenalty = 0.0
+            }
+
+            let score = avgEnergyScore + bonus + nadirBonus + dopamineBonus - depletionPenalty
             let conflictCount = hoursNeeded.filter { occupiedHours.contains($0) }.count
 
             if conflictCount == 0 {
@@ -266,7 +314,7 @@ class ActivityOptimizer {
                 }
             } else {
                 // Penalise but track: least-bad fallback in case schedule is fully packed
-                let fallbackScore = score - Double(conflictCount) * 10.0
+                let fallbackScore = score - Double(conflictCount) * 50.0
                 if fallbackScore > bestFallbackScore {
                     bestFallbackScore = fallbackScore
                     bestFallbackHour = startHour

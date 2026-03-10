@@ -60,6 +60,7 @@ struct DailyRhythmView: View {
     @State private var skipBreakfast = false
     @State private var skipLunch = false
     @State private var skipDinner = false
+    @State private var doesPostMealWalk = false
     
     @State private var wakeTime: Date
     @State private var sleepTime: Date
@@ -162,7 +163,8 @@ struct DailyRhythmView: View {
                     showingDinnerPicker: $showingDinnerPicker,
                     skipBreakfast: $skipBreakfast,
                     skipLunch: $skipLunch,
-                    skipDinner: $skipDinner
+                    skipDinner: $skipDinner,
+                    doesPostMealWalk: $doesPostMealWalk
                 )
                 .tag(2)
                 
@@ -333,6 +335,7 @@ struct DailyRhythmView: View {
                 skipBreakfast: skipBreakfast,
                 skipLunch: skipLunch,
                 skipDinner: skipDinner,
+                doesPostMealWalk: doesPostMealWalk,
                 onConfirm: { advanceNow() },
                 onEdit:    { dismissOverlay() }
             )
@@ -385,6 +388,7 @@ struct DailyRhythmView: View {
         healthHabitsData["skipBreakfast"] = skipBreakfast
         healthHabitsData["skipLunch"] = skipLunch
         healthHabitsData["skipDinner"] = skipDinner
+        healthHabitsData["postMealMovement"] = doesPostMealWalk
         healthHabitsData["breakfastTime"] = skipBreakfast ? nil : breakfastTime.timeIntervalSince1970
         healthHabitsData["lunchTime"] = skipLunch ? nil : lunchTime.timeIntervalSince1970
         healthHabitsData["dinnerTime"] = skipDinner ? nil : dinnerTime.timeIntervalSince1970
@@ -434,6 +438,7 @@ struct DailyRhythmView: View {
             skipBreakfast = healthHabitsData["skipBreakfast"] as? Bool ?? false
             skipLunch = healthHabitsData["skipLunch"] as? Bool ?? false
             skipDinner = healthHabitsData["skipDinner"] as? Bool ?? false
+            doesPostMealWalk = healthHabitsData["postMealMovement"] as? Bool ?? false
             if let breakfastTimestamp = healthHabitsData["breakfastTime"] as? TimeInterval {
                 breakfastTime = Date(timeIntervalSince1970: breakfastTimestamp)
             }
@@ -573,6 +578,7 @@ private struct CardConfirmationOverlay: View {
     let skipBreakfast: Bool
     let skipLunch: Bool
     let skipDinner: Bool
+    let doesPostMealWalk: Bool
     let onConfirm: () -> Void
     let onEdit: () -> Void
 
@@ -709,13 +715,15 @@ private struct CardConfirmationOverlay: View {
             let bfLine = skipBreakfast ? "Breakfast  —" : "Breakfast  \(fmt(breakfastTime))"
             let lnLine = skipLunch    ? "Lunch         —" : "Lunch         \(fmt(lunchTime))"
             let dnLine = skipDinner   ? "Dinner          —" : "Dinner          \(fmt(dinnerTime))"
+            let walkLine = "Post-meal walk  \(doesPostMealWalk ? "✓ Yes" : "✗ No")"
             return ("🍽️", "Meals",
                     "Meal timing shapes your energy all day long.",
                     [
                         bfLine,
                         lnLine,
                         dnLine,
-                        "\(mealMacroFocus.shortName)  ·  \(mealIsProcessed ? "Processed" : "Whole Foods")"
+                        "\(mealMacroFocus.shortName)  ·  \(mealIsProcessed ? "Processed" : "Whole Foods")",
+                        walkLine
                     ],
                     statusMsg)
 
@@ -823,10 +831,28 @@ private struct CardConfirmationOverlay: View {
                     statusMsg)
 
         case 6:
+            let d = UserDefaults.standard.dictionary(forKey: "onboardingHealthKitAnalysis") ?? [:]
+            let morningMins = d["daylightAvgMorningMinutes"] as? Double ?? 0
+            var daylightLines: [String] = []
+            var daylightStatus: String
+            if morningMins > 0 {
+                let minsInt = Int(morningMins.rounded())
+                daylightLines.append("~\(minsInt) min morning light (last 30 days)")
+                if morningMins >= 20 {
+                    daylightStatus = "Great — you're already hitting the 20-min morning target. Consistency amplifies the benefit further."
+                } else if morningMins >= 10 {
+                    daylightStatus = "You're partway there. Nudging that morning light to 20–30 min will sharpen your energy peaks."
+                } else {
+                    daylightStatus = "Even a short walk outside right after waking is one of the highest-leverage habits you can build."
+                }
+            } else {
+                daylightLines.append("Morning light is key!")
+                daylightStatus = "Getting outside within an hour of waking is one of the highest-leverage habits you can build."
+            }
             return ("☀️", "Daylight",
                     "Morning light sets your internal clock for the day.",
-                    ["Morning light is key!"],
-                    "Getting outside within an hour of waking is one of the highest-leverage habits you can build.")
+                    daylightLines,
+                    daylightStatus)
 
         default:
             let statusMsg = cycleTrackingEnabled
@@ -1168,6 +1194,9 @@ struct MealsCard: View {
     @Binding var skipBreakfast: Bool
     @Binding var skipLunch: Bool
     @Binding var skipDinner: Bool
+    @Binding var doesPostMealWalk: Bool
+
+    @State private var postMealWalkPrePopulated: Bool = false
 
     var body: some View {
         ScrollView {
@@ -1183,6 +1212,18 @@ struct MealsCard: View {
 
                     Text("When do you typically eat?")
                         .foregroundColor(.secondary)
+                }
+
+                // Apple Health pill (shown when walk habit was auto-populated)
+                if postMealWalkPrePopulated {
+                    HStack(spacing: 6) {
+                        Image(systemName: "heart.fill").foregroundColor(.red)
+                        Text("Walk habit imported from Apple Health. Adjust if needed.")
+                            .font(.caption).foregroundColor(.secondary)
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(Color.pink.opacity(0.06))
+                    .cornerRadius(10)
                 }
 
                 // Meal times
@@ -1230,6 +1271,27 @@ struct MealsCard: View {
                         }
                     }
                 }
+
+                // Post-meal walk toggle
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Do you walk after meals?")
+                        .font(.headline)
+
+                    HStack(spacing: 12) {
+                        sourceToggleButton(label: "Yes", emoji: "🚶", selected: doesPostMealWalk) {
+                            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+                                HapticManager.shared.impact(style: .light)
+                                doesPostMealWalk = true
+                            }
+                        }
+                        sourceToggleButton(label: "No", emoji: "🛋️", selected: !doesPostMealWalk) {
+                            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+                                HapticManager.shared.impact(style: .light)
+                                doesPostMealWalk = false
+                            }
+                        }
+                    }
+                }
             }
             .padding()
         }
@@ -1237,6 +1299,34 @@ struct MealsCard: View {
         .cornerRadius(24)
         .shadow(color: .black.opacity(0.1), radius: 16, y: 8)
         .padding()
+        .onAppear {
+            if let cached = UserDefaults.standard.dictionary(forKey: "onboardingHealthKitAnalysis"),
+               let walkRate = cached["postMealWalkRate"] as? Double {
+                doesPostMealWalk = walkRate >= 0.4
+                postMealWalkPrePopulated = walkRate >= 0.4
+            }
+            guard PermissionManagerV2.shared.healthKitEnabled else { return }
+            loadPostMealWalkData()
+        }
+    }
+
+    private func loadPostMealWalkData() {
+        let cal = Calendar.current
+        let bfHour = cal.component(.hour, from: skipBreakfast ? lunchTime : breakfastTime)
+        let lnHour = cal.component(.hour, from: lunchTime)
+        let dnHour = cal.component(.hour, from: skipDinner ? lunchTime : dinnerTime)
+        Task {
+            let analysis = await PermissionDataAnalyzer.shared
+                .analyzePostMealWalks30Days(breakfastHour: bfHour, lunchHour: lnHour, dinnerHour: dnHour)
+            guard analysis.hasData else { return }
+            await MainActor.run {
+                doesPostMealWalk = analysis.doesWalk
+                postMealWalkPrePopulated = analysis.doesWalk
+                var saved = UserDefaults.standard.dictionary(forKey: "onboardingHealthKitAnalysis") ?? [:]
+                saved["postMealWalkRate"] = analysis.walkRate
+                UserDefaults.standard.set(saved, forKey: "onboardingHealthKitAnalysis")
+            }
+        }
     }
 
     private func mealRow(title: String, time: Date, isSkipped: Binding<Bool>, onChangeTap: @escaping () -> Void) -> some View {
@@ -1348,6 +1438,7 @@ struct SleepCard: View {
     @State private var isRequestingHealthKit = false
     @State private var healthKitDenied = false
     @State private var deepSleepPercent: Double? = nil
+    @State private var remSleepPercent: Double? = nil
 
     var body: some View {
         ScrollView {
@@ -1519,9 +1610,15 @@ struct SleepCard: View {
                     HStack {
                         Image(systemName: "waveform.path.ecg")
                             .foregroundColor(.indigo)
-                        Text("Sleep Quality: \(sleepQuality)  ·  Deep Sleep: \(deepPct)%")
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
+                        if let remPct = remSleepPercent {
+                            Text("Sleep Quality: \(sleepQuality)  ·  Deep: \(deepPct)%  ·  REM: \(Int(remPct.rounded()))%")
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                        } else {
+                            Text("Sleep Quality: \(sleepQuality)  ·  Deep Sleep: \(deepPct)%")
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                        }
                         Spacer()
                     }
                     .padding()
@@ -1538,9 +1635,9 @@ struct SleepCard: View {
         .onAppear {
             if permissionManager.healthKitEnabled {
                 loadHealthKitSleepData()
-            } else if let cached = UserDefaults.standard.dictionary(forKey: "onboardingHealthKitAnalysis"),
-                      let pct = cached["sleepDeepPercent"] as? Double {
-                deepSleepPercent = pct
+            } else if let cached = UserDefaults.standard.dictionary(forKey: "onboardingHealthKitAnalysis") {
+                deepSleepPercent = cached["sleepDeepPercent"] as? Double
+                remSleepPercent  = cached["sleepREMPercent"]  as? Double
             }
         }
     }
@@ -1614,6 +1711,7 @@ struct SleepCard: View {
                     sleepTime = newSleep
                 }
                 deepSleepPercent = sleepAnalysis.deepSleepPercent
+                remSleepPercent  = sleepAnalysis.remSleepPercent
                 prePopulated = true
             }
         }
@@ -2122,6 +2220,7 @@ struct DaylightEducationCard: View {
     @State private var isRequestingLocation = false
     @State private var locationGranted = false
     @State private var locationDenied = false
+    @State private var avgDailyDaylightMins: Double? = nil
     
     var body: some View {
         ScrollView {
@@ -2138,32 +2237,6 @@ struct DaylightEducationCard: View {
                         .foregroundColor(.secondary)
                         .multilineTextAlignment(.center)
                 }
-                
-                // Why it matters
-                VStack(alignment: .leading, spacing: 12) {
-                    InfoBullet(
-                        icon: "sun.max.fill",
-                        color: .orange,
-                        title: "Resets your internal clock",
-                        description: "Morning sunlight within 1 hour of waking signals your brain to start the day, improving alertness and mood."
-                    )
-                    
-                    InfoBullet(
-                        icon: "moon.zzz.fill",
-                        color: .indigo,
-                        title: "Improves sleep quality",
-                        description: "Early light exposure triggers melatonin release 14–16 hours later, helping you fall asleep naturally."
-                    )
-                    
-                    InfoBullet(
-                        icon: "bolt.heart.fill",
-                        color: .red,
-                        title: "Boosts energy & focus",
-                        description: "Consistent daylight exposure correlates with higher daytime energy and better cognitive performance."
-                    )
-                }
-                
-                Divider()
                 
                 // Location permission — enables sunrise/sunset & light exposure tracking
                 if locationGranted || permissionManager.locationEnabled {
@@ -2247,6 +2320,30 @@ struct DaylightEducationCard: View {
                     .background(Color.orange.opacity(0.06))
                     .cornerRadius(10)
                 }
+
+                // Why it matters
+                VStack(alignment: .leading, spacing: 12) {
+                    InfoBullet(
+                        icon: "sun.max.fill",
+                        color: .orange,
+                        title: "Resets your internal clock",
+                        description: "Morning sunlight within 1 hour of waking signals your brain to start the day, improving alertness and mood."
+                    )
+
+                    InfoBullet(
+                        icon: "moon.zzz.fill",
+                        color: .indigo,
+                        title: "Improves sleep quality",
+                        description: "Early light exposure triggers melatonin release 14–16 hours later, helping you fall asleep naturally."
+                    )
+
+                    InfoBullet(
+                        icon: "bolt.heart.fill",
+                        color: .red,
+                        title: "Boosts energy & focus",
+                        description: "Consistent daylight exposure correlates with higher daytime energy and better cognitive performance."
+                    )
+                }
                 
                 // What the app tracks
                 VStack(alignment: .leading, spacing: 12) {
@@ -2291,7 +2388,7 @@ struct DaylightEducationCard: View {
                     Image(systemName: "target")
                         .font(.title2)
                         .foregroundColor(.orange)
-                    
+
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Recommended: 20–30 min morning sunlight")
                             .font(.subheadline)
@@ -2304,6 +2401,20 @@ struct DaylightEducationCard: View {
                 .padding()
                 .background(Color.orange.opacity(0.08))
                 .cornerRadius(12)
+
+                if let mins = avgDailyDaylightMins {
+                    HStack {
+                        Image(systemName: "sun.max.fill")
+                            .foregroundColor(.orange)
+                        Text("Your average: ~\(Int(mins.rounded())) min morning light (last 30 days)")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                        Spacer()
+                    }
+                    .padding()
+                    .background(Color.orange.opacity(0.08))
+                    .cornerRadius(12)
+                }
             }
             .padding()
         }
@@ -2315,9 +2426,33 @@ struct DaylightEducationCard: View {
             if permissionManager.locationEnabled || permissionManager.locationState == .granted {
                 locationGranted = true
             }
+            // Load cached morning light minutes (set by loadDaylightData after 30-day analysis)
+            if let cached = UserDefaults.standard.dictionary(forKey: "onboardingHealthKitAnalysis"),
+               let mins = cached["daylightAvgMorningMinutes"] as? Double, mins > 0 {
+                avgDailyDaylightMins = mins
+            }
+            // Also kick off deeper 30-day analysis in background
+            if permissionManager.healthKitEnabled {
+                loadDaylightData()
+            }
         }
     }
-    
+
+    private func loadDaylightData() {
+        Task {
+            let analysis = await PermissionDataAnalyzer.shared.analyzeLightExposure30Days()
+            await MainActor.run {
+                let morningMins = analysis.averageMorningMinutes
+                if morningMins > 0 {
+                    avgDailyDaylightMins = morningMins
+                    var saved = UserDefaults.standard.dictionary(forKey: "onboardingHealthKitAnalysis") ?? [:]
+                    saved["daylightAvgMorningMinutes"] = morningMins
+                    UserDefaults.standard.set(saved, forKey: "onboardingHealthKitAnalysis")
+                }
+            }
+        }
+    }
+
     private func requestLocation() {
         guard !isRequestingLocation else { return }
         isRequestingLocation = true
@@ -2335,6 +2470,7 @@ struct DaylightEducationCard: View {
                     locationGranted = true
                     permissionManager.locationEnabled = true
                     LocationManager.shared.forceLocationUpdate()
+                    loadDaylightData()
                     AppLogger.info("[DaylightCard] Location permission granted inline", category: .permissions)
                 } else {
                     locationDenied = true

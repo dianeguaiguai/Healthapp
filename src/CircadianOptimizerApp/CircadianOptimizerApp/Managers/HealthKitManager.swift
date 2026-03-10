@@ -27,6 +27,8 @@ struct DailySleepRecord: Identifiable {
     let bedtime: Date?
     let wakeTime: Date?
     let efficiency: Double? // Sleep efficiency if available
+    let deepSleepPercent: Double? // Fraction (0...1) for this day, nil if unavailable
+    let remSleepPercent: Double? // Fraction (0...1) for this day, nil if unavailable
     let source: SleepDataSource
 
     enum SleepDataSource {
@@ -1783,6 +1785,32 @@ class HealthKitManager: ObservableObject {
         
         return totalTime
     }
+
+    /// Calculate per-day deep/REM sleep percentages from staged sleep samples.
+    /// Returns nil values when stage data is unavailable (e.g., non-stage sources / older iOS data).
+    private func calculateDailySleepStagePercentages(
+        samples: [HKCategorySample],
+        totalSleepDuration: TimeInterval
+    ) -> (deep: Double?, rem: Double?) {
+        guard totalSleepDuration > 0 else { return (nil, nil) }
+
+        guard #available(iOS 16.0, *) else {
+            return (nil, nil)
+        }
+
+        let deepSeconds = samples
+            .filter { $0.value == HKCategoryValueSleepAnalysis.asleepDeep.rawValue }
+            .reduce(0.0) { $0 + $1.endDate.timeIntervalSince($1.startDate) }
+
+        let remSeconds = samples
+            .filter { $0.value == HKCategoryValueSleepAnalysis.asleepREM.rawValue }
+            .reduce(0.0) { $0 + $1.endDate.timeIntervalSince($1.startDate) }
+
+        let deepPct = deepSeconds > 0 ? min(1.0, max(0.0, deepSeconds / totalSleepDuration)) : nil
+        let remPct = remSeconds > 0 ? min(1.0, max(0.0, remSeconds / totalSleepDuration)) : nil
+
+        return (deepPct, remPct)
+    }
     
     /// Detect if sleep is ongoing (user is still sleeping)
     /// Returns true if the sleep session appears to be incomplete/ongoing
@@ -2234,6 +2262,8 @@ class HealthKitManager: ObservableObject {
                     bedtime: manual.bedtime,
                     wakeTime: manual.wakeTime,
                     efficiency: nil,
+                    deepSleepPercent: nil,
+                    remSleepPercent: nil,
                     source: .manual
                 )
 
@@ -2251,6 +2281,10 @@ class HealthKitManager: ObservableObject {
 
                 let hoursSlept = dailyTotal / 3600.0
                 let quality = calculateSleepQualityFromHours(hoursSlept)
+                let stagePercentages = calculateDailySleepStagePercentages(
+                    samples: samplesForDate,
+                    totalSleepDuration: dailyTotal
+                )
 
                 persistHealthKitSleepData(date: dayStart, durationHours: hoursSlept, quality: quality, wakeTime: wakeTime, bedtime: bedtime)
 
@@ -2260,6 +2294,8 @@ class HealthKitManager: ObservableObject {
                     bedtime: bedtime,
                     wakeTime: wakeTime,
                     efficiency: nil,
+                    deepSleepPercent: stagePercentages.deep,
+                    remSleepPercent: stagePercentages.rem,
                     source: .healthKit
                 )
 
@@ -2279,6 +2315,8 @@ class HealthKitManager: ObservableObject {
                     bedtime: persisted.bedtime,
                     wakeTime: persisted.wakeTime,
                     efficiency: nil,
+                    deepSleepPercent: nil,
+                    remSleepPercent: nil,
                     source: .healthKit
                 )
 
@@ -2297,6 +2335,8 @@ class HealthKitManager: ObservableObject {
                     bedtime: nil,
                     wakeTime: nil,
                     efficiency: nil,
+                    deepSleepPercent: nil,
+                    remSleepPercent: nil,
                     source: .none
                 )
                 
@@ -2742,6 +2782,8 @@ class HealthKitManager: ObservableObject {
                     bedtime: bedtime,
                     wakeTime: wakeTime,
                     efficiency: nil, // Can be calculated later if needed
+                    deepSleepPercent: calculateDailySleepStagePercentages(samples: samplesForDate, totalSleepDuration: dailyTotal).deep,
+                    remSleepPercent: calculateDailySleepStagePercentages(samples: samplesForDate, totalSleepDuration: dailyTotal).rem,
                     source: .healthKit
                 )
 
@@ -2772,6 +2814,8 @@ class HealthKitManager: ObservableObject {
                     bedtime: persisted.bedtime,
                     wakeTime: persisted.wakeTime,
                     efficiency: nil,
+                    deepSleepPercent: nil,
+                    remSleepPercent: nil,
                     source: .healthKit
                 )
                 
@@ -2793,6 +2837,8 @@ class HealthKitManager: ObservableObject {
                     bedtime: manual.bedtime,
                     wakeTime: manual.wakeTime,
                     efficiency: nil,
+                    deepSleepPercent: nil,
+                    remSleepPercent: nil,
                     source: .manual
                 )
                 
@@ -2809,6 +2855,8 @@ class HealthKitManager: ObservableObject {
                     bedtime: nil,
                     wakeTime: nil,
                     efficiency: nil,
+                    deepSleepPercent: nil,
+                    remSleepPercent: nil,
                     source: .none
                 )
 
@@ -3879,6 +3927,34 @@ class HealthKitManager: ObservableObject {
         AppLogger.info("[TIME_IN_DAYLIGHT] 🚀 Executing Time in Daylight queries", category: .health)
         healthStore.execute(todayQuery)
         healthStore.execute(weekQuery)
+    }
+
+    /// Query Time in Daylight for a specific window (e.g. wake to wake+2h).
+    /// Returns actual minutes in that window instead of daily aggregates.
+    /// Use this for accurate morning light estimation (aligns with PermissionDataAnalyzer).
+    @available(iOS 17.0, *)
+    func queryTimeInDaylightForWindow(from startTime: Date, to endTime: Date) async -> TimeInterval {
+        guard let type = HKQuantityType.quantityType(forIdentifier: .timeInDaylight) else {
+            AppLogger.debug("[TIME_IN_DAYLIGHT] Type not available", category: .health)
+            return 0
+        }
+        let predicate = HKQuery.predicateForSamples(withStart: startTime, end: endTime, options: .strictStartDate)
+        return await withCheckedContinuation { continuation in
+            let query = HKStatisticsQuery(
+                quantityType: type,
+                quantitySamplePredicate: predicate,
+                options: .cumulativeSum
+            ) { _, result, error in
+                if let error = error {
+                    AppLogger.debug("[TIME_IN_DAYLIGHT] Window query error: \(error.localizedDescription)", category: .health)
+                    continuation.resume(returning: 0)
+                    return
+                }
+                let seconds = result?.sumQuantity()?.doubleValue(for: HKUnit.second()) ?? 0
+                continuation.resume(returning: seconds)
+            }
+            healthStore.execute(query)
+        }
     }
 
     // MARK: - Data Quality Assessment

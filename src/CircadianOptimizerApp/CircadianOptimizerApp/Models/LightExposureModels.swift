@@ -402,7 +402,7 @@ extension LightExposure {
             morningLightTimestamp: wakeTime.addingTimeInterval(30 * 60), // 30 min after wake
             eveningLightCutoff: nil,
             eveningScreenTime: 60,          // Assume some screen time
-            naturalLightHours: 0.5,         // Minimal outdoor time
+            naturalLightHours: 0.0,         // No measured outdoor time (fallback — no real data)
             artificialBrightLightMinutes: 0,
             dataSource: .inferred,
             confidence: 0.3,                // Low confidence fallback
@@ -441,7 +441,7 @@ extension LightExposure {
 
         // 2. Add step-based estimate
         if steps > 500 {
-            let estimatedMinutes = min(steps / 100, 30) // Conservative estimate
+            let estimatedMinutes = min(Int(Double(steps) * 0.004), 30) // 1 min per 250 steps (consistent with LightExposureEstimator)
             totalMinutes += estimatedMinutes
 
             if steps > 1000 && intensity != .natural {

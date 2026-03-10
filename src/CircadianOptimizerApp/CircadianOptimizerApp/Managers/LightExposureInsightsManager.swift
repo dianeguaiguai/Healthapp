@@ -202,10 +202,15 @@ class LightExposureInsightsManager: ObservableObject {
             )
         }
         
-        // Calculate averages
-        let totalMorningMinutes = records.reduce(0) { $0 + $1.exposure.morningLightMinutes }
-        let averageMorningMinutes = Double(totalMorningMinutes) / Double(records.count)
-        
+        // Use median for morning minutes — robust against single-day outliers (e.g. long Sunday walk
+        // inflating the mean while every weekday was near zero).
+        let sortedMinutes = records.map { $0.exposure.morningLightMinutes }.sorted()
+        let midIndex = sortedMinutes.count / 2
+        let averageMorningMinutes: Double = sortedMinutes.count % 2 == 0
+            ? Double(sortedMinutes[midIndex - 1] + sortedMinutes[midIndex]) / 2.0
+            : Double(sortedMinutes[midIndex])
+
+        // Mean for natural light hours is fine; fallback is now 0.0 so it won't inflate the figure.
         let totalNaturalHours = records.reduce(0.0) { $0 + $1.exposure.naturalLightHours }
         let averageNaturalLightHours = totalNaturalHours / Double(records.count)
         

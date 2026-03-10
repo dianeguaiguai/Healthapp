@@ -486,19 +486,26 @@ struct VerticalScheduleComparison: View {
     private func buildScheduleMaps() -> (current: [Int: OptimizedActivity], optimized: [Int: OptimizedActivity]) {
         var currentMap: [Int: OptimizedActivity] = [:]
         var optimizedMap: [Int: OptimizedActivity] = [:]
-        
-        for activity in activities {
+
+        // Sort by original/optimized start hour so multi-hour blocks claim slots before
+        // single-hour activities starting at a later (overlapping) hour can overwrite them.
+        let byOriginal  = activities.sorted { $0.originalStartHour  < $1.originalStartHour  }
+        let byOptimized = activities.sorted { $0.optimizedStartHour < $1.optimizedStartHour }
+
+        for activity in byOriginal {
             for i in 0..<activity.originalDurationHours {
                 let hour = (activity.originalStartHour + i) % 24
-                currentMap[hour] = activity
-            }
-
-            for i in 0..<activity.durationHours {
-                let hour = (activity.optimizedStartHour + i) % 24
-                optimizedMap[hour] = activity
+                if currentMap[hour] == nil { currentMap[hour] = activity }
             }
         }
-        
+
+        for activity in byOptimized {
+            for i in 0..<activity.durationHours {
+                let hour = (activity.optimizedStartHour + i) % 24
+                if optimizedMap[hour] == nil { optimizedMap[hour] = activity }
+            }
+        }
+
         return (currentMap, optimizedMap)
     }
     

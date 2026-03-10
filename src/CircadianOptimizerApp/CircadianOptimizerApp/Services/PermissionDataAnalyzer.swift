@@ -232,68 +232,80 @@ class PermissionDataAnalyzer {
     func analyzeLightExposure30Days() async -> LightExposure30DayAnalysis {
         let now = Date()
         guard let thirtyDaysAgo = calendar.date(byAdding: .day, value: -30, to: now) else {
-            return LightExposure30DayAnalysis(
-                averageMorningMinutes: 0.0,
-                hasData: false
-            )
+            return LightExposure30DayAnalysis(averageMorningMinutes: 0.0, hasData: false)
         }
-        
-        // Query sleep data to get wake times for each day
+
+        // Query sleep data to get wake times for morning-window light estimate
         let sleepData = await querySleepData(from: thirtyDaysAgo, to: now)
-        
+
         guard !sleepData.isEmpty else {
             AppLogger.warning("[PERMISSION_ANALYZER] No sleep data found for light exposure analysis", category: .health)
-            return LightExposure30DayAnalysis(
-                averageMorningMinutes: 0.0,
-                hasData: false
-            )
+            return LightExposure30DayAnalysis(averageMorningMinutes: 0.0, hasData: false)
         }
-        
-        // For each day with sleep data, query step count from wake time to 2 hours after
+
+        // For each day with sleep data, query morning-window light (wake to wake+2h)
         var morningLightMinutes: [Double] = []
-        
+
         for sleepRecord in sleepData {
-            guard let wakeTime = sleepRecord.wakeTime else {
-                continue
+            guard let wakeTime = sleepRecord.wakeTime,
+                  let windowEnd = calendar.date(byAdding: .hour, value: 2, to: wakeTime) else { continue }
+            var lightMinutes: Double = 0
+            var source = "none"
+            if #available(iOS 17.0, *) {
+                lightMinutes = await queryTimeInDaylightForWindow(from: wakeTime, to: windowEnd)
+                if lightMinutes > 0 { source = "timeInDaylight" }
             }
-            
-            // Calculate morning window (2 hours after wake time)
-            guard let windowEnd = calendar.date(byAdding: .hour, value: 2, to: wakeTime) else {
-                continue
+            if lightMinutes == 0 {
+                let steps = await queryStepCount(from: wakeTime, to: windowEnd)
+                lightMinutes = min(Double(steps) * 0.004, 120.0)  // 250 steps/min (conservative: many steps indoors)
+                if lightMinutes > 0 { source = "steps(\(steps))" }
             }
-            
-            // Query step count for morning window
-            let steps = await queryStepCount(from: wakeTime, to: windowEnd)
-            
-            // Convert steps to light minutes (same ratio as LightExposureEstimator: 0.01 min per step)
-            let stepBasedMinutes = Double(steps) * 0.01
-            let lightMinutes = min(stepBasedMinutes, 120.0) // Cap at 120 minutes
-            
-            if lightMinutes > 0 {
-                morningLightMinutes.append(lightMinutes)
-            }
+            let dateStr = DateFormatterCache.shortDate.string(from: wakeTime)
+            AppLogger.debug("[PERMISSION_ANALYZER] 🌅 \(dateStr) wake=\(DateFormatterCache.shortTime.string(from: wakeTime)) → \(String(format: "%.1f", lightMinutes)) min [\(source)]", category: .health)
+            if lightMinutes > 0 { morningLightMinutes.append(lightMinutes) }
         }
-        
+
         guard !morningLightMinutes.isEmpty else {
             AppLogger.warning("[PERMISSION_ANALYZER] No morning light exposure data calculated", category: .health)
-            return LightExposure30DayAnalysis(
-                averageMorningMinutes: 0.0,
-                hasData: false
-            )
+            return LightExposure30DayAnalysis(averageMorningMinutes: 0.0, hasData: false)
         }
-        
-        // Calculate average
-        let totalMinutes = morningLightMinutes.reduce(0.0, +)
-        let averageMinutes = totalMinutes / Double(morningLightMinutes.count)
-        
-        AppLogger.info("[PERMISSION_ANALYZER] ✅ Calculated average morning light exposure: \(String(format: "%.1f", averageMinutes)) minutes from \(morningLightMinutes.count) days", category: .health)
-        
+
+        let averageMorningMins = morningLightMinutes.reduce(0.0, +) / Double(morningLightMinutes.count)
+        AppLogger.info("[PERMISSION_ANALYZER] ✅ Morning light avg: \(String(format: "%.1f", averageMorningMins)) min from \(morningLightMinutes.count) days", category: .health)
+
         return LightExposure30DayAnalysis(
-            averageMorningMinutes: averageMinutes,
+            averageMorningMinutes: averageMorningMins,
             hasData: true
         )
     }
-    
+
+    @available(iOS 17.0, *)
+    private func queryTimeInDaylightForWindow(from startTime: Date, to endTime: Date) async -> Double {
+        guard let type = HKQuantityType.quantityType(forIdentifier: .timeInDaylight) else { return 0 }
+        let healthStore = healthKitManager.healthStoreAccess
+
+        let predicate = HKQuery.predicateForSamples(withStart: startTime, end: endTime, options: .strictStartDate)
+        return await withCheckedContinuation { continuation in
+            let query = HKStatisticsQuery(
+                quantityType: type,
+                quantitySamplePredicate: predicate,
+                options: .cumulativeSum
+            ) { _, result, error in
+                if let error = error {
+                    AppLogger.debug("[PERMISSION_ANALYZER] ☀️ timeInDaylight query error: \(error.localizedDescription)", category: .health)
+                    continuation.resume(returning: 0)
+                    return
+                }
+                let mins = result?.sumQuantity()?.doubleValue(for: HKUnit.second()) ?? 0
+                if mins == 0 {
+                    AppLogger.debug("[PERMISSION_ANALYZER] ☀️ timeInDaylight: no data for window", category: .health)
+                }
+                continuation.resume(returning: mins / 60.0)
+            }
+            healthStore.execute(query)
+        }
+    }
+
     /// Query step count from HealthKit for a time range
     private func queryStepCount(from startTime: Date, to endTime: Date) async -> Int {
         guard let stepCountType = HKQuantityType.quantityType(forIdentifier: .stepCount) else {
@@ -314,7 +326,7 @@ class PermissionDataAnalyzer {
                 options: .cumulativeSum
             ) { _, result, error in
                 if let error = error {
-                    AppLogger.warning("[PERMISSION_ANALYZER] Error querying step count: \(error.localizedDescription)", category: .health)
+                    AppLogger.debug("[PERMISSION_ANALYZER] Step count no data: \(error.localizedDescription)", category: .health)
                     continuation.resume(returning: 0)
                     return
                 }
@@ -430,9 +442,14 @@ class PermissionDataAnalyzer {
                     let calendar = Calendar.current
                     let sortedSamples = daySamples.sorted { $0.startDate < $1.startDate }
                     let bedtime = sortedSamples.first?.startDate
-                    
-                    // Use HealthKitManager's getWakeTimeForDate() which has proper priority system
-                    let wakeTime = self.healthKitManager.getWakeTimeForDate(date)
+
+                    // Only treat samples ending 3am–noon as wake candidates; avoids evening sleep fragments.
+                    // No fallback: days with only pre-midnight fragments produce nil (treated as no-data).
+                    let morningSamples = sortedSamples.filter { sample in
+                        let hour = calendar.component(.hour, from: sample.endDate)
+                        return hour >= 3 && hour < 12
+                    }
+                    let wakeTime = morningSamples.last?.endDate
                     
                     let record = DailySleepRecord(
                         date: date,
@@ -440,6 +457,8 @@ class PermissionDataAnalyzer {
                         bedtime: bedtime,
                         wakeTime: wakeTime,
                         efficiency: nil,
+                        deepSleepPercent: nil,
+                        remSleepPercent: nil,
                         source: .healthKit
                     )
                     records.append(record)
@@ -747,7 +766,7 @@ class PermissionDataAnalyzer {
     
     /// Generate OnboardingHealthReport from 30-day analysis data
     /// This uses the same analysis approach as OnboardingHealthReportGenerator but with 30-day data
-    func generate30DayHealthReport() async -> OnboardingHealthReport? {
+    func generate30DayHealthReport(lightExposure: LightExposure30DayAnalysis? = nil) async -> OnboardingHealthReport? {
         let healthKitManager = HealthKitManager.shared
         let lightExposureStorage = LightExposureStorageManager.shared
         let exerciseTrackingManager = ExerciseTrackingManager.shared
@@ -762,9 +781,13 @@ class PermissionDataAnalyzer {
         // Query sleep data for 30 days
         let sleepData = await querySleepData(from: thirtyDaysAgo, to: now)
         
-        // Get 30-day light exposure data - use same method as location permission view
-        // Query HealthKit directly for step data instead of relying on stored records
-        let lightExposureAnalysisResult = await analyzeLightExposure30Days()
+        // Get 30-day light exposure data — reuse pre-computed value if caller already has it
+        let lightExposureAnalysisResult: LightExposure30DayAnalysis
+        if let precomputed = lightExposure {
+            lightExposureAnalysisResult = precomputed
+        } else {
+            lightExposureAnalysisResult = await analyzeLightExposure30Days()
+        }
         
         // Get post-meal analysis (already analyzed in analyzePostMealExercise)
         let postMealAnalysisResult = await analyzePostMealExercise()
@@ -1212,15 +1235,53 @@ class PermissionDataAnalyzer {
         guard !values.isEmpty else {
             return T(0)
         }
-        
+
         // Calculate absolute deviations from median
         let deviations = values.map { abs($0 - median) }
         let sortedDeviations = deviations.sorted()
-        
+
         // MAD is the median of absolute deviations
         return calculateMedian(sortedDeviations)
     }
-    
+
+    // MARK: - Post-Meal Walk Analysis (Onboarding)
+
+    /// Checks step count in the 30 minutes after each typical meal time over the past 30 days.
+    /// Used during onboarding to auto-populate the "Do you walk after meals?" toggle.
+    func analyzePostMealWalks30Days(
+        breakfastHour: Int, lunchHour: Int, dinnerHour: Int
+    ) async -> PostMealWalkAnalysis {
+        let now = Date()
+        guard let thirtyDaysAgo = calendar.date(byAdding: .day, value: -30, to: now) else {
+            return PostMealWalkAnalysis(walkRate: 0, hasData: false)
+        }
+
+        let mealHours = [breakfastHour, lunchHour, dinnerHour]
+        var walkingSlots = 0
+        var totalSlots = 0
+
+        var date = thirtyDaysAgo
+        while date < now {
+            for hour in mealHours {
+                guard let mealTime = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: date),
+                      let windowEnd = calendar.date(byAdding: .minute, value: 30, to: mealTime),
+                      windowEnd <= now
+                else { continue }
+                let steps = await queryStepCount(from: mealTime, to: windowEnd)
+                totalSlots += 1
+                if steps >= 500 { walkingSlots += 1 }  // ~5 min at 100 steps/min
+            }
+            date = calendar.date(byAdding: .day, value: 1, to: date) ?? date
+        }
+
+        guard totalSlots > 0 else {
+            return PostMealWalkAnalysis(walkRate: 0, hasData: false)
+        }
+        let walkRate = Double(walkingSlots) / Double(totalSlots)
+        AppLogger.info("[PERMISSION_ANALYZER] 🚶 Post-meal walk rate: \(String(format: "%.0f", walkRate * 100))% (\(walkingSlots)/\(totalSlots))", category: .health)
+        return PostMealWalkAnalysis(walkRate: walkRate, hasData: true)
+    }
+
 }
 
 // MARK: - Data Models
@@ -1247,6 +1308,12 @@ struct PostMealExerciseAnalysis {
     let hasPostMealExercise: Bool
     let activeMealCount: Int
     let totalMealCount: Int
+}
+
+struct PostMealWalkAnalysis {
+    let walkRate: Double   // 0.0–1.0 fraction of meal slots with ≥500 steps detected
+    let hasData: Bool
+    var doesWalk: Bool { walkRate >= 0.4 }  // ≥40% of meals = habitual walker
 }
 
 struct LightExposure30DayAnalysis {

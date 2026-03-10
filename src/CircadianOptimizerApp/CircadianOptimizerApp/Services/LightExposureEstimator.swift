@@ -20,7 +20,7 @@ class LightExposureEstimator {
     // MARK: - Configuration
     private struct EstimationConstants {
         static let morningWindowMinutes: Int = 120  // 2 hours after wake
-        static let stepsToLightMinutesRatio: Double = 0.01  // 1 minute per 100 steps
+        static let stepsToLightMinutesRatio: Double = 0.004  // 1 minute per 250 steps (conservative: many steps are indoors)
         static let outdoorWorkoutLightMultiplier: Double = 1.0
         static let indoorWorkoutLightMultiplier: Double = 0.3
         static let baselineConfidence: Double = 0.4
@@ -387,6 +387,7 @@ class LightExposureEstimator {
     }
 
     /// Get Time in Daylight data from HealthKit (Apple Watch sensor data)
+    /// Uses windowed query when possible (accurate); falls back to conservative estimate from daily totals.
     private func getTimeInDaylightData(
         for date: Date,
         wakeTime: Date,
@@ -398,70 +399,53 @@ class LightExposureEstimator {
             return nil
         }
 
-        // Check if we have today's data from HealthKitManager
         let calendar = Calendar.current
-        let isToday = calendar.isDateInToday(date)
-        
-        if isToday {
-            // Use cached data from HealthKitManager
-            let totalSeconds = healthKitManager.timeInDaylightToday
-            if totalSeconds > 0 {
-                // Calculate morning window portion (time between wake and morningWindowEnd)
-                let morningWindowDuration = morningWindowEnd.timeIntervalSince(wakeTime)
-                let morningWindowSeconds = min(totalSeconds, morningWindowDuration)
-                
-                AppLogger.info("[LIGHT_ESTIMATOR] ☀️ Found Time in Daylight data: \(Int(totalSeconds/60)) min total, \(Int(morningWindowSeconds/60)) min in morning window", category: .health)
-                
-                return TimeInDaylightData(
-                    totalSeconds: totalSeconds,
-                    morningWindowSeconds: max(0, morningWindowSeconds),
-                    dataAvailable: true
-                )
+
+        // PRIORITY 1: Query actual minutes in the morning window (aligns with PermissionDataAnalyzer)
+        let windowedSeconds = await healthKitManager.queryTimeInDaylightForWindow(from: wakeTime, to: morningWindowEnd)
+        if windowedSeconds > 0 {
+            let totalSeconds: TimeInterval
+            if calendar.isDateInToday(date), healthKitManager.timeInDaylightToday > 0 {
+                totalSeconds = healthKitManager.timeInDaylightToday
+            } else if let dailyRecord = healthKitManager.timeInDaylightThisWeek.first(where: { calendar.isDate($0.date, inSameDayAs: date) }) {
+                totalSeconds = dailyRecord.timeInDaylight
+            } else if let dailyRecord = OnboardingDataPreloader.shared.getTimeInDaylightData().first(where: { calendar.isDate($0.date, inSameDayAs: date) }) {
+                totalSeconds = dailyRecord.timeInDaylight
             } else {
-                AppLogger.info("[LIGHT_ESTIMATOR] ⚠️ No Time in Daylight data available (timeInDaylightToday = 0) - falling back to inference", category: .health)
+                totalSeconds = windowedSeconds
             }
-        } else {
-            // For historical dates, check multiple sources in priority order:
-            
-            // 1. Check HealthKitManager's weekly data first (most recent)
-            if let dailyRecord = healthKitManager.timeInDaylightThisWeek.first(where: { 
-                calendar.isDate($0.date, inSameDayAs: date) 
-            }) {
-                let totalSeconds = dailyRecord.timeInDaylight
-                let morningWindowDuration = morningWindowEnd.timeIntervalSince(wakeTime)
-                let morningWindowSeconds = min(totalSeconds, morningWindowDuration)
-                
-                AppLogger.info("[LIGHT_ESTIMATOR] ☀️ Found Time in Daylight from HealthKitManager: \(Int(totalSeconds/60)) min total", category: .health)
-                
-                return TimeInDaylightData(
-                    totalSeconds: totalSeconds,
-                    morningWindowSeconds: max(0, morningWindowSeconds),
-                    dataAvailable: true
-                )
-            }
-            
-            // 2. Check persisted onboarding data (for dates beyond 7 days)
-            let preloader = OnboardingDataPreloader.shared
-            let persistedData = preloader.getTimeInDaylightData()
-            if let dailyRecord = persistedData.first(where: { 
-                calendar.isDate($0.date, inSameDayAs: date) 
-            }) {
-                let totalSeconds = dailyRecord.timeInDaylight
-                let morningWindowDuration = morningWindowEnd.timeIntervalSince(wakeTime)
-                let morningWindowSeconds = min(totalSeconds, morningWindowDuration)
-                
-                AppLogger.info("[LIGHT_ESTIMATOR] ☀️ Found Time in Daylight from onboarding data: \(Int(totalSeconds/60)) min total", category: .health)
-                
-                return TimeInDaylightData(
-                    totalSeconds: totalSeconds,
-                    morningWindowSeconds: max(0, morningWindowSeconds),
-                    dataAvailable: true
-                )
-            }
-            
-            AppLogger.info("[LIGHT_ESTIMATOR] ⚠️ No Time in Daylight data found for date - falling back to inference", category: .health)
+            AppLogger.info("[LIGHT_ESTIMATOR] ☀️ Using windowed Time in Daylight query: \(Int(windowedSeconds/60)) min in morning window", category: .health)
+            return TimeInDaylightData(
+                totalSeconds: totalSeconds,
+                morningWindowSeconds: windowedSeconds,
+                dataAvailable: true
+            )
         }
-        
+
+        // FALLBACK: Daily aggregates only - use conservative estimate (don't assume all daylight was in morning)
+        // Assume ~35% of total was in morning window, cap at 45 min to avoid over-counting
+        let dailyTotal: TimeInterval?
+        if calendar.isDateInToday(date), healthKitManager.timeInDaylightToday > 0 {
+            dailyTotal = healthKitManager.timeInDaylightToday
+        } else if let dailyRecord = healthKitManager.timeInDaylightThisWeek.first(where: { calendar.isDate($0.date, inSameDayAs: date) }) {
+            dailyTotal = dailyRecord.timeInDaylight
+        } else if let dailyRecord = OnboardingDataPreloader.shared.getTimeInDaylightData().first(where: { calendar.isDate($0.date, inSameDayAs: date) }) {
+            dailyTotal = dailyRecord.timeInDaylight
+        } else {
+            dailyTotal = nil
+        }
+
+        if let totalSeconds = dailyTotal, totalSeconds > 0 {
+            let conservativeMorningSeconds = min(totalSeconds * 0.35, 45 * 60)  // 35% or 45 min cap
+            AppLogger.info("[LIGHT_ESTIMATOR] ☀️ Using conservative estimate from daily total: \(Int(totalSeconds/60)) min total → \(Int(conservativeMorningSeconds/60)) min morning (35% or 45min cap)", category: .health)
+            return TimeInDaylightData(
+                totalSeconds: totalSeconds,
+                morningWindowSeconds: conservativeMorningSeconds,
+                dataAvailable: true
+            )
+        }
+
+        AppLogger.info("[LIGHT_ESTIMATOR] ⚠️ No Time in Daylight data found for date - falling back to inference", category: .health)
         return nil
     }
 
@@ -1271,8 +1255,18 @@ class LightExposureEstimator {
 
         let validRecords = dailyRecords.filter { $0.exposure.confidence >= 0.3 }
 
-        let averageMorningMinutes = validRecords.isEmpty ? 0.0 :
-            Double(validRecords.reduce(0) { $0 + $1.exposure.morningLightMinutes }) / Double(validRecords.count)
+        // Median is more robust than mean when one outlier day (e.g. a long weekend walk) would
+        // otherwise dominate a week of near-zero weekday readings.
+        let averageMorningMinutes: Double
+        if validRecords.isEmpty {
+            averageMorningMinutes = 0.0
+        } else {
+            let sorted = validRecords.map { $0.exposure.morningLightMinutes }.sorted()
+            let mid = sorted.count / 2
+            averageMorningMinutes = sorted.count % 2 == 0
+                ? Double(sorted[mid - 1] + sorted[mid]) / 2.0
+                : Double(sorted[mid])
+        }
 
         let averageNaturalHours = validRecords.isEmpty ? 0.0 :
             validRecords.reduce(0) { $0 + $1.exposure.naturalLightHours } / Double(validRecords.count)

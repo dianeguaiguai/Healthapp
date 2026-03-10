@@ -269,17 +269,31 @@ struct ResultsView: View {
         guard let report = healthReport else { return [] }
         var comparisons: [HealthHabitComparison] = []
         
-        // Sleep comparison — shown as two sub-rows: Duration and % Deep Sleep
+        // Sleep comparison — shown as three sub-rows: Duration, % Deep, % REM
         let currentSleep = report.sleepAnalysis.averageHours
-        let currentDeepPct = OnboardingBaselineEnergyGenerator.deepSleepPercent(forQuality: report.sleepAnalysis.quality)
+        // Read real HealthKit percentages if available, fall back to lookup table
+        let hkData = UserDefaults.standard.dictionary(forKey: "onboardingHealthKitAnalysis")
+        let currentDeepPct: Double
+        let currentRemPct: Double
+
+        if let deepRaw = hkData?["sleepDeepPercent"] as? Double, deepRaw > 0,
+           let remRaw  = hkData?["sleepREMPercent"]  as? Double, remRaw  > 0 {
+            // Stored as 0–100 (e.g., 11.0 = 11%); healthHabitComparisons uses 0–1 fractions
+            currentDeepPct = deepRaw / 100.0
+            currentRemPct  = remRaw  / 100.0
+        } else {
+            currentDeepPct = OnboardingBaselineEnergyGenerator.deepSleepPercent(forQuality: report.sleepAnalysis.quality)
+            currentRemPct  = OnboardingBaselineEnergyGenerator.remSleepPercent(forQuality: report.sleepAnalysis.quality)
+        }
         let currentDeepPctInt = Int(round(currentDeepPct * 100))
+        let currentRemPctInt = Int(round(currentRemPct * 100))
         comparisons.append(HealthHabitComparison(
             icon: "bed.double.fill",
             label: "Sleep",
             currentValue: "",
             optimalValue: "",
             color: .purple,
-            hasImprovement: currentSleep < 7.5 || currentDeepPct < 0.15,
+            hasImprovement: currentSleep < 7.5 || currentDeepPct < 0.15 || currentRemPct < 0.20,
             subRows: [
                 HabitSubRow(
                     label: "Duration",
@@ -292,6 +306,12 @@ struct ResultsView: View {
                     currentValue: "\(currentDeepPctInt)%",
                     optimalValue: "15%",
                     hasImprovement: currentDeepPct < 0.15
+                ),
+                HabitSubRow(
+                    label: "% REM",
+                    currentValue: "\(currentRemPctInt)%",
+                    optimalValue: "20%",
+                    hasImprovement: currentRemPct < 0.20
                 )
             ]
         ))
@@ -378,7 +398,7 @@ struct ResultsView: View {
             currentValue: "\(currentLight) min",
             optimalValue: "30 min",
             color: .yellow,
-            hasImprovement: currentLight < 30
+            hasImprovement: currentLight < 20
         ))
         
         return comparisons
@@ -600,36 +620,37 @@ struct ResultsView: View {
         }
         
         async let sleep = analyzer.analyzeSleep30Days()
-        
+
         await MainActor.run {
             calculationProgress = 0.4
             calculationStep = "Analyzing exercise data..."
         }
-        
+
         async let exercise = analyzer.analyzeExercise30Days()
-        
+
         await MainActor.run {
             calculationProgress = 0.6
             calculationStep = "Analyzing light exposure..."
         }
-        
+
         async let light = analyzer.analyzeLightExposure30Days()
-        
+
         await MainActor.run {
             calculationProgress = 0.7
             calculationStep = "Analyzing meal patterns..."
         }
-        
+
         async let postMeal = analyzer.analyzePostMealExercise()
-        
+
+        let (sleepResult, exerciseResult, lightResult, postMealResult) = await (sleep, exercise, light, postMeal)
+
         await MainActor.run {
             calculationProgress = 0.8
             calculationStep = "Generating health report..."
         }
-        
-        async let report = analyzer.generate30DayHealthReport()
-        
-        let (sleepResult, exerciseResult, lightResult, postMealResult, reportResult) = await (sleep, exercise, light, postMeal, report)
+
+        // Pass lightResult so generate30DayHealthReport reuses it instead of querying again
+        let reportResult = await analyzer.generate30DayHealthReport(lightExposure: lightResult)
         
         await MainActor.run {
             self.sleepAnalysis = sleepResult
