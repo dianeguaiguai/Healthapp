@@ -10,6 +10,7 @@ struct PersistedHealthKitSleepData: Codable {
     let quality: String // "Excellent", "Good", "Fair", "Poor", "Very Poor"
     let wakeTime: Date? // Wake time if available
     let bedtime: Date? // Bedtime if available
+    let efficiency: Double? // Sleep continuity (0...1), optional for backward compatibility
     let timestamp: Date // When this data was stored
     
     var dateKey: String {
@@ -115,14 +116,20 @@ class HealthKitManager: ObservableObject {
     @Published var sleepTrend: SleepTrend = .neutral
     @Published var dailySleepData: [DailySleepRecord] = [] // New: Store daily sleep data for the past 7 days
     
-    // Store HealthKit sleep samples for weekly statistics recalculation
+    // Store HealthKit sleep samples for weekly statistics recalculation.
+    // `actualSleepSamples` = asleep-only samples.
+    // `allSleepCategorySamples` = asleep + inBed + awake samples.
     private var actualSleepSamples: [HKCategorySample] = []
+    private var allSleepCategorySamples: [HKCategorySample] = []
     
     // Persisted HealthKit sleep data (hours and quality only)
     private var persistedHealthKitSleepData: [String: PersistedHealthKitSleepData] = [:] // [dateKey: data]
     private let persistedSleepDataKey = "persistedHealthKitSleepData.v1"
     private let persistedSleepDataMaxDays = 90 // Keep 90 days of persisted data
     
+    // Persisted flag: true once we've confirmed HealthKit read access at least once
+    private let healthKitAccessConfirmedKey = "healthKitAccessConfirmed.v1"
+
     // Anchored query for incremental sleep data updates
     private let sleepQueryAnchorKey = "sleepQueryAnchor.v1"
     private var sleepQueryAnchor: HKQueryAnchor? {
@@ -995,8 +1002,13 @@ class HealthKitManager: ObservableObject {
         lastSleepDataSyncTime = nil
         lastWorkoutDataSyncTime = nil
 
-        // Load data if we're authorized
-        if authorizationStatus == .sharingAuthorized {
+        // Load data if we're authorized.
+        // NOTE: iOS always returns .notDetermined for HK read types — even after the user
+        // grants access — so we cannot rely on authorizationStatus for the fast path.
+        // Instead, we persist a flag the first time testActualDataAccess succeeds.
+        let confirmedPreviously = UserDefaults.standard.bool(forKey: healthKitAccessConfirmedKey)
+        if confirmedPreviously || authorizationStatus == .sharingAuthorized {
+            AppLogger.info("[HEALTHKIT_MANAGER] ✅ Fast path: skipping pre-flight HK query (confirmedPreviously=\(confirmedPreviously))", category: .health)
             loadHealthData()
         } else {
             AppLogger.info("[HEALTHKIT_MANAGER] ⚠️ Not authorized for health data - checking actual access", category: .health)
@@ -1004,7 +1016,8 @@ class HealthKitManager: ObservableObject {
             if let sleepType = HKObjectType.categoryType(forIdentifier: .sleepAnalysis) {
                 testActualDataAccess(for: sleepType) { hasAccess in
                     if hasAccess {
-                        AppLogger.success("[HEALTHKIT_MANAGER] ✅ Confirmed health data access on restart", category: .health)
+                        AppLogger.success("[HEALTHKIT_MANAGER] ✅ Confirmed health data access on restart — persisting flag", category: .health)
+                        UserDefaults.standard.set(true, forKey: self.healthKitAccessConfirmedKey)
                         self.loadHealthData()
                     } else {
                         #if DEBUG
@@ -1334,10 +1347,20 @@ class HealthKitManager: ObservableObject {
                     AppLogger.info("[SLEEP_DATA] 🔄 Updating authorization status to authorized (data access confirmed)", category: .health)
                     self.authorizationStatus = .sharingAuthorized
                 }
-                
+
+                // Fix B: Detect stale anchor (backup restore / HK reset).
+                // If the anchored query returned no new samples AND we have no cached data,
+                // the anchor is almost certainly stale. Clear it and run the full initial query.
+                if samples.isEmpty && self.allSleepCategorySamples.isEmpty {
+                    AppLogger.warning("[SLEEP_DATA] ⚠️ Anchored query returned 0 samples with no existing data — stale anchor detected, falling back to full query", category: .health)
+                    self.sleepQueryAnchor = nil
+                    self.performInitialSleepQuery(sleepType: sleepType, calendar: calendar, now: now)
+                    return
+                }
+
                 // Merge new samples with existing samples
                 // For incremental updates, we need to merge with existing data
-                let existingSamples = self.actualSleepSamples
+                let existingSamples = self.allSleepCategorySamples
                 var mergedSamples = existingSamples
                 
                 // Add new samples (avoid duplicates by checking UUID)
@@ -1358,7 +1381,7 @@ class HealthKitManager: ObservableObject {
                 mergedSamples.sort { $0.startDate < $1.startDate }
                 
                 // Update stored samples
-                self.actualSleepSamples = mergedSamples
+                self.allSleepCategorySamples = mergedSamples
                 
                 let processStartTime = Date()
                 self.processSleepSamples(mergedSamples, calendar: calendar, now: now)
@@ -1388,7 +1411,7 @@ class HealthKitManager: ObservableObject {
             // Process updates in real-time
             DispatchQueue.main.async {
                 guard let self = self else { return }
-                let existingSamples = self.actualSleepSamples
+                let existingSamples = self.allSleepCategorySamples
                 var mergedSamples = existingSamples
                 
                 let existingUUIDs = Set(existingSamples.map { $0.uuid })
@@ -1404,7 +1427,7 @@ class HealthKitManager: ObservableObject {
                 }
                 
                 mergedSamples.sort { $0.startDate < $1.startDate }
-                self.actualSleepSamples = mergedSamples
+                self.allSleepCategorySamples = mergedSamples
                 
                 let calendar = Calendar.current
                 let now = Date()
@@ -1420,6 +1443,9 @@ class HealthKitManager: ObservableObject {
         #if DEBUG
         AppLogger.info("[SLEEP_PROCESSING] 🔄 Processing \(samples.count) sleep samples", category: .health)
         #endif
+
+        // Preserve full sample set so interruption/in-bed metrics are available for efficiency.
+        self.allSleepCategorySamples = samples
 
         // Separate samples by type and analyze their values
         var actualSleepSamples: [HKCategorySample] = []
@@ -1784,6 +1810,52 @@ class HealthKitManager: ObservableObject {
         }
         
         return totalTime
+    }
+    
+    private func sampleOverlapsWindow(_ sample: HKCategorySample, start: Date, end: Date) -> Bool {
+        sample.endDate > start && sample.startDate < end
+    }
+    
+    private func isInBedSample(_ sample: HKCategorySample) -> Bool {
+        sample.value == HKCategoryValueSleepAnalysis.inBed.rawValue
+    }
+    
+    private func isAwakeSample(_ sample: HKCategorySample) -> Bool {
+        sample.value == HKCategoryValueSleepAnalysis.awake.rawValue
+    }
+    
+    private func calculateDailySleepEfficiency(
+        allSamples: [HKCategorySample],
+        sessionStart: Date,
+        sessionEnd: Date,
+        actualSleepDuration: TimeInterval
+    ) -> Double? {
+        guard actualSleepDuration > 0 else { return nil }
+        
+        let overlapping = allSamples.filter { sampleOverlapsWindow($0, start: sessionStart, end: sessionEnd) }
+        
+        // Preferred path: direct in-bed data from HealthKit.
+        let inBedIntervals = overlapping
+            .filter { isInBedSample($0) }
+            .map { (start: max($0.startDate, sessionStart), end: min($0.endDate, sessionEnd)) }
+            .filter { $0.end > $0.start }
+        let inBedDuration = calculateUnionOfIntervals(intervals: inBedIntervals)
+        if inBedDuration > 0 {
+            return min(1.0, max(0.0, actualSleepDuration / inBedDuration))
+        }
+        
+        // Fallback path: derive continuity from interruption windows (awake segments).
+        let awakeIntervals = overlapping
+            .filter { isAwakeSample($0) }
+            .map { (start: max($0.startDate, sessionStart), end: min($0.endDate, sessionEnd)) }
+            .filter { $0.end > $0.start }
+        let awakeDuration = calculateUnionOfIntervals(intervals: awakeIntervals)
+        if awakeDuration > 0 {
+            let estimatedInBed = actualSleepDuration + awakeDuration
+            return min(1.0, max(0.0, actualSleepDuration / estimatedInBed))
+        }
+        
+        return nil
     }
 
     /// Calculate per-day deep/REM sleep percentages from staged sleep samples.
@@ -2250,10 +2322,16 @@ class HealthKitManager: ObservableObject {
                         intervals: samplesForDate.map { (start: $0.startDate, end: $0.endDate) }
                     )
                     let sortedSamples = samplesForDate.sorted { $0.startDate < $1.startDate }
+                    let dailyEfficiency = calculateDailySleepEfficiency(
+                        allSamples: allSleepCategorySamples,
+                        sessionStart: sortedSamples.first?.startDate ?? dayStart,
+                        sessionEnd: sortedSamples.last?.endDate ?? dayStart,
+                        actualSleepDuration: dailyTotal
+                    )
                     let hoursSlept = dailyTotal / 3600.0
                     let quality = calculateSleepQualityFromHours(hoursSlept)
                     persistHealthKitSleepData(date: dayStart, durationHours: hoursSlept, quality: quality,
-                                             wakeTime: sortedSamples.last?.endDate, bedtime: sortedSamples.first?.startDate)
+                                             wakeTime: sortedSamples.last?.endDate, bedtime: sortedSamples.first?.startDate, efficiency: dailyEfficiency)
                 }
 
                 dayRecord = DailySleepRecord(
@@ -2278,6 +2356,12 @@ class HealthKitManager: ObservableObject {
                 let sortedSamples = samplesForDate.sorted { $0.startDate < $1.startDate }
                 let bedtime = sortedSamples.first?.startDate
                 let wakeTime = sortedSamples.last?.endDate
+                let dailyEfficiency = calculateDailySleepEfficiency(
+                    allSamples: allSleepCategorySamples,
+                    sessionStart: bedtime ?? dayStart,
+                    sessionEnd: wakeTime ?? dayStart,
+                    actualSleepDuration: dailyTotal
+                )
 
                 let hoursSlept = dailyTotal / 3600.0
                 let quality = calculateSleepQualityFromHours(hoursSlept)
@@ -2286,14 +2370,14 @@ class HealthKitManager: ObservableObject {
                     totalSleepDuration: dailyTotal
                 )
 
-                persistHealthKitSleepData(date: dayStart, durationHours: hoursSlept, quality: quality, wakeTime: wakeTime, bedtime: bedtime)
+                persistHealthKitSleepData(date: dayStart, durationHours: hoursSlept, quality: quality, wakeTime: wakeTime, bedtime: bedtime, efficiency: dailyEfficiency)
 
                 dayRecord = DailySleepRecord(
                     date: dayStart,
                     duration: dailyTotal,
                     bedtime: bedtime,
                     wakeTime: wakeTime,
-                    efficiency: nil,
+                    efficiency: dailyEfficiency,
                     deepSleepPercent: stagePercentages.deep,
                     remSleepPercent: stagePercentages.rem,
                     source: .healthKit
@@ -2314,7 +2398,7 @@ class HealthKitManager: ObservableObject {
                     duration: duration,
                     bedtime: persisted.bedtime,
                     wakeTime: persisted.wakeTime,
-                    efficiency: nil,
+                    efficiency: persisted.efficiency,
                     deepSleepPercent: nil,
                     remSleepPercent: nil,
                     source: .healthKit
@@ -2768,20 +2852,33 @@ class HealthKitManager: ObservableObject {
                 let sortedSamples = samplesForDate.sorted { $0.startDate < $1.startDate }
                 let bedtime = sortedSamples.first?.startDate
                 let wakeTime = sortedSamples.last?.endDate
+                let dailyEfficiency = calculateDailySleepEfficiency(
+                    allSamples: allSamples,
+                    sessionStart: bedtime ?? dayStart,
+                    sessionEnd: wakeTime ?? dayStart,
+                    actualSleepDuration: dailyTotal
+                )
                 
                 // Calculate sleep quality from duration
                 let hoursSlept = dailyTotal / 3600.0
                 let quality = calculateSleepQualityFromHours(hoursSlept)
                 
                 // Persist HealthKit data (hours, quality, and wake times)
-                persistHealthKitSleepData(date: dayStart, durationHours: hoursSlept, quality: quality, wakeTime: wakeTime, bedtime: bedtime)
+                persistHealthKitSleepData(
+                    date: dayStart,
+                    durationHours: hoursSlept,
+                    quality: quality,
+                    wakeTime: wakeTime,
+                    bedtime: bedtime,
+                    efficiency: dailyEfficiency
+                )
 
                 dayRecord = DailySleepRecord(
                     date: dayStart,
                     duration: dailyTotal,
                     bedtime: bedtime,
                     wakeTime: wakeTime,
-                    efficiency: nil, // Can be calculated later if needed
+                    efficiency: dailyEfficiency,
                     deepSleepPercent: calculateDailySleepStagePercentages(samples: samplesForDate, totalSleepDuration: dailyTotal).deep,
                     remSleepPercent: calculateDailySleepStagePercentages(samples: samplesForDate, totalSleepDuration: dailyTotal).rem,
                     source: .healthKit
@@ -2813,7 +2910,7 @@ class HealthKitManager: ObservableObject {
                     duration: duration,
                     bedtime: persisted.bedtime,
                     wakeTime: persisted.wakeTime,
-                    efficiency: nil,
+                    efficiency: persisted.efficiency,
                     deepSleepPercent: nil,
                     remSleepPercent: nil,
                     source: .healthKit
@@ -4357,7 +4454,7 @@ class HealthKitManager: ObservableObject {
     
     /// Persist HealthKit sleep data (hours and quality only)
     /// - Parameter skipCloudKitStorage: If true, skip storing to CloudKit (used during reconstruction from CloudKit)
-    private func persistHealthKitSleepData(date: Date, durationHours: Double, quality: String, wakeTime: Date? = nil, bedtime: Date? = nil, skipCloudKitStorage: Bool = false) {
+    private func persistHealthKitSleepData(date: Date, durationHours: Double, quality: String, wakeTime: Date? = nil, bedtime: Date? = nil, efficiency: Double? = nil, skipCloudKitStorage: Bool = false) {
         let dateKey = formatDateKey(date)
         let persistedData = PersistedHealthKitSleepData(
             date: date,
@@ -4365,6 +4462,7 @@ class HealthKitManager: ObservableObject {
             quality: quality,
             wakeTime: wakeTime,
             bedtime: bedtime,
+            efficiency: efficiency,
             timestamp: Date()
         )
         
@@ -4390,7 +4488,8 @@ class HealthKitManager: ObservableObject {
         
         let wakeTimeStr = wakeTime != nil ? DateFormatterCache.shortTime.string(from: wakeTime!) : "nil"
         let bedtimeStr = bedtime != nil ? DateFormatterCache.shortTime.string(from: bedtime!) : "nil"
-        AppLogger.debug("[SLEEP_PERSISTENCE] 💾 Persisted HealthKit sleep: \(dateKey) - \(String(format: "%.1f", durationHours))h, \(quality), wakeTime: \(wakeTimeStr), bedtime: \(bedtimeStr)", category: .health)
+        let efficiencyStr = efficiency != nil ? "\(Int((efficiency! * 100).rounded()))%" : "nil"
+        AppLogger.debug("[SLEEP_PERSISTENCE] 💾 Persisted HealthKit sleep: \(dateKey) - \(String(format: "%.1f", durationHours))h, \(quality), wakeTime: \(wakeTimeStr), bedtime: \(bedtimeStr), efficiency: \(efficiencyStr)", category: .health)
     }
     
     /// Load persisted HealthKit sleep data from UserDefaults

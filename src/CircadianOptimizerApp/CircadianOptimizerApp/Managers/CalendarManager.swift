@@ -47,6 +47,17 @@ class CalendarManager: ObservableObject {
                 }
             }
             .store(in: &cancellables)
+
+        // Fix C: Eagerly trigger load if EventKit already authorized.
+        // EKEventStore.authorizationStatus is synchronous and doesn't suffer from the
+        // same privacy restriction as HealthKit, so we can read it directly here
+        // without waiting for the PermissionManager notification (which can be missed
+        // if the manager initializes after UIApplication.didBecomeActiveNotification fires).
+        let currentStatus = EKEventStore.authorizationStatus(for: .event)
+        if currentStatus == .fullAccess || currentStatus == .writeOnly {
+            AppLogger.info("[CALENDAR_LOAD] Eagerly loading events on init (status already authorized)", category: .calendar)
+            loadTodayEvents()
+        }
     }
 
     private var cancellables = Set<AnyCancellable>()
@@ -404,7 +415,7 @@ class CalendarManager: ObservableObject {
     // MARK: - Helper Methods
 
     private func buildEventNotes(for focusBlock: FocusBlock) -> String {
-        var notes = "Focus Block - \(focusBlock.tcmPhase)\n\n"
+        var notes = "Focus Block\n\n"
         notes += "Activity: \(focusBlock.type.rawValue)\n"
         notes += "Duration: \(Int(focusBlock.duration / 60)) minutes\n"
 
