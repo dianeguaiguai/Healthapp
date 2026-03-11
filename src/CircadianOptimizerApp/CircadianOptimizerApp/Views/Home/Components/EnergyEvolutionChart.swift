@@ -17,18 +17,19 @@ struct EnergyEvolutionChart: View {
     @State private var lastReloadedAt: Date = .distantPast
     @State private var lastReloadedHour: Int = -1
     private let freshnessWindow: TimeInterval = 30 // seconds to skip redundant reloads
+    @State private var pendingReloadToken: UUID?
+    @State private var loadTaskInProgress = false
+    @Environment(\.isTabVisible) private var isTabVisible
+    @State private var pendingReload = false
     
-    // Y-axis range: 0% - 100% (standard linear scaling: 0-6 → 0-100%)
+    // Y-axis range: 0% - 120% (7.2 anchor: 100% = Realistic Perfect Day, 100-120% = elite zone)
     private let minPercentage: Int = 0
-    private let maxPercentage: Int = 100
+    private let maxPercentage: Int = 120
     private var percentageRange: Int { maxPercentage - minPercentage }
 
-    // Helper to convert raw score to chart percentage using standard linear scaling
-    // ✅ FIX: Standardize to linear (score/6.0)*100 for consistency across all components
+    // Convert raw score using 7.2 anchor + power curve (matches Logbook DailyEnergyMetrics)
     private func scoreToPercentage(_ score: Double) -> Int {
-        // Standard linear mapping: 0-6 → 0-100%
-        // Clamp negative scores to 0% and scores > 6 to 100%
-        return Int(max(0, min(100, (score / 6.0) * 100)))
+        return EnergyScoringEngine.convertEnergyScoreToChartPercentage(score)
     }
     
     @StateObject private var timeUpdateService = TimeUpdateService.shared
@@ -48,14 +49,15 @@ struct EnergyEvolutionChart: View {
             .padding(12)
             .background(cardBackground)
         .onAppear {
-            reloadIfNeeded(force: true) // ensure first paint is fresh
+            AppLogger.debug("[TAB_TRANSITION] EnergyEvolutionChart.onAppear — hourlyScores.count=\(hourlyScores.count) lastReloadedHour=\(lastReloadedHour) pendingReload=\(pendingReload)", category: .performance)
+            reloadIfNeeded(force: hourlyScores.isEmpty) // force only on first load
         }
         .onReceive(NotificationCenter.default.publisher(for: .energyStateUpdated)) { _ in
-            reloadIfNeeded(force: true) // data changed → force refresh
+            scheduleReload() // data changed → debounced force refresh
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("SleepDataUpdated"))) { _ in
             // Refresh when sleep data is updated (manual entry or HealthKit)
-            reloadIfNeeded(force: true)
+            scheduleReload()
         }
         .onReceive(timeUpdateService.minutePublisher) { time in
             // ✅ TIMEZONE FIX: Explicitly use current timezone for hour extraction
@@ -63,20 +65,25 @@ struct EnergyEvolutionChart: View {
             let newHour = calendar.component(.hour, from: time)
             let oldHour = calendar.component(.hour, from: currentTime)
             currentTime = time
-            
+            guard lastReloadedHour != -1 else { return } // Skip initial @Published emission; onAppear owns first load
+
             #if DEBUG
             if newHour != oldHour {
                 let timezone = TimeZone.current
                 AppLogger.debug("🌍 [TIMEZONE] Hour changed from \(oldHour) to \(newHour) in timezone \(timezone.identifier)", category: .energy)
             }
             #endif
-            
+
+            guard isTabVisible else {
+                if newHour != oldHour { pendingReload = true }
+                return
+            }
             // Reload when hour actually changes; otherwise let freshness window handle it
             reloadIfNeeded(force: newHour != oldHour)
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("RecoverySessionStarted"))) { _ in
             // ✅ FIX: Refresh health data when recovery session starts
-            reloadIfNeeded(force: true)
+            scheduleReload()
         }
         .onReceive(NotificationCenter.default.publisher(for: .timezoneDidChange)) { notification in
             // ✅ Refresh energy calculations when timezone changes
@@ -88,7 +95,14 @@ struct EnergyEvolutionChart: View {
         .onReceive(NotificationCenter.default.publisher(for: .energyCalculationShouldRefresh)) { _ in
             // ✅ Refresh when jet lag adaptation progresses
             AppLogger.debug("✈️ [JET_LAG] EnergyEvolutionChart: Energy calculation refresh requested", category: .energy)
-            reloadIfNeeded(force: true)
+            scheduleReload()
+        }
+        .onChange(of: isTabVisible) { _, newValue in
+            AppLogger.debug("[TAB_TRANSITION] EnergyEvolutionChart.isTabVisible → \(newValue) | pendingReload=\(pendingReload) hourlyScores.count=\(hourlyScores.count)", category: .performance)
+            if newValue && pendingReload {
+                pendingReload = false
+                reloadIfNeeded(force: true)
+            }
         }
     }
     
@@ -232,52 +246,52 @@ struct EnergyEvolutionChart: View {
                     let allPoints = hourlyScores.enumerated().map { index, score in
                         let x = width * CGFloat(index) / 24.0
                         let percentage = scoreToPercentage(score)
-                        let normalizedPercentage = CGFloat(percentage) / 100.0
+                        let normalizedPercentage = CGFloat(percentage) / 120.0
                         let y = height - (height * normalizedPercentage)
                         return CGPoint(x: x, y: y)
                     }
                     if allPoints.count >= 2 {
-                        drawCatmullRomSpline(path: &path, points: allPoints, segments: 20)
+                        drawCatmullRomSpline(path: &path, points: allPoints, segments: 8)
                     }
                     return
                 }
-                
+
                 // Draw solid line up to first predicted hour
                 if firstPredictedIndex > 0 {
                     let solidPoints = hourlyScores[0..<firstPredictedIndex].enumerated().map { offset, score in
                         let x = width * CGFloat(offset) / 24.0
                         let percentage = scoreToPercentage(score)
-                        let normalizedPercentage = CGFloat(percentage) / 100.0
+                        let normalizedPercentage = CGFloat(percentage) / 120.0
                         let y = height - (height * normalizedPercentage)
                         return CGPoint(x: x, y: y)
                     }
                     if solidPoints.count >= 2 {
-                        drawCatmullRomSpline(path: &path, points: Array(solidPoints), segments: 20)
+                        drawCatmullRomSpline(path: &path, points: Array(solidPoints), segments: 8)
                     }
                 }
             }
             .stroke(Color.blue, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
-            
+
             // Draw predicted line (dotted gray)
             if hourlyDataSources.contains(.predicted) {
                 Path { path in
                     guard hourlyScores.count >= 2 else { return }
-                    
+
                     // Find first predicted hour
                     guard let firstPredictedIndex = hourlyDataSources.firstIndex(where: { $0 == .predicted }) else { return }
-                    
+
                     // Draw from first predicted hour to end
                     let predictedPoints = hourlyScores[firstPredictedIndex...].enumerated().map { offset, score in
                         let hour = firstPredictedIndex + offset
                         let x = width * CGFloat(hour) / 24.0
                         let percentage = scoreToPercentage(score)
-                        let normalizedPercentage = CGFloat(percentage) / 100.0
+                        let normalizedPercentage = CGFloat(percentage) / 120.0
                         let y = height - (height * normalizedPercentage)
                         return CGPoint(x: x, y: y)
                     }
-                    
+
                     if predictedPoints.count >= 2 {
-                        drawCatmullRomSpline(path: &path, points: Array(predictedPoints), segments: 20)
+                        drawCatmullRomSpline(path: &path, points: Array(predictedPoints), segments: 8)
                     }
                 }
                 .stroke(Color.gray, style: StrokeStyle(
@@ -303,7 +317,7 @@ struct EnergyEvolutionChart: View {
                     // Use hour component to find closest energy score for vertical placement
                     let energyScore = hour < hourlyScores.count ? hourlyScores[hour] : 0.0
                     let percentage = scoreToPercentage(energyScore)
-                    let normalizedPercentage = CGFloat(percentage) / 100.0
+                    let normalizedPercentage = CGFloat(percentage) / 120.0
                     let yPosition = height - (height * normalizedPercentage)
                     
                     Text(ActionType.sleep.emoji)
@@ -325,7 +339,7 @@ struct EnergyEvolutionChart: View {
                 // Use hour component to find closest energy score for vertical placement
                 let energyScore = hour < hourlyScores.count ? hourlyScores[hour] : 0.0
                 let percentage = scoreToPercentage(energyScore)
-                let normalizedPercentage = CGFloat(percentage) / 100.0
+                let normalizedPercentage = CGFloat(percentage) / 120.0
                 let yPosition = height - (height * normalizedPercentage)
                 
                 Text(action.icon)
@@ -586,24 +600,47 @@ struct EnergyEvolutionChart: View {
     // MARK: - Data Loading with Historical Storage and Prediction
     private func loadHourlyScores() {
         Task {
+            // ── ASYNC QUICK PRE-FILL (historical only, no engine calls, off-main) ──────
+            let calendar = Calendar.current
+            let now = Date()
+            let today = calendar.startOfDay(for: now)
+
+            let quickHistorical: [HistoricalEnergyScore] = await withCheckedContinuation { cont in
+                DispatchQueue.global(qos: .userInteractive).async {
+                    cont.resume(returning: HistoricalEnergyScoreManager.shared.getScores(for: today))
+                }
+            }
+
+            // Paint chart immediately with stored history (< 2ms, no main-thread block)
+            await MainActor.run {
+                guard self.hourlyScores.isEmpty else { return }
+                var partial = Array(repeating: 0.0, count: 24)
+                var sources = Array(repeating: EnergyDataSource.predicted, count: 24)
+                for s in quickHistorical where s.hour < 24 {
+                    partial[s.hour] = s.energyScore
+                    sources[s.hour] = .historical
+                }
+                self.hourlyScores = partial
+                self.hourlyDataSources = sources
+                self.isLoading = false
+                AppLogger.debug("[TAB_TRANSITION] ⚡ async pre-fill done: \(quickHistorical.count) historical hours", category: .performance)
+            }
+            // ─────────────────────────────────────────────────────────────────────────
+
             isLoading = true
             var scores: [Double] = []
             var dataSources: [EnergyDataSource] = []
-            
+
             // ✅ TIMEZONE FIX: Explicitly use device's current timezone
-            let calendar = Calendar.current
             let timezone = TimeZone.current
-            let now = Date()
             let currentHour = calendar.component(.hour, from: now)
-            let today = calendar.startOfDay(for: now)
-            
+
             #if DEBUG
             AppLogger.debug("🌍 [TIMEZONE] Loading hourly scores - Timezone: \(timezone.identifier), UTC offset: \(timezone.secondsFromGMT() / 3600)h, Current time: \(now), Current hour: \(currentHour)", category: .energy)
             #endif
-            
-            // Get historical scores for today
-            let historicalManager = HistoricalEnergyScoreManager.shared
-            let todayHistoricalScores = historicalManager.getScores(for: today)
+
+            // Reuse historical scores already fetched off-main above
+            let todayHistoricalScores = quickHistorical
             
             // Get energy scoring engine for predictions
             let energyScoringEngine = EnergyScoringEngineManager.shared.getSharedEngine(
@@ -714,7 +751,28 @@ struct EnergyEvolutionChart: View {
                 hourlyScores = scores
                 hourlyDataSources = dataSources
                 isLoading = false
+                loadTaskInProgress = false
             }
+        }
+    }
+
+    // MARK: - Debounced reload (coalesces rapid-fire notifications into one reload)
+    private func scheduleReload() {
+        guard isTabVisible else {
+            pendingReload = true
+            return
+        }
+        // Skip if data was loaded recently (prevents energyStateUpdated → reload → energyStateUpdated loop)
+        let isFresh = Date().timeIntervalSince(lastReloadedAt) < freshnessWindow
+        guard !isFresh else {
+            AppLogger.debug("[TAB_TRANSITION] EnergyEvolutionChart.scheduleReload() → SKIP (fresh)", category: .performance)
+            return
+        }
+        let token = UUID()
+        pendingReloadToken = token
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            guard pendingReloadToken == token else { return }
+            reloadIfNeeded(force: true)
         }
     }
 
@@ -725,7 +783,7 @@ struct EnergyEvolutionChart: View {
         let timezone = TimeZone.current
         let now = Date()
         let hour = calendar.component(.hour, from: now)
-        
+
         #if DEBUG
         if force {
             AppLogger.debug("🌍 [TIMEZONE] reloadIfNeeded (force) - Timezone: \(timezone.identifier), Current hour: \(hour)", category: .energy)
@@ -734,19 +792,30 @@ struct EnergyEvolutionChart: View {
 
         if !force {
             let isSameHour = hour == lastReloadedHour
-            let isFresh = now.timeIntervalSince(lastReloadedAt) < freshnessWindow
-            if isSameHour && isFresh {
+            if isSameHour {
+                AppLogger.debug("[TAB_TRANSITION] EnergyEvolutionChart → SKIP (same hour, \(Int(now.timeIntervalSince(lastReloadedAt)))s old)", category: .performance)
                 return
             }
+            AppLogger.debug("[TAB_TRANSITION] EnergyEvolutionChart → RELOAD (hour changed, \(Int(now.timeIntervalSince(lastReloadedAt)))s old)", category: .performance)
+        } else {
+            AppLogger.debug("[TAB_TRANSITION] EnergyEvolutionChart → RELOAD forced (force=true, lastHour=\(lastReloadedHour)→\(hour))", category: .performance)
         }
 
         // ✅ PERFORMANCE FIX: Only update what's necessary
         // Update health data and actions less frequently to reduce background work
+        let syncStart = Date()
         updateHealthData()
         loadActions()
-        
+        AppLogger.debug("[TAB_TRANSITION] updateHealthData+loadActions = \(String(format: "%.1f", Date().timeIntervalSince(syncStart)*1000))ms on main thread", category: .performance)
+
         // Only reload hourly scores if hour changed or forced
         if force || hour != lastReloadedHour {
+            guard !loadTaskInProgress else {
+                AppLogger.debug("[TAB_TRANSITION] EnergyEvolutionChart → SKIP (task in progress)", category: .performance)
+                return
+            }
+            AppLogger.debug("[TAB_TRANSITION] → spawning loadHourlyScores() Task (force=\(force) hourChanged=\(hour != lastReloadedHour))", category: .performance)
+            loadTaskInProgress = true
             loadHourlyScores()
         }
 
