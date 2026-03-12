@@ -109,6 +109,14 @@ class RecoveryTrackingService: ObservableObject {
             learnFromRecoverySession(recoveryHistory[index])
 
             AppLogger.info("Recorded recovery completion: \(actualDuration/60) minutes, effectiveness: \(effectivenessRating ?? -1)", category: .recovery)
+
+            // Notify all views (Home FABs, Logbook, EnergyChart) so they update immediately.
+            NotificationCenter.default.post(name: Notification.Name("RecoverySessionCompleted"), object: nil)
+
+            // Invalidate energy cache — recovery changes the score
+            Task { @MainActor in
+                PerformanceOptimizedUnifiedEnergyService.shared.invalidateCache()
+            }
         }
     }
 

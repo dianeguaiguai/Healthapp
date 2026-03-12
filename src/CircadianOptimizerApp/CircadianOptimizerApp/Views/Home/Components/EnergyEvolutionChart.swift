@@ -82,7 +82,9 @@ struct EnergyEvolutionChart: View {
             reloadIfNeeded(force: newHour != oldHour)
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("RecoverySessionStarted"))) { _ in
-            // ✅ FIX: Refresh health data when recovery session starts
+            scheduleReload()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("RecoverySessionCompleted"))) { _ in
             scheduleReload()
         }
         .onReceive(NotificationCenter.default.publisher(for: .timezoneDidChange)) { notification in

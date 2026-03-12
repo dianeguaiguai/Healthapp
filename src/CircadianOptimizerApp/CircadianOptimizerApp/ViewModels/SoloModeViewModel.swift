@@ -37,7 +37,7 @@ class SoloModeViewModel: ObservableObject {
                     let calendar = Calendar.current
                     let today = Date()
                     let weekStart = calendar.date(from: calendar.dateComponents([.yearForWeekOfYear, .weekOfYear], from: today)) ?? today
-                    
+
                     // Check if current week includes today
                     if calendar.isDate(weekData.startDate, inSameDayAs: weekStart) {
                         // Refresh current week data to recalculate work energy
@@ -45,6 +45,12 @@ class SoloModeViewModel: ObservableObject {
                     }
                 }
             }
+            .store(in: &cancellables)
+
+        // Immediately refresh when a recovery session ends
+        NotificationCenter.default.publisher(for: Notification.Name("RecoverySessionCompleted"))
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.loadCurrentWeekData() }
             .store(in: &cancellables)
     }
     

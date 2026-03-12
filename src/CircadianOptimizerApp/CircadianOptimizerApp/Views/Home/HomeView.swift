@@ -23,6 +23,7 @@ struct HomeView: View {
 
     @StateObject private var timeUpdateService = TimeUpdateService.shared
     @State private var showingEnergyPlayback = false
+    @State private var scrollStopWorkItem: DispatchWorkItem?
 
     init(
         locationManager: LocationManager,
@@ -82,25 +83,21 @@ struct HomeView: View {
                 // Content based on selected section
                 ScrollView {
                     VStack(spacing: Spacing.md) {
-                        // iOS 26 Scroll Detection
+                        // Scroll detection — debounced to avoid per-pixel animation spam
                         GeometryReader { geometry in
                             Color.clear
                                 .frame(height: 1)
-                                .onAppear {
-                                    // Initial state
-                                    isScrolling = false
-                                }
+                                .onAppear { isScrolling = false }
                                 .onChange(of: geometry.frame(in: .global).minY) { oldValue, newValue in
-                                    withAnimation(.easeOut(duration: 0.2)) {
-                                        isScrolling = abs(newValue - oldValue) > 1
+                                    guard abs(newValue - oldValue) > 1 else { return }
+                                    if !isScrolling { isScrolling = true }
+                                    // Cancel any pending stop and reschedule
+                                    scrollStopWorkItem?.cancel()
+                                    let work = DispatchWorkItem {
+                                        withAnimation(.easeOut(duration: 0.2)) { isScrolling = false }
                                     }
-
-                                    // Auto-hide after scroll stops
-                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                                        withAnimation(.easeOut(duration: 0.2)) {
-                                            isScrolling = false
-                                        }
-                                    }
+                                    scrollStopWorkItem = work
+                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
                                 }
                         }
                         .frame(height: 1)
