@@ -16,12 +16,14 @@ struct HabitatHeroCard: View {
     @State private var lastUpdateHour: Int = -1
     @State private var lastCacheInvalidationTime: Date = .distantPast
     @State private var localRefreshInProgress = false
+    @State private var pendingEnergyRefresh = false
     @StateObject private var timeUpdateService = TimeUpdateService.shared
     @StateObject private var performanceService = PerformanceOptimizedUnifiedEnergyService.shared
-    
+    @Environment(\.isTabVisible) private var isTabVisible
+
     // ✅ PERFORMANCE: Animation control - pause when view is off-screen
     @State private var isAnimating = true
-    @State private var cloudOpacityAnimation: Double = 0.6
+    @State private var cloudBreathing = false
     
     // MARK: - Legacy Dependencies (for backward compatibility)
     @EnvironmentObject var energyScoringEngine: EnergyScoringEngine
@@ -70,15 +72,18 @@ struct HabitatHeroCard: View {
             RoundedRectangle(cornerRadius: 32, style: .continuous)
                 .strokeBorder(Color.white.opacity(0.2), lineWidth: 1)
         )
-        .shadow(color: Color.black.opacity(0.15), radius: 20, x: 0, y: 10)
+        .shadow(color: Color.black.opacity(0.12), radius: 8, x: 0, y: 4)
         // ✅ PERFORMANCE: Conditional animation - only animate when view is visible
         .animation(isAnimating ? .easeInOut(duration: 1.2) : nil, value: snapshot.timeOfDay)
         .animation(isAnimating ? .easeInOut(duration: 1.0) : nil, value: snapshot.weather?.condition)
         // MARK: - Refresh Triggers (migrated from HealthBarCard)
         .task {
+            guard lastUpdateHour == -1 else { return }
             await refreshData()
         }
         .onReceive(timeUpdateService.minutePublisher) { time in
+            guard isTabVisible else { return }
+            guard lastUpdateHour != -1 else { return } // Skip initial @Published emission; .task owns first load
             // Refresh when hour changes to keep data current
             let currentHour = Calendar.current.component(.hour, from: time)
             if currentHour != lastUpdateHour {
@@ -88,6 +93,8 @@ struct HabitatHeroCard: View {
             }
         }
         .onReceive(energyScoringEngine.$cacheInvalidationTrigger) { _ in
+            guard isTabVisible else { pendingEnergyRefresh = true; return }
+            guard lastUpdateHour != -1 else { return } // Skip initial @Published emission; .task owns first load
             // EMERGENCY FIX: Debounce cache invalidation to prevent cascade
             let now = Date()
             guard now.timeIntervalSince(lastCacheInvalidationTime) > 2.0 else {
@@ -97,7 +104,7 @@ struct HabitatHeroCard: View {
             lastCacheInvalidationTime = now
 
             AppLogger.info("🟢 [ENERGY_CACHE] [HabitatHeroCard] Received cache invalidation trigger → Refreshing energy score", category: .energy)
-            
+
             // Force refresh when cache is invalidated (keeps synchronized with EnergyNowCard)
             lastUpdateHour = -1
             Task {
@@ -105,18 +112,28 @@ struct HabitatHeroCard: View {
             }
         }
         .onChange(of: energyDisplayMode) { _, _ in
+            guard isTabVisible else { return }
             // Invalidate cache when display mode changes
             lastUpdateHour = -1
             Task {
                 await refreshData()
             }
         }
-        // ✅ PERFORMANCE: Pause animations when view disappears (e.g., scrolling away)
-        .onAppear {
-            isAnimating = true
-        }
-        .onDisappear {
-            isAnimating = false
+        // ✅ PERFORMANCE: Pause animations when tab is not visible
+        .onChange(of: isTabVisible) { _, newValue in
+            if newValue {
+                isAnimating = true
+                let currentHour = Calendar.current.component(.hour, from: Date())
+                let willRefresh = currentHour != lastUpdateHour || pendingEnergyRefresh
+                AppLogger.debug("[TAB_TRANSITION] HabitatHeroCard.isTabVisible → true | lastHour=\(lastUpdateHour) currentHour=\(currentHour) pendingEnergyRefresh=\(pendingEnergyRefresh) → willRefresh=\(willRefresh)", category: .performance)
+                if willRefresh {
+                    pendingEnergyRefresh = false
+                    Task { await refreshData() }
+                }
+            } else {
+                withAnimation(.none) { cloudBreathing = false }
+                isAnimating = false
+            }
         }
     }
 
@@ -194,18 +211,20 @@ struct HabitatHeroCard: View {
         Group {
             if let weather = snapshot.weather,
                weather.condition == .rainy,
-               snapshot.timeOfDay != .night {
+               snapshot.timeOfDay != .night,
+               isTabVisible {
                 RainParticleView()
             }
         }
         .allowsHitTesting(false)
     }
-    
+
     private var snowLayer: some View {
         Group {
             if let weather = snapshot.weather,
                weather.isSnowing,  // Use actual snow detection from WeatherKit
-               snapshot.timeOfDay != .night {
+               snapshot.timeOfDay != .night,
+               isTabVisible {
                 SnowParticleView()
             }
         }
@@ -218,34 +237,24 @@ struct HabitatHeroCard: View {
                 GeometryReader { geometry in
                     ZStack {
                         let cloudOpacity = cloudOpacityForWeather
-                        // ✅ PERFORMANCE: Simplified to single cloud with static position + opacity animation only
-                        // This reduces CPU usage by ~40% compared to two animated clouds
+                        // ✅ PERFORMANCE: Use .animation modifier so Core Animation drives the loop
+                        // without SwiftUI re-evaluating HabitatHeroCard body at 60 FPS
                         cloudShape
-                            .fill(Color.white.opacity(cloudOpacity * cloudOpacityAnimation))
+                            .fill(Color.white.opacity(cloudOpacity))
+                            .opacity(cloudBreathing ? 0.8 : 0.6)
+                            .animation(
+                                isAnimating
+                                    ? .easeInOut(duration: 4.0).repeatForever(autoreverses: true)
+                                    : .none,
+                                value: cloudBreathing
+                            )
                             .frame(width: geometry.size.width * 0.5, height: 70)
                             .offset(x: geometry.size.width * 0.05, y: 70)
-                            .onAppear {
-                                if isAnimating {
-                                    // Start opacity animation
-                                    withAnimation(.easeInOut(duration: 4.0).repeatForever(autoreverses: true)) {
-                                        cloudOpacityAnimation = 0.8
-                                    }
-                                }
-                            }
-                            .onChange(of: isAnimating) { _, newValue in
-                                if newValue {
-                                    // Resume animation
-                                    withAnimation(.easeInOut(duration: 4.0).repeatForever(autoreverses: true)) {
-                                        cloudOpacityAnimation = 0.8
-                                    }
-                                } else {
-                                    // Pause animation (set to static value)
-                                    cloudOpacityAnimation = 0.6
-                                }
-                            }
+                            .onAppear { cloudBreathing = isAnimating }
+                            .onChange(of: isAnimating) { _, newValue in cloudBreathing = newValue }
                     }
                 }
-                .compositingGroup() // Batch cloud rendering
+                // .compositingGroup() removed: forces offscreen texture on every animated frame
             }
         }
         .allowsHitTesting(false)
@@ -565,13 +574,17 @@ struct HabitatHeroCard: View {
     
     /// ✅ PERFORMANCE OPTIMIZED: Rate-limited refresh with centralized state management
     private func refreshData() async {
-        // ✅ FIX: Prevent concurrent refresh calls
-        await MainActor.run {
-            guard !localRefreshInProgress else {
-                AppLogger.debug("HabitatHero refresh already in progress (local check), skipping", category: .energy)
-                return
-            }
+        let refreshStart = Date()
+        AppLogger.debug("[TAB_TRANSITION] HabitatHeroCard.refreshData() START", category: .performance)
+        // ✅ FIX: Prevent concurrent refresh calls (return-value pattern actually stops the function)
+        let canProceed = await MainActor.run { () -> Bool in
+            guard !localRefreshInProgress else { return false }
             localRefreshInProgress = true
+            return true
+        }
+        guard canProceed else {
+            AppLogger.debug("[TAB_TRANSITION] HabitatHeroCard.refreshData() SKIPPED (already in progress)", category: .performance)
+            return
         }
         
         defer {
@@ -581,8 +594,8 @@ struct HabitatHeroCard: View {
         }
         
         // Centralized state also handles isRefreshing
-        guard !appState.energyState.isCalculating else {
-            AppLogger.debug("HabitatHero refresh already in progress (centralized state), skipping", category: .energy)
+        guard !performanceService.isCalculating else {
+            AppLogger.debug("HabitatHero refresh already in progress, skipping", category: .energy)
             return
         }
 
@@ -608,13 +621,16 @@ struct HabitatHeroCard: View {
                 AppLogger.info("✅ [ENERGY_CACHE] [HabitatHeroCard] Energy score refreshed → Score: \(String(format: "%.2f", appState.energyState.currentEnergyScore)) (\(self.energyPercentage)%)", category: .energy)
             }
 
+            let preWidget = Date()
             // Update widget (also rate limited)
             await performanceService.updateWidgetData()
+            AppLogger.debug("[TAB_TRANSITION] updateWidgetData() = \(String(format: "%.0f", Date().timeIntervalSince(preWidget)*1000))ms", category: .performance)
 
         } catch {
             // Rate limiting or other error - centralized state provides fallback
             AppLogger.debug("⏳ HabitatHero refresh rate limited or failed: \(error)", category: .energy)
         }
+        AppLogger.debug("[TAB_TRANSITION] HabitatHeroCard.refreshData() END — total \(String(format: "%.0f", Date().timeIntervalSince(refreshStart)*1000))ms", category: .performance)
     }
     
     // MARK: - Helpers
