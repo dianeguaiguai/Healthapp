@@ -762,15 +762,17 @@ struct EnergyEvolutionChart: View {
             pendingReload = true
             return
         }
-        // Skip if data was loaded recently (prevents energyStateUpdated → reload → energyStateUpdated loop)
-        let isFresh = Date().timeIntervalSince(lastReloadedAt) < freshnessWindow
-        guard !isFresh else {
-            AppLogger.debug("[TAB_TRANSITION] EnergyEvolutionChart.scheduleReload() → SKIP (fresh)", category: .performance)
-            return
-        }
+        // Rate-limit to prevent energyStateUpdated → reload → energyStateUpdated loops.
+        // But don't silently drop: defer the reload to when the freshness window expires
+        // so the chart always catches up after new data arrives.
+        let age = Date().timeIntervalSince(lastReloadedAt)
+        let delay: TimeInterval = age < freshnessWindow
+            ? (freshnessWindow - age + 0.1)   // deferred: fire just after window expires
+            : 0.3                             // immediate: normal debounce
+        AppLogger.debug("[TAB_TRANSITION] EnergyEvolutionChart.scheduleReload() → delay=\(String(format: "%.1f", delay))s (age=\(Int(age))s)", category: .performance)
         let token = UUID()
         pendingReloadToken = token
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
             guard pendingReloadToken == token else { return }
             reloadIfNeeded(force: true)
         }
