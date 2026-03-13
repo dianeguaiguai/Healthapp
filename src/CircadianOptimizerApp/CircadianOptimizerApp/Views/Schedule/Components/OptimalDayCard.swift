@@ -14,9 +14,11 @@ struct OptimalDayCard: View {
     @ObservedObject private var calendarManager = CalendarManager.shared
     
     @State private var showingApplyConfirmation = false
+    @State private var snapshotPlanForSheet: TodayComposedPlan?
     @State private var editingActivity: ResolvedActivity?
     @State private var editingCalendarEvent: CalendarEventEnvelope?
     @State private var planRefreshToken: Int = 0
+    @State private var cachedPlan: TodayComposedPlan?
     
     private let todayPlanComposer = TodayPlanComposer()
     
@@ -37,10 +39,12 @@ struct OptimalDayCard: View {
             .shadow(color: Color.black.opacity(0.08), radius: 8, y: 2)
             .animation(.spring(response: 0.3, dampingFraction: 0.8), value: scheduleManager.isExpanded)
             .sheet(isPresented: $showingApplyConfirmation) {
-                ApplyTemplateSheet(
-                    scheduleManager: scheduleManager,
-                    focusBlockManager: focusBlockManager
-                )
+                if let plan = snapshotPlanForSheet {
+                    ApplyTemplateSheet(
+                        composedPlan: plan,
+                        focusBlockManager: focusBlockManager
+                    )
+                }
             }
             .sheet(item: $editingActivity, onDismiss: {
                 planRefreshToken += 1
@@ -55,6 +59,11 @@ struct OptimalDayCard: View {
             }) { event in
                 CalendarEventOverrideSheet(event: event)
             }
+            .onAppear { refreshComposedPlan() }
+            .onChange(of: planRefreshToken) { refreshComposedPlan() }
+            .onReceive(calendarManager.$todayEvents) { _ in refreshComposedPlan() }
+            .onReceive(focusBlockManager.$focusBlocks) { _ in refreshComposedPlan() }
+            .onReceive(scheduleManager.$optimizedSchedule) { _ in refreshComposedPlan() }
         }
     }
     
@@ -118,7 +127,12 @@ struct OptimalDayCard: View {
     
     private var scheduleGrid: some View {
         VStack(alignment: .leading, spacing: 8) {
-            let plan = composedPlan
+            let plan = cachedPlan ?? todayPlanComposer.compose(
+                schedule: scheduleManager.optimizedSchedule,
+                todayEvents: calendarManager.todayEvents,
+                focusBlocks: focusBlockManager.focusBlocks,
+                now: Date()
+            )
             let activities = plan.resolvedActivities
             let timelineRows = mergedTimelineRows(from: plan)
             let unscheduled = activities.filter { $0.status == .unscheduled }
@@ -406,6 +420,15 @@ struct OptimalDayCard: View {
         return "\(format(startHour, startMinute))-\(format(endHour, endMinute))"
     }
     
+    private func refreshComposedPlan() {
+        cachedPlan = todayPlanComposer.compose(
+            schedule: scheduleManager.optimizedSchedule,
+            todayEvents: calendarManager.todayEvents,
+            focusBlocks: focusBlockManager.focusBlocks,
+            now: Date()
+        )
+    }
+
     private var composedPlan: TodayComposedPlan {
         _ = planRefreshToken
         return todayPlanComposer.compose(
@@ -422,6 +445,7 @@ struct OptimalDayCard: View {
         HStack(spacing: 12) {
             // Apply to Today button
             Button(action: {
+                snapshotPlanForSheet = composedPlan
                 showingApplyConfirmation = true
                 HapticManager.shared.impact(style: .medium)
             }) {
@@ -506,7 +530,7 @@ private struct ResolvedActivity: Identifiable {
     }
 }
 
-private struct TodayComposedPlan {
+fileprivate struct TodayComposedPlan {
     let resolvedActivities: [ResolvedActivity]
     let calendarEvents: [CalendarEventEnvelope]
     let todayFocusBlocks: [FocusBlock]
@@ -1497,17 +1521,14 @@ struct SchedulableActivity: Identifiable {
 }
 
 struct ApplyTemplateSheet: View {
-    @ObservedObject var scheduleManager: OptimizedScheduleManager
+    fileprivate let composedPlan: TodayComposedPlan
     @ObservedObject var focusBlockManager: FocusBlockManager
-    @ObservedObject private var calendarManager = CalendarManager.shared
     @Environment(\.dismiss) var dismiss
-    
+
     @State private var selectedActivities: Set<UUID> = []
     @State private var isApplying = false
     @State private var schedulableActivities: [SchedulableActivity] = []
     @State private var appliedSignatures: Set<String> = []
-
-    private let todayPlanComposer = TodayPlanComposer()
 
     var body: some View {
         NavigationView {
@@ -1605,21 +1626,15 @@ struct ApplyTemplateSheet: View {
     
     // MARK: - Build Schedulable Activities
 
-    /// Returns activities to show in the Apply sheet, using compose() so times match the template view.
-    /// Filters: past, fixed life commitments, no focusBlockType, already-covered by focus blocks.
+    /// Returns activities to show in the Apply sheet, using the already-composed plan snapshot
+    /// from the main view to ensure times are identical. Filters: past, fixed life commitments,
+    /// no focusBlockType, already-covered by focus blocks.
     private func buildSchedulableActivities() -> [SchedulableActivity] {
-        let composed = todayPlanComposer.compose(
-            schedule: scheduleManager.optimizedSchedule,
-            todayEvents: calendarManager.todayEvents,
-            focusBlocks: focusBlockManager.focusBlocks,
-            now: Date()
-        )
-
         let now = Date()
         let calendar = Calendar.current
         let currentMinuteOfDay = (calendar.component(.hour, from: now) * 60) + calendar.component(.minute, from: now)
 
-        let mapped: [SchedulableActivity] = composed.resolvedActivities.compactMap { activity -> SchedulableActivity? in
+        return composedPlan.resolvedActivities.compactMap { activity -> SchedulableActivity? in
             // Skip activities with no resolved time slot (truly unschedulable today)
             guard activity.status != .unscheduled else { return nil }
             // Only activities that can become focus blocks
@@ -1640,9 +1655,7 @@ struct ApplyTemplateSheet: View {
                 durationMinutes: activity.durationMinutes,
                 isTimeShifted: activity.status == .moved
             )
-        }
-
-        return mapped.sorted { $0.adjustedStartMinute < $1.adjustedStartMinute }
+        }.sorted { $0.adjustedStartMinute < $1.adjustedStartMinute }
     }
     
     // MARK: - UI Components

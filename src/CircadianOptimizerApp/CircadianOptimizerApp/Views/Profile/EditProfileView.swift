@@ -187,7 +187,7 @@ struct EditProfileView: View {
             }
         }
     }
-
+    
     private func saveProfile() {
         prefs.userName = name
         

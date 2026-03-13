@@ -320,178 +320,10 @@ struct SettingsModal: View {
                         .padding(.horizontal, 24)
                     }
 
-                    // About Section
-                    VStack(alignment: .leading, spacing: 16) {
-                        Text("About")
-                            .font(.headline)
-                            .padding(.horizontal, 24)
-
-                        VStack(spacing: 8) {
-                            SettingsRow(
-                                icon: "info.circle.fill",
-                                title: "App Version",
-                                subtitle: "1.0.0 (Build 1)",
-                                showChevron: false
-                            )
-
-                            SettingsRow(
-                                icon: "questionmark.circle.fill",
-                                title: "Help & Support",
-                                subtitle: "Get help and contact us"
-                            ) {
-                                Button(action: {
-                                    HapticManager.shared.impact(style: .light)
-                                    if let url = URL(string: "mailto:support@circadianoptimizer.com") {
-                                        UIApplication.shared.open(url)
-                                    }
-                                }) {
-                                    Image(systemName: "chevron.right")
-                                        .foregroundColor(.secondary)
-                                        .font(.caption)
-                                }
-                            }
-
-                            SettingsRow(
-                                icon: "shield.fill",
-                                title: "Privacy Policy",
-                                subtitle: "How we protect your data"
-                            ) {
-                                Button(action: {
-                                    HapticManager.shared.impact(style: .light)
-                                    showingPrivacyPolicy = true
-                                }) {
-                                    Image(systemName: "chevron.right")
-                                        .foregroundColor(.secondary)
-                                        .font(.caption)
-                                }
-                            }
-
-                            SettingsRow(
-                                icon: "doc.text.fill",
-                                title: "Terms of Service",
-                                subtitle: "App terms and conditions"
-                            ) {
-                                Button(action: {
-                                    HapticManager.shared.impact(style: .light)
-                                    showingTermsOfService = true
-                                }) {
-                                    Image(systemName: "chevron.right")
-                                        .foregroundColor(.secondary)
-                                        .font(.caption)
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 24)
-                    }
-
-
-                    // Data Management Section
-                    VStack(alignment: .leading, spacing: 16) {
-                        Text("Data Management")
-                            .font(.headline)
-                            .padding(.horizontal, 24)
-
-                        VStack(spacing: 8) {
-                            SettingsRow(
-                                icon: "chart.line.uptrend.xyaxis.circle.fill",
-                                title: "Energy Profile",
-                                subtitle: "View your personal energy patterns",
-                                titleColor: .purple
-                            ) {
-                                Button(action: {
-                                    HapticManager.shared.impact(style: .light)
-                                    showingEnergyDebug = true
-                                }) {
-                                    Image(systemName: "chevron.right")
-                                        .foregroundColor(.secondary)
-                                        .font(.caption)
-                                }
-                            }
-
-                            SettingsRow(
-                                icon: "arrow.up.doc.fill",
-                                title: "Export Data",
-                                subtitle: "Download your data",
-                                titleColor: .blue
-                            ) {
-                                Button(action: {
-                                    HapticManager.shared.impact(style: .light)
-                                    exportUserData()
-                                }) {
-                                    Image(systemName: "chevron.right")
-                                        .foregroundColor(.secondary)
-                                        .font(.caption)
-                                }
-                            }
-
-                            SettingsRow(
-                                icon: "trash.fill",
-                                title: "Delete All Data",
-                                subtitle: "Permanently remove all data",
-                                titleColor: .red
-                            ) {
-                                Button(action: {
-                                    HapticManager.shared.impact(style: .medium)
-                                    showDeleteDataAlert()
-                                }) {
-                                    Image(systemName: "chevron.right")
-                                        .foregroundColor(.secondary)
-                                        .font(.caption)
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 24)
-                    }
-
-                    // Developer Section (Debug builds only)
-                    #if DEBUG
-                    VStack(alignment: .leading, spacing: 16) {
-                        Text("Developer")
-                            .font(.headline)
-                            .padding(.horizontal, 24)
-
-                        VStack(spacing: 8) {
-
-                            SettingsRow(
-                                icon: "bug.fill",
-                                title: "Debug Menu",
-                                subtitle: "Notification testing & system debugging"
-                            ) {
-                                Button(action: {
-                                    HapticManager.shared.impact(style: .light)
-                                    showingDebugMenu = true
-                                }) {
-                                    Image(systemName: "chevron.right")
-                                        .foregroundColor(.secondary)
-                                        .font(.caption)
-                                }
-                            }
-
-                            SettingsRow(
-                                icon: "flame.fill",
-                                title: "Reset Onboarding",
-                                subtitle: "Test new permission flow"
-                            ) {
-                                Button(action: {
-                                    HapticManager.shared.impact(style: .light)
-                                    // Reset onboarding flags
-                                    UserDefaults.standard.removeObject(forKey: "hasCompletedOnboarding")
-                                    UserDefaults.standard.removeObject(forKey: "hasCompletedPermissionFlowV2")
-                                }) {
-                                    Image(systemName: "chevron.right")
-                                        .foregroundColor(.secondary)
-                                        .font(.caption)
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 24)
-                    }
-                    #endif
                 }
                 .padding(.vertical, 24)
                 .padding(.bottom, 32)
             }
-            .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
@@ -573,6 +405,24 @@ struct SettingsModal: View {
         case .manual:
             return "Manual • Wake: \(wakeTimeStr) • Sleep: \(sleepTimeStr)"
         }
+    }
+    
+    private func getAppDisplayName() -> String {
+        if let displayName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String,
+           !displayName.isEmpty {
+            return displayName
+        }
+        if let bundleName = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String,
+           !bundleName.isEmpty {
+            return bundleName
+        }
+        return "Circadian Optimizer"
+    }
+    
+    private func getAppVersionString() -> String {
+        let version = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.0.0"
+        let build = (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String) ?? "1"
+        return "\(version) (Build \(build))"
     }
 
     private func getLocationStatusDescription() -> String {
@@ -698,6 +548,146 @@ struct SettingsModal: View {
         HapticManager.shared.notification(type: .success)
     }
 
+    private func showDeleteDataAlert() {
+        AppLogger.debug("Delete data alert would appear here", category: .preferences)
+        HapticManager.shared.notification(type: .warning)
+    }
+}
+
+// MARK: - Data Modal
+struct DataSettingsModal: View {
+    @Environment(\.dismiss) var dismiss
+    let focusBlockManager: FocusBlockManager
+    let energyScoringEngine: EnergyScoringEngine
+    let energyProfileManager: EnergyDataManager
+    
+    @State private var showingEnergyDebug = false
+    @State private var showingDebugMenu = false
+    
+    var body: some View {
+        NavigationView {
+            ScrollView {
+                VStack(spacing: 24) {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text("Data")
+                            .font(.headline)
+                            .padding(.horizontal, 24)
+                        
+                        VStack(spacing: 8) {
+                            SettingsRow(
+                                icon: "chart.line.uptrend.xyaxis.circle.fill",
+                                title: "Energy Profile",
+                                subtitle: "View your personal energy patterns",
+                                titleColor: .purple
+                            ) {
+                                Button(action: {
+                                    HapticManager.shared.impact(style: .light)
+                                    showingEnergyDebug = true
+                                }) {
+                                    Image(systemName: "chevron.right")
+                                        .foregroundColor(.secondary)
+                                        .font(.caption)
+                                }
+                            }
+                            
+                            SettingsRow(
+                                icon: "arrow.up.doc.fill",
+                                title: "Export Data",
+                                subtitle: "Download your data",
+                                titleColor: .blue
+                            ) {
+                                Button(action: {
+                                    HapticManager.shared.impact(style: .light)
+                                    exportUserData()
+                                }) {
+                                    Image(systemName: "chevron.right")
+                                        .foregroundColor(.secondary)
+                                        .font(.caption)
+                                }
+                            }
+                            
+                            SettingsRow(
+                                icon: "trash.fill",
+                                title: "Delete All Data",
+                                subtitle: "Permanently remove all data",
+                                titleColor: .red
+                            ) {
+                                Button(action: {
+                                    HapticManager.shared.impact(style: .medium)
+                                    showDeleteDataAlert()
+                                }) {
+                                    Image(systemName: "chevron.right")
+                                        .foregroundColor(.secondary)
+                                        .font(.caption)
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 24)
+                    }
+                    
+                    #if DEBUG
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text("Developer")
+                            .font(.headline)
+                            .padding(.horizontal, 24)
+                        
+                        VStack(spacing: 8) {
+                            SettingsRow(
+                                icon: "bug.fill",
+                                title: "Debug Menu",
+                                subtitle: "Notification testing & system debugging"
+                            ) {
+                                Button(action: {
+                                    HapticManager.shared.impact(style: .light)
+                                    showingDebugMenu = true
+                                }) {
+                                    Image(systemName: "chevron.right")
+                                        .foregroundColor(.secondary)
+                                        .font(.caption)
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 24)
+                    }
+                    #endif
+                }
+                .padding(.vertical, 24)
+                .padding(.bottom, 32)
+            }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Done") { dismiss() }
+                }
+            }
+            .sheet(isPresented: $showingDebugMenu) {
+                DebugMenuView()
+            }
+            .sheet(isPresented: $showingEnergyDebug) {
+                NavigationView {
+                    EnergyDebugView(
+                        focusBlockManager: focusBlockManager,
+                        energyScoringEngine: energyScoringEngine,
+                        energyProfileManager: energyProfileManager
+                    )
+                    .navigationBarItems(trailing: Button("Done") {
+                        showingEnergyDebug = false
+                    })
+                }
+            }
+        }
+    }
+    
+    private func exportUserData() {
+        let exportData = [
+            "focusBlocks": "User focus blocks data",
+            "preferences": "User preferences data",
+            "exported": DateFormatterCache.iso8601.string(from: Date())
+        ]
+        AppLogger.info("Exporting user data: \(exportData)", category: .preferences)
+        HapticManager.shared.notification(type: .success)
+    }
+    
     private func showDeleteDataAlert() {
         AppLogger.debug("Delete data alert would appear here", category: .preferences)
         HapticManager.shared.notification(type: .warning)
