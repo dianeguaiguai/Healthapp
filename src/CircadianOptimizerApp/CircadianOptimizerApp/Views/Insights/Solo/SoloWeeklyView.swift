@@ -54,70 +54,41 @@ struct SoloWeeklyView: View {
     private var weekAtGlanceSection: some View {
         Group {
             if let weekData = viewModel.weekData {
-                VStack(spacing: 16) {
+                VStack(spacing: 12) {
                     // Header
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Your Week at a Glance")
-                                .font(.system(size: 24, weight: .bold))
+                                .font(.system(size: 20, weight: .bold))
                                 .foregroundColor(.primary)
                                 .lineLimit(1)
-                            
+
                             Text(dateRangeString(from: weekData.startDate, to: weekData.endDate))
-                                .font(.system(size: 14))
+                                .font(.system(size: 13))
                                 .foregroundColor(.secondary)
                         }
-                        
                         Spacer()
                     }
-                    
-                    // Combined scrollable view with graph and date boxes aligned
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        // ✅ FIX: Use exact, consistent calculations that work across all screen sizes
-                        // Chart constants - must match WeekContinuousCurveCanvas exactly
-                        let chartPaddingLeading: CGFloat = 40
-                        let chartPaddingTrailing: CGFloat = 20
-                        let numberOfDays: CGFloat = 7 // Chart always uses 7 days
-                        let totalPadding = chartPaddingLeading + chartPaddingTrailing // 60
-                        
-                        // ✅ FIX: Calculate graph width robustly for all screen sizes
-                        // Use screen width as base but ensure minimum readable width
-                        // Account for container padding (24 on each side = 48 total)
-                        let screenWidth = UIScreen.main.bounds.width
-                        let containerPadding: CGFloat = 48 // 24 padding on each side from parent
-                        let availableWidth = screenWidth - containerPadding
-                        
-                        // Desired day width for readability
-                        let desiredDayWidth: CGFloat = 120
-                        let calculatedWidth = CGFloat(weekData.days.count) * desiredDayWidth
-                        
-                        // Use the larger of: calculated width or available width, but ensure minimum
-                        let minGraphWidth: CGFloat = 840
-                        let graphWidth = max(minGraphWidth, max(calculatedWidth, availableWidth))
-                        
-                        // Chart width is 50% of graphWidth
-                        let chartWidth = graphWidth * 0.5
-                        
-                        // Calculate chart dimensions - these must match WeekContinuousCurveCanvas calculations exactly
-                        // Use the same formula: size.width - padding.leading - padding.trailing
+
+                    // Chart + day cards — fills available width, no horizontal scroll.
+                    // GeometryReader measures the exact content width so chart columns
+                    // and day-card slots use identical widths (no overflow, no gaps).
+                    GeometryReader { geo in
+                        let chartWidth = geo.size.width
+                        let chartPaddingLeading: CGFloat = 40  // must match WeekContinuousCurveCanvas padding.leading
+                        let chartPaddingTrailing: CGFloat = 20 // must match WeekContinuousCurveCanvas padding.trailing
                         let chartContentWidth = chartWidth - chartPaddingLeading - chartPaddingTrailing
-                        let dayWidth = chartContentWidth / numberOfDays
-                        
-                        VStack(spacing: 0) {
-                            // Week curve - use 50% width
+                        let dayCount = CGFloat(max(1, weekData.days.count))
+                        let dayWidth = chartContentWidth / dayCount
+
+                        VStack(spacing: 6) {
                             WeekContinuousCurveCanvas(weekData: weekData)
-                                .frame(width: chartWidth)
-                            
-                            // Week summary cards - align with chart day centers using exact same calculations
-                            // Chart day centers: padding.leading + (chartContentWidth / 7) * (dayIndex + 0.5)
-                            // Card centers: chartPaddingLeading + dayWidth * (dayIndex + 0.5)
-                            // Since dayWidth = chartContentWidth / 7, these match exactly
+                                .frame(width: chartWidth, height: 100)
+
                             HStack(spacing: 0) {
-                                // Leading padding - exactly matches chart padding (40)
                                 Color.clear
                                     .frame(width: chartPaddingLeading)
-                                
-                                // Date boxes - each exactly matches day width in chart
+
                                 ForEach(Array(weekData.days.enumerated()), id: \.offset) { index, day in
                                     DaySummaryCard(
                                         day: day,
@@ -128,31 +99,21 @@ struct SoloWeeklyView: View {
                                             }
                                         }
                                     )
-                                    .frame(width: dayWidth, alignment: .center) // Explicit center alignment
+                                    .frame(width: dayWidth)
                                 }
-                                
-                                // Trailing padding - exactly matches chart padding (20)
+
                                 Color.clear
                                     .frame(width: chartPaddingTrailing)
                             }
-                            .frame(width: chartWidth, alignment: .leading) // Explicit leading alignment - matches chart width
+                            .frame(width: chartWidth, alignment: .leading)
                         }
                     }
+                    .frame(height: 162) // canvas(100) + spacing(6) + day cards(~56)
                 }
-                .padding(24)
-                .frame(maxHeight: 250) // Card height is 50% of original (~438px → ~219px, using 250px for better fit)
-                .background(
-                    LinearGradient(
-                        colors: [
-                            Color(red: 0.95, green: 0.97, blue: 1.0),
-                            Color(red: 0.98, green: 0.95, blue: 1.0)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
+                .padding(16)
+                .background(Color(.systemBackground).opacity(0.7))
                 .cornerRadius(24)
-                .shadow(color: Color.purple.opacity(0.15), radius: 12, y: 4)
+                .shadow(color: .black.opacity(0.05), radius: 8, y: 2)
             } else {
                 ProgressView("Loading week data...")
                     .frame(height: 200)
@@ -188,20 +149,11 @@ struct SoloWeeklyView: View {
             .frame(height: calculateCardHeight(availableHeight: UIScreen.main.bounds.height * 0.6))
         }
         .padding(24)
-        .background(
-            LinearGradient(
-                colors: [
-                    Color(red: 0.95, green: 0.97, blue: 1.0),
-                    Color(red: 0.98, green: 0.95, blue: 1.0)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        )
+        .background(Color(.systemBackground).opacity(0.7))
         .cornerRadius(24)
-        .shadow(color: Color.purple.opacity(0.15), radius: 12, y: 4)
+        .shadow(color: .black.opacity(0.05), radius: 8, y: 2)
     }
-    
+
     // Helper function to calculate dynamic card height
     private func calculateCardHeight(availableHeight: CGFloat) -> CGFloat {
         // Account for header, padding, and spacing
@@ -289,24 +241,15 @@ struct SoloWeeklyView: View {
                     emoji: "📊",
                     title: "Week Average",
                     value: daysWithData.isEmpty ? "No Data" : "\(weekAverage)%",
-                    subtitle: "Work Energy",
+                    subtitle: "Focus Energy",
                     color: .purple
                 )
             }
         }
         .padding(24)
-        .background(
-            LinearGradient(
-                colors: [
-                    Color(red: 1.0, green: 0.98, blue: 0.93),
-                    Color(red: 0.99, green: 0.95, blue: 0.87)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        )
+        .background(Color(.systemBackground).opacity(0.7))
         .cornerRadius(24)
-        .shadow(color: Color(red: 0.96, green: 0.62, blue: 0.04).opacity(0.2), radius: 12, y: 4)
+        .shadow(color: .black.opacity(0.05), radius: 8, y: 2)
     }
     
     // MARK: - Helpers

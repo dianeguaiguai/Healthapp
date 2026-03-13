@@ -35,7 +35,7 @@ struct DaySummaryCard: View {
                 Text(day.day)
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundColor(isSelected ? .white : .primary)
-                
+
                 // Circle ring showing Work Energy
                 ZStack {
                     // Background ring
@@ -45,7 +45,7 @@ struct DaySummaryCard: View {
                             lineWidth: 3
                         )
                         .frame(width: 25, height: 25)
-                    
+
                     // Progress ring
                     Circle()
                         .trim(from: 0, to: CGFloat(workEnergyPercentage) / 100.0)
@@ -55,14 +55,14 @@ struct DaySummaryCard: View {
                         )
                         .frame(width: 25, height: 25)
                         .rotationEffect(.degrees(-90))
-                    
+
                     // Percentage text
                     Text("\(workEnergyPercentage)%")
                         .font(.system(size: 8, weight: .bold))
                         .foregroundColor(isSelected ? .white : .primary)
                 }
             }
-            .frame(width: 40)
+            .frame(maxWidth: .infinity)
             .padding(.vertical, 6)
             .background(
                 RoundedRectangle(cornerRadius: 6)

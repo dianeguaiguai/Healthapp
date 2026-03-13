@@ -6,13 +6,18 @@
 //
 
 import SwiftUI
+import EventKit
 
 struct OptimalDayCard: View {
     @ObservedObject var scheduleManager = OptimizedScheduleManager.shared
     @ObservedObject var focusBlockManager: FocusBlockManager
+    @ObservedObject private var calendarManager = CalendarManager.shared
     
     @State private var showingApplyConfirmation = false
-    @State private var showingEditTemplate = false
+    @State private var editingActivity: ResolvedActivity?
+    @State private var planRefreshToken: Int = 0
+    
+    private let todayPlanComposer = TodayPlanComposer()
     
     var body: some View {
         if scheduleManager.hasSchedule {
@@ -36,8 +41,13 @@ struct OptimalDayCard: View {
                     focusBlockManager: focusBlockManager
                 )
             }
-            .sheet(isPresented: $showingEditTemplate) {
-                EditTemplateSheet(focusBlockManager: focusBlockManager)
+            .sheet(item: $editingActivity, onDismiss: {
+                planRefreshToken += 1
+            }) { activity in
+                InlineActivityEditorSheet(
+                    activity: activity,
+                    scheduleManager: scheduleManager
+                )
             }
         }
     }
@@ -66,10 +76,6 @@ struct OptimalDayCard: View {
                     Text("My Optimal Day")
                         .font(.headline)
                         .foregroundColor(.primary)
-                    
-                    Text("Based on your circadian rhythm")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
                 }
                 
                 Spacer()
@@ -106,10 +112,12 @@ struct OptimalDayCard: View {
     
     private var scheduleGrid: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // Group activities by time period
-            let activities = scheduleManager.optimizedSchedule?.sortedActivities ?? []
+            let plan = composedPlan
+            let activities = plan.resolvedActivities
+            let timelineRows = mergedTimelineRows(from: plan)
+            let unscheduled = activities.filter { $0.status == .unscheduled }
             
-            if activities.isEmpty {
+            if timelineRows.isEmpty && unscheduled.isEmpty {
                 Text("No schedule set up yet")
                     .font(.subheadline)
                     .foregroundColor(.secondary)
@@ -117,41 +125,49 @@ struct OptimalDayCard: View {
                     .padding()
             } else {
                 // Early morning activities (before 5 AM)
-                let earlyMorning = activities.filter { $0.optimizedStartHour < 5 }
+                let earlyMorning = timelineRows.filter { $0.startHour < 5 }
                 if !earlyMorning.isEmpty {
                     sectionHeader("EARLY MORNING")
-                    ForEach(earlyMorning) { activity in
-                        activityRow(activity)
+                    ForEach(earlyMorning) { row in
+                        timelineRow(row)
                     }
                 }
                 
                 // Morning activities (5 AM - 12 PM)
-                let morning = activities.filter { $0.optimizedStartHour >= 5 && $0.optimizedStartHour < 12 }
+                let morning = timelineRows.filter { $0.startHour >= 5 && $0.startHour < 12 }
                 if !morning.isEmpty {
                     sectionHeader("MORNING")
                         .padding(.top, earlyMorning.isEmpty ? 0 : 8)
-                    ForEach(morning) { activity in
-                        activityRow(activity)
+                    ForEach(morning) { row in
+                        timelineRow(row)
                     }
                 }
                 
                 // Afternoon activities (12 PM - 5 PM)
-                let afternoon = activities.filter { $0.optimizedStartHour >= 12 && $0.optimizedStartHour < 17 }
+                let afternoon = timelineRows.filter { $0.startHour >= 12 && $0.startHour < 17 }
                 if !afternoon.isEmpty {
                     sectionHeader("AFTERNOON")
                         .padding(.top, 8)
-                    ForEach(afternoon) { activity in
-                        activityRow(activity)
+                    ForEach(afternoon) { row in
+                        timelineRow(row)
                     }
                 }
                 
                 // Evening activities (5 PM+)
-                let evening = activities.filter { $0.optimizedStartHour >= 17 }
+                let evening = timelineRows.filter { $0.startHour >= 17 }
                 if !evening.isEmpty {
                     sectionHeader("EVENING")
                         .padding(.top, 8)
-                    ForEach(evening) { activity in
-                        activityRow(activity)
+                    ForEach(evening) { row in
+                        timelineRow(row)
+                    }
+                }
+
+                if !unscheduled.isEmpty {
+                    sectionHeader("UNSCHEDULED")
+                        .padding(.top, 8)
+                    ForEach(unscheduled) { activity in
+                        editableActivityRow(activity)
                     }
                 }
             }
@@ -165,35 +181,203 @@ struct OptimalDayCard: View {
             .foregroundColor(.secondary)
     }
     
-    private func activityRow(_ activity: SavedOptimizedActivity) -> some View {
+    private func activityRow(_ activity: ResolvedActivity) -> some View {
         HStack(spacing: 12) {
             // Time
-            Text(activity.formattedTimeRange)
+            Text(activity.displayTimeRange)
                 .font(.caption)
                 .foregroundColor(.secondary)
-                .frame(width: 70, alignment: .leading)
+                .frame(width: 98, alignment: .leading)
             
             // Activity pill
             HStack(spacing: 6) {
                 Image(systemName: activity.icon)
                     .font(.system(size: 12))
-                Text(activity.displayName)
-                    .font(.subheadline)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(activity.displayName)
+                        .font(.subheadline)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 
-                if activity.isFixed {
+                if activity.status == .conflict {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 11))
+                        .foregroundColor(.orange)
+                } else if activity.status == .locked {
                     Image(systemName: "lock.fill")
                         .font(.system(size: 10))
                         .foregroundColor(.secondary)
+                } else if activity.status == .moved {
+                    Image(systemName: activity.source == .calendarLock ? "calendar.badge.exclamationmark" : "arrow.right.circle.fill")
+                        .font(.system(size: 11))
+                        .foregroundColor(.orange)
+                } else if activity.status == .unscheduled {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .font(.system(size: 11))
+                        .foregroundColor(.red)
                 }
             }
-            .foregroundColor(activity.color)
+            .foregroundColor(activity.status == .unscheduled ? .gray : activity.color)
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
-            .background(activity.color.opacity(0.1))
+            .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
+            .background((activity.status == .unscheduled ? Color.gray : activity.color).opacity(0.1))
             .cornerRadius(8)
             
             Spacer()
         }
+    }
+    
+    private func calendarRow(_ event: CalendarEventEnvelope) -> some View {
+        HStack(spacing: 12) {
+            Text(formatCalendarEventRange(start: event.start, end: event.end))
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .frame(width: 98, alignment: .leading)
+
+            HStack(spacing: 6) {
+                Image(systemName: "calendar")
+                    .font(.system(size: 12))
+                Text(event.title)
+                    .font(.subheadline)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 10))
+                    .foregroundColor(.secondary)
+            }
+            .foregroundColor(calendarColor(for: event.category))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
+            .background(calendarColor(for: event.category).opacity(0.1))
+            .cornerRadius(8)
+
+            Spacer()
+        }
+    }
+    
+    private func calendarColor(for category: CalendarEventCategory) -> Color {
+        switch category {
+        case .deepWork: return .blue
+        case .meeting: return .indigo
+        case .admin: return .orange
+        case .learning: return .green
+        case .exercise: return .pink
+        case .recovery: return .mint
+        case .familyPersonal, .childcare: return .teal
+        case .commute: return .gray
+        case .ignore, .unknown: return .secondary
+        }
+    }
+    
+    private func timelineRow(_ row: TimelineRow) -> some View {
+        switch row.kind {
+        case .calendar(let event):
+            return AnyView(calendarRow(event))
+        case .activity(let activity):
+            return AnyView(editableActivityRow(activity))
+        case .focusBlock(let block):
+            return AnyView(focusBlockRow(block))
+        }
+    }
+
+    private func focusBlockRow(_ block: FocusBlock) -> some View {
+        let endTime = block.startTime.addingTimeInterval(block.duration)
+        let startHour = Calendar.current.component(.hour, from: block.startTime)
+        let startMinute = Calendar.current.component(.minute, from: block.startTime)
+        let endHour = Calendar.current.component(.hour, from: endTime)
+        let endMinute = Calendar.current.component(.minute, from: endTime)
+        let timeRange = String(format: "%02d:%02d-%02d:%02d", startHour, startMinute, endHour, endMinute)
+
+        return HStack(spacing: 12) {
+            Text(timeRange)
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .frame(width: 98, alignment: .leading)
+
+            HStack(spacing: 6) {
+                Image(systemName: block.type.icon)
+                    .font(.system(size: 12))
+                Text(block.title)
+                    .font(.subheadline)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "checkmark.seal.fill")
+                    .font(.system(size: 10))
+                    .foregroundColor(.secondary)
+            }
+            .foregroundColor(block.type.color)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
+            .background(block.type.color.opacity(0.15))
+            .cornerRadius(8)
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    .strokeBorder(block.type.color.opacity(0.4), lineWidth: 1)
+            )
+
+            Spacer()
+        }
+    }
+
+    private func editableActivityRow(_ activity: ResolvedActivity) -> some View {
+        Button(action: {
+            editingActivity = activity
+            HapticManager.shared.impact(style: .light)
+        }) {
+            activityRow(activity)
+        }
+        .buttonStyle(.plain)
+    }
+    
+    private func mergedTimelineRows(from plan: TodayComposedPlan) -> [TimelineRow] {
+        var rows: [TimelineRow] = []
+        rows.append(contentsOf: plan.calendarEvents.map { TimelineRow(kind: .calendar($0)) })
+        // Show today's existing focus blocks explicitly — priority: calendar > focus blocks > template activities.
+        rows.append(contentsOf: plan.todayFocusBlocks
+            .filter { $0.status != .completed }
+            .map { TimelineRow(kind: .focusBlock($0)) }
+        )
+        rows.append(contentsOf: plan.resolvedActivities.compactMap { activity in
+            guard activity.status != .unscheduled, activity.resolvedStartMinute != nil else { return nil }
+            return TimelineRow(kind: .activity(activity))
+        })
+        return rows.sorted { lhs, rhs in
+            if lhs.startSortMinutes == rhs.startSortMinutes {
+                // Priority at tie: calendar > focus block > template activity
+                if case .calendar = lhs.kind { return true }
+                if case .calendar = rhs.kind { return false }
+                if case .focusBlock = lhs.kind, case .activity = rhs.kind { return true }
+                if case .activity = lhs.kind, case .focusBlock = rhs.kind { return false }
+            }
+            return lhs.startSortMinutes < rhs.startSortMinutes
+        }
+    }
+    
+    private func formatCalendarEventRange(start: Date, end: Date) -> String {
+        let startHour = Calendar.current.component(.hour, from: start)
+        let startMinute = Calendar.current.component(.minute, from: start)
+        let endHour = Calendar.current.component(.hour, from: end)
+        let endMinute = Calendar.current.component(.minute, from: end)
+        
+        func format(_ hour: Int, _ minute: Int) -> String {
+            return String(format: "%02d:%02d", hour, minute)
+        }
+        
+        return "\(format(startHour, startMinute))-\(format(endHour, endMinute))"
+    }
+    
+    private var composedPlan: TodayComposedPlan {
+        _ = planRefreshToken
+        return todayPlanComposer.compose(
+            schedule: scheduleManager.optimizedSchedule,
+            todayEvents: calendarManager.todayEvents,
+            focusBlocks: focusBlockManager.focusBlocks,
+            now: Date()
+        )
     }
     
     // MARK: - Action Buttons
@@ -220,22 +404,855 @@ struct OptimalDayCard: View {
             
             // Edit Template button
             Button(action: {
-                showingEditTemplate = true
                 HapticManager.shared.impact(style: .light)
             }) {
                 HStack(spacing: 6) {
-                    Image(systemName: "pencil")
-                    Text("Edit")
+                    Image(systemName: "hand.tap")
+                    Text("Tap blocks to edit")
                 }
                 .font(.subheadline)
                 .fontWeight(.medium)
                 .foregroundColor(.blue)
-                .frame(width: 80)
+                .frame(width: 160)
                 .padding(.vertical, 12)
                 .background(Color.blue.opacity(0.1))
                 .cornerRadius(10)
             }
+            .disabled(true)
         }
+    }
+}
+
+// MARK: - Derived Today Plan Models
+
+private enum ResolvedActivityStatus {
+    case scheduled
+    case moved
+    case unscheduled
+    case locked
+    case conflict  // Fixed activity whose preferred slot overlaps a calendar event or focus block
+}
+
+private enum ResolvedActivitySource {
+    case template
+    case pastTimeLock
+    case calendarLock
+    case focusBlockLock
+}
+
+private struct ResolvedActivity: Identifiable {
+    let id: UUID
+    let templateActivity: SavedOptimizedActivity
+    let resolvedStartMinute: Int?
+    let durationMinutes: Int
+    let status: ResolvedActivityStatus
+    let reason: String
+    let source: ResolvedActivitySource
+    let resolvedType: OnboardingActivityType?
+
+    var displayName: String { resolvedType?.displayName ?? templateActivity.displayName }
+    var icon: String { resolvedType?.icon ?? templateActivity.icon }
+    var color: Color { resolvedType?.color ?? templateActivity.color }
+    var focusBlockType: FocusBlockType? { resolvedType?.toFocusBlockType() ?? templateActivity.focusBlockType }
+    var resolvedStartHour: Int? { resolvedStartMinute.map { $0 / 60 } }
+
+    var displayTimeRange: String {
+        guard let startMinute = resolvedStartMinute else { return "No available slot" }
+        let endMinute = (startMinute + durationMinutes) % (24 * 60)
+
+        func formatMinute(_ totalMinutes: Int) -> String {
+            let hour = (totalMinutes / 60) % 24
+            let minute = totalMinutes % 60
+            return String(format: "%02d:%02d", hour, minute)
+        }
+
+        return "\(formatMinute(startMinute))-\(formatMinute(endMinute))"
+    }
+}
+
+private struct TodayComposedPlan {
+    let resolvedActivities: [ResolvedActivity]
+    let calendarEvents: [CalendarEventEnvelope]
+    let todayFocusBlocks: [FocusBlock]
+}
+
+private enum TimelineRowKind {
+    case calendar(CalendarEventEnvelope)
+    case activity(ResolvedActivity)
+    case focusBlock(FocusBlock)
+}
+
+private struct TimelineRow: Identifiable {
+    let kind: TimelineRowKind
+    
+    var id: String {
+        switch kind {
+        case .calendar(let event):
+            return "calendar-\(event.id)"
+        case .activity(let activity):
+            return "activity-\(activity.id.uuidString)"
+        case .focusBlock(let block):
+            return "focusblock-\(block.id.uuidString)"
+        }
+    }
+
+    var startHour: Int {
+        switch kind {
+        case .calendar(let event):
+            return Calendar.current.component(.hour, from: event.start)
+        case .activity(let activity):
+            return activity.resolvedStartHour ?? 99
+        case .focusBlock(let block):
+            return Calendar.current.component(.hour, from: block.startTime)
+        }
+    }
+
+    var startSortMinutes: Int {
+        switch kind {
+        case .calendar(let event):
+            let hour = Calendar.current.component(.hour, from: event.start)
+            let minute = Calendar.current.component(.minute, from: event.start)
+            return (hour * 60) + minute
+        case .activity(let activity):
+            return activity.resolvedStartMinute ?? (99 * 60)
+        case .focusBlock(let block):
+            let hour = Calendar.current.component(.hour, from: block.startTime)
+            let minute = Calendar.current.component(.minute, from: block.startTime)
+            return (hour * 60) + minute
+        }
+    }
+}
+
+private enum CalendarEventCategory: String, Codable {
+    case deepWork
+    case meeting
+    case admin
+    case learning
+    case exercise
+    case recovery
+    case familyPersonal
+    case commute
+    case childcare
+    case ignore
+    case unknown
+}
+
+private struct CalendarEventEnvelope: Identifiable {
+    let id: String
+    let eventId: String
+    let title: String
+    let start: Date
+    let end: Date
+    let isAllDay: Bool
+    let calendarId: String
+    let calendarTitle: String
+    let sourceId: String
+    let sourceTitle: String
+    let isSubscribedLike: Bool
+    let isHolidayLike: Bool
+    let isIgnored: Bool
+    let category: CalendarEventCategory
+    let confidence: Double
+    let reasons: [String]
+}
+
+private enum CalendarOverrideDecision: String, Codable {
+    case include
+    case ignore
+}
+
+private struct CalendarOverrideStore: Codable {
+    var calendarDecisions: [String: CalendarOverrideDecision] = [:]
+    var titlePatternDecisions: [String: CalendarOverrideDecision] = [:]
+    var categoryDecisions: [CalendarEventCategory: CalendarOverrideDecision] = [:]
+}
+
+private struct CalendarOverrideRegistry {
+    private static let key = "calendarOverrideRegistry.v1"
+    
+    private var store: CalendarOverrideStore
+    
+    init() {
+        if let data = UserDefaults.standard.data(forKey: Self.key),
+           let decoded = try? JSONDecoder().decode(CalendarOverrideStore.self, from: data) {
+            self.store = decoded
+        } else {
+            self.store = CalendarOverrideStore()
+        }
+    }
+    
+    func decision(
+        calendarId: String,
+        title: String,
+        category: CalendarEventCategory
+    ) -> CalendarOverrideDecision? {
+        if let calendarDecision = store.calendarDecisions[calendarId] {
+            return calendarDecision
+        }
+        
+        let lowerTitle = title.lowercased()
+        for (pattern, decision) in store.titlePatternDecisions {
+            if lowerTitle.contains(pattern.lowercased()) {
+                return decision
+            }
+        }
+        
+        return store.categoryDecisions[category]
+    }
+    
+    // Hook methods for future UI controls.
+    mutating func setCalendarDecision(_ decision: CalendarOverrideDecision?, for calendarId: String) {
+        store.calendarDecisions[calendarId] = decision
+        persist()
+    }
+    
+    mutating func setTitlePatternDecision(_ decision: CalendarOverrideDecision?, pattern: String) {
+        store.titlePatternDecisions[pattern] = decision
+        persist()
+    }
+    
+    mutating func setCategoryDecision(_ decision: CalendarOverrideDecision?, category: CalendarEventCategory) {
+        store.categoryDecisions[category] = decision
+        persist()
+    }
+    
+    private func persist() {
+        if let encoded = try? JSONEncoder().encode(store) {
+            UserDefaults.standard.set(encoded, forKey: Self.key)
+        }
+    }
+}
+
+private struct TodayActivityOverride: Codable {
+    let typeRawValue: String
+    let startMinute: Int
+    let durationMinutes: Int
+    
+    var type: OnboardingActivityType? {
+        OnboardingActivityType(rawValue: typeRawValue)
+    }
+}
+
+private struct TodayActivityOverrideRegistry {
+    private static let key = "todayActivityOverrides.v1"
+    
+    private func dateKey(for date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar.current
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: date)
+    }
+    
+    func overrides(for date: Date) -> [String: TodayActivityOverride] {
+        guard let data = UserDefaults.standard.data(forKey: Self.key),
+              let decoded = try? JSONDecoder().decode([String: [String: TodayActivityOverride]].self, from: data)
+        else { return [:] }
+        return decoded[dateKey(for: date)] ?? [:]
+    }
+    
+    func setOverride(activityId: UUID, date: Date, override: TodayActivityOverride) {
+        var decoded: [String: [String: TodayActivityOverride]] = [:]
+        if let data = UserDefaults.standard.data(forKey: Self.key),
+           let existing = try? JSONDecoder().decode([String: [String: TodayActivityOverride]].self, from: data) {
+            decoded = existing
+        }
+        let keyForDate = dateKey(for: date)
+        var map = decoded[keyForDate] ?? [:]
+        map[activityId.uuidString] = override
+        decoded[keyForDate] = map
+        if let encoded = try? JSONEncoder().encode(decoded) {
+            UserDefaults.standard.set(encoded, forKey: Self.key)
+        }
+    }
+}
+
+// MARK: - Today Plan Composer
+
+private struct TodayPlanComposer {
+    func compose(
+        schedule: SavedOptimizedSchedule?,
+        todayEvents: [EKEvent],
+        focusBlocks: [FocusBlock],
+        now: Date
+    ) -> TodayComposedPlan {
+        guard let schedule else {
+            let cal = Calendar.current
+            let todayBlocks = focusBlocks.filter { cal.isDateInToday($0.startTime) }
+            return TodayComposedPlan(resolvedActivities: [], calendarEvents: [], todayFocusBlocks: todayBlocks)
+        }
+
+        let calendar = Calendar.current
+        let todayFocusBlocks = focusBlocks.filter { calendar.isDateInToday($0.startTime) }
+        let slotMinutes = 30
+        let minutesPerDay = 24 * 60
+        let slotsPerDay = minutesPerDay / slotMinutes
+        let activityOverrides = TodayActivityOverrideRegistry().overrides(for: now)
+        let earliestSchedulableMinute = roundUpToSlotBoundary(
+            minuteOfDay(now, calendar: calendar),
+            slotMinutes: slotMinutes
+        )
+
+        var lockedSources: [Int: Set<ResolvedActivitySource>] = [:]
+        let overrideRegistry = CalendarOverrideRegistry()
+
+        // Lock past slots to avoid "today plan" suggesting already-missed slots.
+        let earliestSlot = min(slotsPerDay, max(0, earliestSchedulableMinute / slotMinutes))
+        if earliestSlot > 0 {
+            for slot in 0..<earliestSlot {
+                lockedSources[slot, default: []].insert(.pastTimeLock)
+            }
+        }
+
+        let normalizedEvents = normalizeCalendarEvents(todayEvents, overrideRegistry: overrideRegistry)
+        let visibleCalendarEvents = deduplicateVisibleEvents(
+            normalizedEvents.filter { !$0.isIgnored && !$0.isAllDay }
+        )
+
+        // Calendar locks: include only non-ignored, time-specific commitments at 30-min precision.
+        for event in visibleCalendarEvents {
+            let startMinute = minuteOfDay(event.start, calendar: calendar)
+            let endMinute = max(startMinute + slotMinutes, minuteOfDay(event.end, calendar: calendar))
+            lockRange(
+                startMinute: startMinute,
+                durationMinutes: endMinute - startMinute,
+                source: .calendarLock,
+                lockMap: &lockedSources,
+                slotMinutes: slotMinutes
+            )
+        }
+
+        // Existing focus blocks lock the corresponding slots.
+        for block in focusBlocks where calendar.isDateInToday(block.startTime) {
+            let blockStartMinute = minuteOfDay(block.startTime, calendar: calendar)
+            let durationMinutes = max(slotMinutes, Int(ceil(block.duration / 60)))
+            lockRange(
+                startMinute: blockStartMinute,
+                durationMinutes: durationMinutes,
+                source: .focusBlockLock,
+                lockMap: &lockedSources,
+                slotMinutes: slotMinutes
+            )
+        }
+
+        var resolved: [ResolvedActivity] = []
+        let orderedActivities = schedule.activities.sorted { lhs, rhs in
+            if lhs.optimizedStartHour != rhs.optimizedStartHour {
+                return lhs.optimizedStartHour < rhs.optimizedStartHour
+            }
+            let lhsOverride = activityOverrides[lhs.id.uuidString] != nil
+            let rhsOverride = activityOverrides[rhs.id.uuidString] != nil
+            let lhsType = activityOverrides[lhs.id.uuidString]?.type ?? lhs.type
+            let rhsType = activityOverrides[rhs.id.uuidString]?.type ?? rhs.type
+            let lhsHard = lhsOverride || lhsType == .recovery || lhsType?.isFixed == true
+            let rhsHard = rhsOverride || rhsType == .recovery || rhsType?.isFixed == true
+            if lhsHard != rhsHard { return lhsHard && !rhsHard }
+            return activityPriority(lhsType) > activityPriority(rhsType)
+        }
+
+        // Pass 1: Place fixed/life-commitment/recovery activities at their preferred slot.
+        // Priority order: calendar events > existing focus blocks > fixed template activities.
+        // Fixed activities cannot be moved, but we detect and surface conflicts rather than silently overlapping.
+        for activity in orderedActivities {
+            let override = activityOverrides[activity.id.uuidString]
+            let effectiveType = override?.type ?? activity.type
+            let durationMinutes = max(slotMinutes, override?.durationMinutes ?? (activity.durationHours * 60))
+            // Treat as hard-locked: explicit today-override, recovery, or life commitments (family/childcare/lunch/commute).
+            // NOTE: activity.isFixed (optimizer template flag) is intentionally excluded — those activities must still yield to calendar events.
+            let isHardLockedTemplate = override != nil || effectiveType == .recovery || effectiveType?.isFixed == true
+            guard isHardLockedTemplate else { continue }
+
+            let preferredStartMinute = override?.startMinute ?? (activity.optimizedStartHour * 60)
+            let startMinute = max(0, min(minutesPerDay - slotMinutes, preferredStartMinute))
+
+            // Check if this slot conflicts with a calendar event or existing focus block.
+            let slotFree = isRangeFree(
+                startMinute: startMinute,
+                durationMinutes: durationMinutes,
+                lockedSources: lockedSources,
+                slotMinutes: slotMinutes
+            )
+            let conflictSource = slotFree ? nil : dominantConflictSource(
+                startMinute: startMinute,
+                durationMinutes: durationMinutes,
+                lockedSources: lockedSources,
+                slotMinutes: slotMinutes
+            )
+
+            let status: ResolvedActivityStatus = conflictSource != nil ? .conflict : .locked
+            let resolvedReason: String = {
+                if let src = conflictSource {
+                    switch src {
+                    case .calendarLock: return "Conflicts with calendar event"
+                    case .focusBlockLock: return "Conflicts with existing focus block"
+                    case .pastTimeLock: return "Time has already passed"
+                    case .template: return "Conflicts with another fixed activity"
+                    }
+                }
+                if override != nil { return "Edited for today" }
+                if effectiveType?.isFixed == true { return "Fixed commitment" }
+                if effectiveType == .recovery { return "Recovery block kept fixed" }
+                return "Fixed template activity"
+            }()
+
+            resolved.append(
+                ResolvedActivity(
+                    id: activity.id,
+                    templateActivity: activity,
+                    resolvedStartMinute: startMinute,
+                    durationMinutes: durationMinutes,
+                    status: status,
+                    reason: resolvedReason,
+                    source: conflictSource ?? .template,
+                    resolvedType: effectiveType
+                )
+            )
+            // Lock the slot regardless of conflict — fixed activities hold their time.
+            lockRange(
+                startMinute: startMinute,
+                durationMinutes: durationMinutes,
+                source: .template,
+                lockMap: &lockedSources,
+                slotMinutes: slotMinutes
+            )
+        }
+
+        // Pass 2: place flexible activities (anything not handled by Pass 1).
+        for activity in orderedActivities {
+            let override = activityOverrides[activity.id.uuidString]
+            let effectiveType = override?.type ?? activity.type
+            let durationMinutes = max(slotMinutes, override?.durationMinutes ?? (activity.durationHours * 60))
+            let isHardLockedTemplate = override != nil || effectiveType == .recovery || effectiveType?.isFixed == true
+            if isHardLockedTemplate { continue }
+
+            let preferredStartMinute = override?.startMinute ?? (activity.optimizedStartHour * 60)
+            let latestAllowedStartMinute = latestAllowedStartMinute(for: effectiveType, durationMinutes: durationMinutes)
+            let preferredAvailable = isRangeFree(
+                startMinute: preferredStartMinute,
+                durationMinutes: durationMinutes,
+                lockedSources: lockedSources,
+                slotMinutes: slotMinutes
+            )
+            let preferredWithinLatestBound = latestAllowedStartMinute.map { preferredStartMinute <= $0 } ?? true
+            let preferredNotPast = preferredStartMinute >= earliestSchedulableMinute
+
+            if preferredAvailable && preferredNotPast && preferredWithinLatestBound {
+                resolved.append(
+                    ResolvedActivity(
+                        id: activity.id,
+                        templateActivity: activity,
+                        resolvedStartMinute: preferredStartMinute,
+                        durationMinutes: durationMinutes,
+                        status: .scheduled,
+                        reason: "Scheduled at template time",
+                        source: .template,
+                        resolvedType: effectiveType
+                    )
+                )
+                lockRange(
+                    startMinute: preferredStartMinute,
+                    durationMinutes: durationMinutes,
+                    source: .template,
+                    lockMap: &lockedSources,
+                    slotMinutes: slotMinutes
+                )
+                continue
+            }
+
+            let searchStartMinute = max(
+                roundUpToSlotBoundary(preferredStartMinute, slotMinutes: slotMinutes),
+                earliestSchedulableMinute
+            )
+            if let movedStartMinute = findFirstFreeStartMinute(
+                fromMinute: searchStartMinute,
+                durationMinutes: durationMinutes,
+                lockedSources: lockedSources,
+                latestStartMinute: latestAllowedStartMinute,
+                slotMinutes: slotMinutes
+            ) {
+                let dominantSource = dominantConflictSource(
+                    startMinute: preferredStartMinute,
+                    durationMinutes: durationMinutes,
+                    lockedSources: lockedSources,
+                    slotMinutes: slotMinutes
+                )
+
+                resolved.append(
+                    ResolvedActivity(
+                        id: activity.id,
+                        templateActivity: activity,
+                        resolvedStartMinute: movedStartMinute,
+                        durationMinutes: durationMinutes,
+                        status: .moved,
+                        reason: reason(for: dominantSource, moved: true),
+                        source: dominantSource,
+                        resolvedType: effectiveType
+                    )
+                )
+                lockRange(
+                    startMinute: movedStartMinute,
+                    durationMinutes: durationMinutes,
+                    source: .template,
+                    lockMap: &lockedSources,
+                    slotMinutes: slotMinutes
+                )
+            } else if durationMinutes > slotMinutes,
+                      let truncatedStart = findFirstFreeStartMinute(
+                          fromMinute: searchStartMinute,
+                          durationMinutes: slotMinutes,
+                          lockedSources: lockedSources,
+                          latestStartMinute: latestAllowedStartMinute,
+                          slotMinutes: slotMinutes
+                      ) {
+                // Fallback: schedule in the best available partial slot (truncated to fit).
+                let available = maxContiguousDuration(
+                    fromMinute: truncatedStart,
+                    lockedSources: lockedSources,
+                    slotMinutes: slotMinutes
+                )
+                let truncatedDuration = min(durationMinutes, available)
+                let dominantSource = dominantConflictSource(
+                    startMinute: preferredStartMinute,
+                    durationMinutes: durationMinutes,
+                    lockedSources: lockedSources,
+                    slotMinutes: slotMinutes
+                )
+                resolved.append(
+                    ResolvedActivity(
+                        id: activity.id,
+                        templateActivity: activity,
+                        resolvedStartMinute: truncatedStart,
+                        durationMinutes: truncatedDuration,
+                        status: .moved,
+                        reason: reason(for: dominantSource, moved: true),
+                        source: dominantSource,
+                        resolvedType: effectiveType
+                    )
+                )
+                lockRange(
+                    startMinute: truncatedStart,
+                    durationMinutes: truncatedDuration,
+                    source: .template,
+                    lockMap: &lockedSources,
+                    slotMinutes: slotMinutes
+                )
+            } else {
+                let dominantSource = dominantConflictSource(
+                    startMinute: preferredStartMinute,
+                    durationMinutes: durationMinutes,
+                    lockedSources: lockedSources,
+                    slotMinutes: slotMinutes
+                )
+
+                resolved.append(
+                    ResolvedActivity(
+                        id: activity.id,
+                        templateActivity: activity,
+                        resolvedStartMinute: nil,
+                        durationMinutes: durationMinutes,
+                        status: .unscheduled,
+                        reason: reason(for: dominantSource, moved: false),
+                        source: dominantSource,
+                        resolvedType: effectiveType
+                    )
+                )
+            }
+        }
+
+        return TodayComposedPlan(
+            resolvedActivities: resolved,
+            calendarEvents: visibleCalendarEvents,
+            todayFocusBlocks: todayFocusBlocks
+        )
+    }
+
+    private func minuteOfDay(_ date: Date, calendar: Calendar) -> Int {
+        let hour = calendar.component(.hour, from: date)
+        let minute = calendar.component(.minute, from: date)
+        return max(0, min((24 * 60) - 1, (hour * 60) + minute))
+    }
+
+    private func roundUpToSlotBoundary(_ minute: Int, slotMinutes: Int) -> Int {
+        let bounded = max(0, min(24 * 60, minute))
+        let remainder = bounded % slotMinutes
+        if remainder == 0 { return bounded }
+        return min(24 * 60, bounded + (slotMinutes - remainder))
+    }
+
+    private func deduplicateVisibleEvents(_ events: [CalendarEventEnvelope]) -> [CalendarEventEnvelope] {
+        var seen: Set<String> = []
+        var deduped: [CalendarEventEnvelope] = []
+        for event in events.sorted(by: { $0.start < $1.start }) {
+            let key = "\(event.eventId)|\(event.start.timeIntervalSince1970)|\(event.end.timeIntervalSince1970)|\(event.title.lowercased())"
+            if seen.contains(key) { continue }
+            seen.insert(key)
+            deduped.append(event)
+        }
+        return deduped
+    }
+
+    private func isRangeFree(
+        startMinute: Int,
+        durationMinutes: Int,
+        lockedSources: [Int: Set<ResolvedActivitySource>],
+        slotMinutes: Int
+    ) -> Bool {
+        guard durationMinutes > 0 else { return false }
+        guard startMinute >= 0, startMinute + durationMinutes <= 24 * 60 else { return false }
+
+        let startSlot = max(0, startMinute / slotMinutes)
+        let endSlotExclusive = min(48, Int(ceil(Double(startMinute + durationMinutes) / Double(slotMinutes))))
+        for slot in startSlot..<endSlotExclusive {
+            if let sources = lockedSources[slot], !sources.isEmpty {
+                return false
+            }
+        }
+        return true
+    }
+
+    /// Returns the maximum contiguous free duration (in minutes, rounded to slotMinutes)
+    /// starting from `startMinute`. Used to truncate activities that partially fit.
+    private func maxContiguousDuration(
+        fromMinute startMinute: Int,
+        lockedSources: [Int: Set<ResolvedActivitySource>],
+        slotMinutes: Int
+    ) -> Int {
+        let startSlot = startMinute / slotMinutes
+        var duration = 0
+        var slot = startSlot
+        while slot < 48 {
+            if let sources = lockedSources[slot], !sources.isEmpty { break }
+            duration += slotMinutes
+            slot += 1
+        }
+        return duration
+    }
+
+    private func findFirstFreeStartMinute(
+        fromMinute startMinute: Int,
+        durationMinutes: Int,
+        lockedSources: [Int: Set<ResolvedActivitySource>],
+        latestStartMinute: Int? = nil,
+        slotMinutes: Int
+    ) -> Int? {
+        guard durationMinutes > 0 else { return nil }
+        let normalizedStart = roundUpToSlotBoundary(startMinute, slotMinutes: slotMinutes)
+        let lastStartMinute = (24 * 60) - durationMinutes
+        let boundedLastStart = latestStartMinute.map { min(lastStartMinute, $0) } ?? lastStartMinute
+        guard normalizedStart <= boundedLastStart else { return nil }
+
+        var candidate = normalizedStart
+        while candidate <= boundedLastStart {
+            if isRangeFree(
+                startMinute: candidate,
+                durationMinutes: durationMinutes,
+                lockedSources: lockedSources,
+                slotMinutes: slotMinutes
+            ) {
+                return candidate
+            }
+            candidate += slotMinutes
+        }
+        return nil
+    }
+
+    private func latestAllowedStartMinute(for type: OnboardingActivityType?, durationMinutes: Int) -> Int? {
+        switch type {
+        case .deepWork:
+            return max(0, (20 * 60) - durationMinutes)
+        case .creative:
+            return max(0, (21 * 60) - durationMinutes)
+        case .learning:
+            return max(0, (22 * 60) - durationMinutes)
+        case .meeting, .admin:
+            return max(0, (21 * 60) - durationMinutes)
+        case .exercise:
+            // Prevent very late exercise sessions.
+            return max(0, (21 * 60) - durationMinutes)
+        default:
+            return nil
+        }
+    }
+
+    private func activityPriority(_ type: OnboardingActivityType?) -> Int {
+        switch type {
+        case .familyTime, .childcare, .commute, .lunch:
+            return 100
+        case .recovery:
+            return 90
+        case .deepWork:
+            return 80
+        case .creative:
+            return 70
+        case .learning:
+            return 60
+        case .meeting:
+            return 50
+        case .admin:
+            return 40
+        case .exercise:
+            return 30
+        case nil:
+            return 0
+        }
+    }
+
+    private func lockRange(
+        startMinute: Int,
+        durationMinutes: Int,
+        source: ResolvedActivitySource,
+        lockMap: inout [Int: Set<ResolvedActivitySource>],
+        slotMinutes: Int
+    ) {
+        guard durationMinutes > 0 else { return }
+        guard startMinute >= 0, startMinute + durationMinutes <= 24 * 60 else { return }
+
+        let startSlot = max(0, startMinute / slotMinutes)
+        let endSlotExclusive = min(48, Int(ceil(Double(startMinute + durationMinutes) / Double(slotMinutes))))
+        for slot in startSlot..<endSlotExclusive {
+            lockMap[slot, default: []].insert(source)
+        }
+    }
+
+    private func dominantConflictSource(
+        startMinute: Int,
+        durationMinutes: Int,
+        lockedSources: [Int: Set<ResolvedActivitySource>],
+        slotMinutes: Int
+    ) -> ResolvedActivitySource {
+        guard durationMinutes > 0 else { return .template }
+        guard startMinute >= 0, startMinute + durationMinutes <= 24 * 60 else { return .pastTimeLock }
+
+        var hasCalendar = false
+        var hasFocus = false
+        var hasPast = false
+
+        let startSlot = max(0, startMinute / slotMinutes)
+        let endSlotExclusive = min(48, Int(ceil(Double(startMinute + durationMinutes) / Double(slotMinutes))))
+        for slot in startSlot..<endSlotExclusive {
+            let sources = lockedSources[slot] ?? []
+            if sources.contains(.calendarLock) { hasCalendar = true }
+            if sources.contains(.focusBlockLock) { hasFocus = true }
+            if sources.contains(.pastTimeLock) { hasPast = true }
+        }
+
+        if hasCalendar { return .calendarLock }
+        if hasFocus { return .focusBlockLock }
+        if hasPast { return .pastTimeLock }
+        return .template
+    }
+    
+    private func reason(for source: ResolvedActivitySource, moved: Bool) -> String {
+        switch source {
+        case .calendarLock:
+            return moved ? "Moved due to calendar event" : "Blocked by calendar event"
+        case .focusBlockLock:
+            return moved ? "Moved due to existing focus block" : "Blocked by existing focus block"
+        case .pastTimeLock:
+            return moved ? "Moved because original time has passed" : "No slot left in remaining day"
+        case .template:
+            return moved ? "Moved to avoid conflict" : "No free time slot today"
+        }
+    }
+    
+    private func normalizeCalendarEvents(
+        _ events: [EKEvent],
+        overrideRegistry: CalendarOverrideRegistry
+    ) -> [CalendarEventEnvelope] {
+        events.map { event in
+            let title = (event.title ?? "Untitled").trimmingCharacters(in: .whitespacesAndNewlines)
+            let calendarId = event.calendar.calendarIdentifier
+            let calendarTitle = event.calendar.title
+            let sourceId = event.calendar.source.sourceIdentifier
+            let sourceTitle = event.calendar.source.title
+            
+            let lowerTitle = title.lowercased()
+            let lowerCalendarTitle = calendarTitle.lowercased()
+            let lowerSourceTitle = sourceTitle.lowercased()
+            
+            let holidayKeywords = [
+                "holiday", "public holiday", "bank holiday", "observed",
+                "new year", "christmas", "thanksgiving", "easter"
+            ]
+            let subscriptionSignals = [
+                "subscriptions", "subscribed", "holidays", "birthdays"
+            ]
+            
+            let isHolidayLike = lowerTitle.containsAny(holidayKeywords) ||
+                lowerCalendarTitle.containsAny(["holidays", "holiday"]) ||
+                lowerSourceTitle.containsAny(["holiday"])
+            
+            let isSubscribedLike = lowerCalendarTitle.containsAny(subscriptionSignals) ||
+                lowerSourceTitle.containsAny(subscriptionSignals)
+            
+            let category = deriveCategory(from: lowerTitle)
+            
+            var reasons: [String] = []
+            if event.isAllDay { reasons.append("all-day event") }
+            if isHolidayLike { reasons.append("holiday-like pattern") }
+            if isSubscribedLike { reasons.append("subscription-like source/calendar") }
+            
+            let overrideDecision = overrideRegistry.decision(
+                calendarId: calendarId,
+                title: title,
+                category: category
+            )
+            
+            let ignoredByRules = event.isAllDay || isHolidayLike || isSubscribedLike || title.hasPrefix("🎯")
+            let isIgnored: Bool
+            if let decision = overrideDecision {
+                isIgnored = decision == .ignore
+                reasons.append("user override: \(decision.rawValue)")
+            } else {
+                isIgnored = ignoredByRules
+            }
+            
+            let confidence: Double = {
+                if overrideDecision != nil { return 0.95 }
+                if category != .unknown { return 0.8 }
+                return 0.55
+            }()
+            
+            return CalendarEventEnvelope(
+                id: event.eventIdentifier ?? UUID().uuidString,
+                eventId: event.eventIdentifier ?? UUID().uuidString,
+                title: title.isEmpty ? "Untitled" : title,
+                start: event.startDate,
+                end: event.endDate,
+                isAllDay: event.isAllDay,
+                calendarId: calendarId,
+                calendarTitle: calendarTitle,
+                sourceId: sourceId,
+                sourceTitle: sourceTitle,
+                isSubscribedLike: isSubscribedLike,
+                isHolidayLike: isHolidayLike,
+                isIgnored: isIgnored,
+                category: category,
+                confidence: confidence,
+                reasons: reasons
+            )
+        }
+    }
+    
+    private func deriveCategory(from lowerTitle: String) -> CalendarEventCategory {
+        if lowerTitle.containsAny(["deep work", "focus", "code", "coding", "build"]) { return .deepWork }
+        if lowerTitle.containsAny(["meeting", "sync", "standup", "1:1", "call", "zoom"]) { return .meeting }
+        if lowerTitle.containsAny(["email", "admin", "planning", "ops", "paperwork"]) { return .admin }
+        if lowerTitle.containsAny(["learn", "study", "course", "reading", "lecture"]) { return .learning }
+        if lowerTitle.containsAny(["gym", "workout", "run", "exercise", "training"]) { return .exercise }
+        if lowerTitle.containsAny(["recover", "rest", "meditation", "breath", "nap"]) { return .recovery }
+        if lowerTitle.containsAny(["family", "partner", "friends", "social"]) { return .familyPersonal }
+        if lowerTitle.containsAny(["commute", "drive", "train", "travel"]) { return .commute }
+        if lowerTitle.containsAny(["childcare", "daycare", "school pickup"]) { return .childcare }
+        if lowerTitle.containsAny(["holiday", "public holiday"]) { return .ignore }
+        return .unknown
+    }
+}
+
+private extension String {
+    func containsAny(_ terms: [String]) -> Bool {
+        terms.contains { self.contains($0) }
     }
 }
 
@@ -245,8 +1262,8 @@ struct OptimalDayCard: View {
 struct SchedulableActivity: Identifiable {
     let id: UUID
     let templateActivity: SavedOptimizedActivity
-    let adjustedStartHour: Int  // The actual hour it will be scheduled at today
-    let durationHours: Int
+    let adjustedStartMinute: Int  // The actual minute offset it will be scheduled at today
+    let durationMinutes: Int
     let isTimeShifted: Bool     // Whether it was moved from its template time
     
     var displayName: String { templateActivity.displayName }
@@ -255,29 +1272,29 @@ struct SchedulableActivity: Identifiable {
     var focusBlockType: FocusBlockType? { templateActivity.focusBlockType }
     
     var formattedTimeRange: String {
-        let endHour = (adjustedStartHour + durationHours) % 24
-        func formatHour(_ h: Int) -> String {
-            let period = h >= 12 ? "PM" : "AM"
-            let display = h == 0 ? 12 : (h > 12 ? h - 12 : h)
-            return "\(display)\(period)"
+        let endMinute = (adjustedStartMinute + durationMinutes) % (24 * 60)
+        func formatMinute(_ totalMinutes: Int) -> String {
+            let hour = (totalMinutes / 60) % 24
+            let minute = totalMinutes % 60
+            return String(format: "%02d:%02d", hour, minute)
         }
-        if durationHours == 1 {
-            return formatHour(adjustedStartHour)
-        } else {
-            return "\(formatHour(adjustedStartHour))-\(formatHour(endHour))"
-        }
+        return "\(formatMinute(adjustedStartMinute))-\(formatMinute(endMinute))"
     }
 }
 
 struct ApplyTemplateSheet: View {
     @ObservedObject var scheduleManager: OptimizedScheduleManager
     @ObservedObject var focusBlockManager: FocusBlockManager
+    @ObservedObject private var calendarManager = CalendarManager.shared
     @Environment(\.dismiss) var dismiss
     
     @State private var selectedActivities: Set<UUID> = []
     @State private var isApplying = false
     @State private var schedulableActivities: [SchedulableActivity] = []
-    
+    @State private var appliedSignatures: Set<String> = []
+
+    private let todayPlanComposer = TodayPlanComposer()
+
     var body: some View {
         NavigationView {
             VStack(spacing: 0) {
@@ -373,76 +1390,45 @@ struct ApplyTemplateSheet: View {
     }
     
     // MARK: - Build Schedulable Activities
-    
-    /// Show template activities at their original template times.
-    /// Simply filter out: past activities, fixed activities, and those conflicting with existing blocks.
+
+    /// Returns activities to show in the Apply sheet, using compose() so times match the template view.
+    /// Filters: past, fixed life commitments, no focusBlockType, already-covered by focus blocks.
     private func buildSchedulableActivities() -> [SchedulableActivity] {
-        guard let schedule = scheduleManager.optimizedSchedule else { return [] }
-        
-        let calendar = Calendar.current
+        let composed = todayPlanComposer.compose(
+            schedule: scheduleManager.optimizedSchedule,
+            todayEvents: calendarManager.todayEvents,
+            focusBlocks: focusBlockManager.focusBlocks,
+            now: Date()
+        )
+
         let now = Date()
-        let currentHour = calendar.component(.hour, from: now)
-        let currentMinute = calendar.component(.minute, from: now)
-        
-        // If we're past minute 0 of the current hour, that hour's :00 is already in the past.
-        // FocusBlockManager rejects blocks with past start times, so the earliest
-        // schedulable hour is the next full hour.
-        let earliestHour = currentMinute > 0 ? currentHour + 1 : currentHour
-        
-        // Get occupied hours from existing focus blocks today
-        let occupiedHours = getOccupiedHoursToday()
-        
-        var result: [SchedulableActivity] = []
-        
-        for activity in schedule.activities {
-            // Skip fixed activities (childcare, commute, family time)
-            guard !activity.isFixed else { continue }
-            // Must map to a focus block type
-            guard activity.focusBlockType != nil else { continue }
-            // Must start at or after the earliest schedulable hour
-            guard activity.optimizedStartHour >= earliestHour else { continue }
-            
-            // Check if the slot conflicts with existing focus blocks
-            var hasConflict = false
-            for h in activity.optimizedStartHour..<(activity.optimizedStartHour + activity.durationHours) {
-                if occupiedHours.contains(h) {
-                    hasConflict = true
-                    break
-                }
-            }
-            if hasConflict { continue }
-            
-            // Show at the original template time — no shifting
-            let schedulable = SchedulableActivity(
-                id: UUID(),
-                templateActivity: activity,
-                adjustedStartHour: activity.optimizedStartHour,
-                durationHours: activity.durationHours,
-                isTimeShifted: false
-            )
-            result.append(schedulable)
-        }
-        
-        return result.sorted { $0.adjustedStartHour < $1.adjustedStartHour }
-    }
-    
-    /// Get hours that are already occupied by focus blocks today
-    private func getOccupiedHoursToday() -> Set<Int> {
         let calendar = Calendar.current
-        var occupiedHours: Set<Int> = []
-        
-        for block in focusBlockManager.focusBlocks {
-            guard calendar.isDateInToday(block.startTime) else { continue }
-            
-            let blockStartHour = calendar.component(.hour, from: block.startTime)
-            let blockDurationHours = max(1, Int(ceil(block.duration / 3600)))
-            
-            for h in blockStartHour..<(blockStartHour + blockDurationHours) {
-                occupiedHours.insert(h)
-            }
+        let currentMinuteOfDay = (calendar.component(.hour, from: now) * 60) + calendar.component(.minute, from: now)
+
+        let mapped: [SchedulableActivity] = composed.resolvedActivities.compactMap { activity -> SchedulableActivity? in
+            // Skip activities with no resolved time slot (truly unschedulable today)
+            guard activity.status != .unscheduled else { return nil }
+            // Only activities that can become focus blocks
+            guard activity.focusBlockType != nil else { return nil }
+            // Skip fixed life commitments (family, lunch, commute, childcare)
+            guard let actType = activity.templateActivity.type, !actType.isFixed else { return nil }
+            // Need a resolved start time
+            guard let startMinute = activity.resolvedStartMinute else { return nil }
+            // Must be in the future
+            guard startMinute >= currentMinuteOfDay else { return nil }
+            // Skip if a focus block already covers this slot
+            guard !overlapsExistingFocusBlocks(startMinute: startMinute, durationMinutes: activity.durationMinutes) else { return nil }
+
+            return SchedulableActivity(
+                id: activity.id,
+                templateActivity: activity.templateActivity,
+                adjustedStartMinute: startMinute,
+                durationMinutes: activity.durationMinutes,
+                isTimeShifted: activity.status == .moved
+            )
         }
-        
-        return occupiedHours
+
+        return mapped.sorted { $0.adjustedStartMinute < $1.adjustedStartMinute }
     }
     
     // MARK: - UI Components
@@ -489,8 +1475,8 @@ struct ApplyTemplateSheet: View {
                 Spacer()
                 
                 // Duration
-                if activity.durationHours > 1 {
-                    Text("\(activity.durationHours)h")
+                if activity.durationMinutes >= 60 {
+                    Text("\(activity.durationMinutes / 60)h")
                         .font(.caption)
                         .foregroundColor(.secondary)
                         .padding(.horizontal, 8)
@@ -523,25 +1509,23 @@ struct ApplyTemplateSheet: View {
         
         for activity in activitiesToCreate {
             guard let blockType = activity.focusBlockType else { continue }
+            guard isValidFutureSlot(startMinute: activity.adjustedStartMinute, durationMinutes: activity.durationMinutes) else { continue }
+            let signature = blockSignature(type: blockType, startMinute: activity.adjustedStartMinute, durationMinutes: activity.durationMinutes)
+            guard !appliedSignatures.contains(signature) else { continue }
+            guard !matchingBlockAlreadyExists(type: blockType, startMinute: activity.adjustedStartMinute, durationMinutes: activity.durationMinutes) else { continue }
             
-            // Create start time for today using the adjusted hour
+            // Create start time for today using resolved minute precision
             var components = calendar.dateComponents([.year, .month, .day], from: today)
-            components.hour = activity.adjustedStartHour
-            components.minute = 0
+            components.hour = activity.adjustedStartMinute / 60
+            components.minute = activity.adjustedStartMinute % 60
             
-            guard var startTime = calendar.date(from: components) else { continue }
-            
-            // Safety: if the computed start time is in the past (e.g., 16:00 when it's 16:05),
-            // use 1 minute from now so FocusBlockManager doesn't reject it
-            if startTime <= today {
-                startTime = today.addingTimeInterval(60)
-            }
+            guard let startTime = calendar.date(from: components), startTime > today else { continue }
             
             // Duration in seconds
-            let durationSeconds = TimeInterval(activity.durationHours * 3600)
+            let durationSeconds = TimeInterval(activity.durationMinutes * 60)
             
             // Get TCM phase for this time
-            let tcmPhase = EnergyHelpers.getTCMPhase(for: activity.adjustedStartHour)
+            let tcmPhase = EnergyHelpers.getTCMPhase(for: activity.adjustedStartMinute / 60)
             
             // Create focus block
             let block = FocusBlock(
@@ -555,6 +1539,7 @@ struct ApplyTemplateSheet: View {
             // Add to focus block manager
             do {
                 try focusBlockManager.addFocusBlock(block)
+                appliedSignatures.insert(signature)
                 AppLogger.info("📅 [SCHEDULE] Created focus block: \(blockType.rawValue) at \(activity.formattedTimeRange)\(activity.isTimeShifted ? " (shifted from \(activity.templateActivity.formattedTime))" : "")", category: .schedule)
             } catch {
                 AppLogger.error("❌ [SCHEDULE] Failed to create focus block: \(error)", category: .schedule)
@@ -565,9 +1550,186 @@ struct ApplyTemplateSheet: View {
         isApplying = false
         dismiss()
     }
+    
+    private func isValidFutureSlot(startMinute: Int, durationMinutes: Int) -> Bool {
+        let now = Date()
+        let calendar = Calendar.current
+        let currentMinuteOfDay = (calendar.component(.hour, from: now) * 60) + calendar.component(.minute, from: now)
+        guard startMinute >= currentMinuteOfDay else { return false }
+        guard durationMinutes > 0 else { return false }
+        guard startMinute + durationMinutes <= 24 * 60 else { return false }
+        return !overlapsExistingFocusBlocks(startMinute: startMinute, durationMinutes: durationMinutes)
+    }
+    
+    private func overlapsExistingFocusBlocks(startMinute: Int, durationMinutes: Int) -> Bool {
+        let calendar = Calendar.current
+        let candidateStart = startMinute
+        let candidateEnd = startMinute + durationMinutes
+        
+        for block in focusBlockManager.focusBlocks {
+            guard calendar.isDateInToday(block.startTime) else { continue }
+            let blockStart = (calendar.component(.hour, from: block.startTime) * 60) + calendar.component(.minute, from: block.startTime)
+            let blockDuration = max(1, Int(ceil(block.duration / 60)))
+            let blockEnd = blockStart + blockDuration
+            if candidateStart < blockEnd && blockStart < candidateEnd {
+                return true
+            }
+        }
+        return false
+    }
+    
+    private func matchingBlockAlreadyExists(type: FocusBlockType, startMinute: Int, durationMinutes: Int) -> Bool {
+        let calendar = Calendar.current
+        for block in focusBlockManager.focusBlocks {
+            guard calendar.isDateInToday(block.startTime) else { continue }
+            guard block.type == type else { continue }
+            let blockStart = (calendar.component(.hour, from: block.startTime) * 60) + calendar.component(.minute, from: block.startTime)
+            let blockDuration = max(1, Int(ceil(block.duration / 60)))
+            if blockStart == startMinute && blockDuration == durationMinutes {
+                return true
+            }
+        }
+        return false
+    }
+    
+    private func blockSignature(type: FocusBlockType, startMinute: Int, durationMinutes: Int) -> String {
+        "\(type.rawValue)|\(startMinute)|\(durationMinutes)"
+    }
 }
 
 // MARK: - Edit Template Sheet
+
+private struct InlineActivityEditorSheet: View {
+    private let activity: ResolvedActivity
+    @ObservedObject var scheduleManager: OptimizedScheduleManager
+    @Environment(\.dismiss) private var dismiss
+    
+    @State private var selectedType: OnboardingActivityType = .admin
+    @State private var startMinute: Int = 9 * 60
+    @State private var durationMinutes: Int = 60
+    
+    init(activity: ResolvedActivity, scheduleManager: OptimizedScheduleManager) {
+        self.activity = activity
+        self._scheduleManager = ObservedObject(wrappedValue: scheduleManager)
+    }
+    
+    var body: some View {
+        NavigationView {
+            VStack(spacing: 16) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Block")
+                        .font(.headline)
+                    HStack(spacing: 8) {
+                        Image(systemName: selectedType.icon)
+                        Text(selectedType.displayName)
+                            .fontWeight(.semibold)
+                    }
+                    .foregroundColor(selectedType.color)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+                .background(selectedType.color.opacity(0.08))
+                .cornerRadius(12)
+                
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Type")
+                        .font(.subheadline)
+                        .fontWeight(.semibold)
+                    Picker("Type", selection: $selectedType) {
+                        ForEach(OnboardingActivityType.allCases, id: \.self) { type in
+                            Text(type.displayName).tag(type)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+                .background(Color.gray.opacity(0.08))
+                .cornerRadius(12)
+                
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Start Time")
+                        .font(.subheadline)
+                        .fontWeight(.semibold)
+                    Picker("Start Time", selection: $startMinute) {
+                        ForEach(Array(stride(from: 0, to: 24 * 60, by: 30)), id: \.self) { minute in
+                            Text(String(format: "%02d:%02d", minute / 60, minute % 60)).tag(minute)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+                .background(Color.gray.opacity(0.08))
+                .cornerRadius(12)
+
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Duration")
+                        .font(.subheadline)
+                        .fontWeight(.semibold)
+                    Stepper(value: $durationMinutes, in: 30...(12 * 60), step: 30) {
+                        let h = durationMinutes / 60
+                        let m = durationMinutes % 60
+                        if h == 0 {
+                            Text("30 min").font(.subheadline)
+                        } else if m == 0 {
+                            Text("\(h)h").font(.subheadline)
+                        } else {
+                            Text("\(h)h 30m").font(.subheadline)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+                .background(Color.gray.opacity(0.08))
+                .cornerRadius(12)
+                
+                Spacer()
+                
+                Button(action: saveChanges) {
+                    Text("Save Changes")
+                        .font(.headline)
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(Color.blue)
+                        .cornerRadius(12)
+                }
+            }
+            .padding(16)
+            .navigationTitle("Edit Block")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+        }
+        .onAppear {
+            selectedType = activity.resolvedType ?? activity.templateActivity.type ?? .admin
+            let resolvedMinute = activity.resolvedStartMinute ?? (activity.templateActivity.optimizedStartHour * 60)
+            // Round to nearest 30-min slot
+            startMinute = (resolvedMinute / 30) * 30
+            durationMinutes = max(30, (activity.durationMinutes / 30) * 30)
+        }
+    }
+    
+    private func saveChanges() {
+        let overrideRegistry = TodayActivityOverrideRegistry()
+        overrideRegistry.setOverride(
+            activityId: activity.templateActivity.id,
+            date: Date(),
+            override: TodayActivityOverride(
+                typeRawValue: selectedType.rawValue,
+                startMinute: startMinute,
+                durationMinutes: max(30, durationMinutes)
+            )
+        )
+        scheduleManager.objectWillChange.send()
+        HapticManager.shared.notification(type: .success)
+        dismiss()
+    }
+}
 
 struct EditTemplateSheet: View {
     @ObservedObject var focusBlockManager: FocusBlockManager
@@ -956,7 +2118,7 @@ struct TypicalDayEditView: View {
                     blockDuration += 1
                 } else {
                     if let prevType = currentType {
-                        let isFixed = prevType == .familyTime || prevType == .childcare || prevType == .commute
+                        let isFixed = prevType.isFixed
                         activities.append(SavedOptimizedActivity(
                             type: prevType,
                             startHour: blockStartHour,
@@ -984,7 +2146,7 @@ struct TypicalDayEditView: View {
         }
         
         if let lastType = currentType {
-            let isFixed = lastType == .familyTime || lastType == .childcare || lastType == .commute
+            let isFixed = lastType.isFixed
             activities.append(SavedOptimizedActivity(
                 type: lastType,
                 startHour: blockStartHour,

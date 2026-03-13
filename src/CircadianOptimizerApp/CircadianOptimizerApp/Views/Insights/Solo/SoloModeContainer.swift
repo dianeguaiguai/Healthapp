@@ -14,6 +14,9 @@ struct SoloModeContainer: View {
     
     var body: some View {
         VStack(spacing: 0) {
+            // Title and subtitle (consistent with other tabs)
+            headerSection
+            
             // View type selector (using Schedule-style segmented picker)
             viewTypeSelector
             
@@ -33,6 +36,22 @@ struct SoloModeContainer: View {
     }
     
     // MARK: - View Type Selector (Schedule-style)
+    
+    private var headerSection: some View {
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            Text("Logbook")
+                .font(.h1)
+
+            Text("Track your progress and growth")
+                .font(.bodySecondary)
+                .foregroundColor(.textSecondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 24)
+        .padding(.top, 20)
+        .padding(.bottom, 4)
+        .background(.ultraThinMaterial.opacity(0.3))
+    }
     
     private var viewTypeSelector: some View {
         Picker("View Type", selection: $selectedView) {

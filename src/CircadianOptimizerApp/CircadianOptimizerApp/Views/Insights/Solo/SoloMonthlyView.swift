@@ -70,9 +70,9 @@ struct SoloMonthlyView: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundColor(.primary)
                     .frame(width: 40, height: 40)
-                    .background(Color.white)
+                    .background(Color(.systemBackground).opacity(0.7))
                     .cornerRadius(20)
-                    .shadow(color: .black.opacity(0.1), radius: 4, y: 2)
+                    .shadow(color: .black.opacity(0.05), radius: 4, y: 2)
             }
             .disabled(!viewModel.canLoadPreviousMonth())
             
@@ -99,9 +99,9 @@ struct SoloMonthlyView: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundColor(.primary)
                     .frame(width: 40, height: 40)
-                    .background(Color.white)
+                    .background(Color(.systemBackground).opacity(0.7))
                     .cornerRadius(20)
-                    .shadow(color: .black.opacity(0.1), radius: 4, y: 2)
+                    .shadow(color: .black.opacity(0.05), radius: 4, y: 2)
             }
             .disabled(!viewModel.canLoadNextMonth())
         }
@@ -123,18 +123,9 @@ struct SoloMonthlyView: View {
             CalendarWorkEnergyRingsView(monthData: data, selectedDay: $selectedDay)
         }
         .padding(20)
-        .background(
-            LinearGradient(
-                colors: [
-                    Color(red: 0.95, green: 0.97, blue: 1.0),
-                    Color(red: 0.98, green: 0.95, blue: 1.0)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        )
+        .background(Color(.systemBackground).opacity(0.7))
         .cornerRadius(24)
-        .shadow(color: Color.purple.opacity(0.15), radius: 12, y: 4)
+        .shadow(color: .black.opacity(0.05), radius: 8, y: 2)
     }
     
     // MARK: - Monthly Insights Section
@@ -209,24 +200,15 @@ struct SoloMonthlyView: View {
                     emoji: "📈",
                     title: "Monthly Average",
                     value: "\(monthlyWorkEnergyAverage)%",
-                    subtitle: "Work Energy",
+                    subtitle: "Focus Energy",
                     color: .blue
                 )
             }
         }
         .padding(20)
-        .background(
-            LinearGradient(
-                colors: [
-                    Color(red: 1.0, green: 0.98, blue: 0.93),
-                    Color(red: 0.99, green: 0.95, blue: 0.87)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        )
+        .background(Color(.systemBackground).opacity(0.7))
         .cornerRadius(24)
-        .shadow(color: Color.orange.opacity(0.15), radius: 12, y: 4)
+        .shadow(color: .black.opacity(0.05), radius: 8, y: 2)
     }
     
     private func formatDate(_ date: Date) -> String {
@@ -648,7 +630,7 @@ struct MonthlyInsightCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(Color.white)
+        .background(Color(.systemBackground).opacity(0.7))
         .cornerRadius(16)
     }
 }

@@ -19,11 +19,16 @@ struct FamilyModeView: View {
     @State private var showQRScanner = false
     
     var body: some View {
-        Group {
-            if userPreferences.hasFamilyDataSharingConsent {
-                familyContent
-            } else {
-                consentGateView
+        VStack(spacing: 0) {
+            // Title and subtitle (consistent with other tabs)
+            headerSection
+            
+            Group {
+                if userPreferences.hasFamilyDataSharingConsent {
+                    familyContent
+                } else {
+                    consentGateView
+                }
             }
         }
         .sheet(isPresented: $showPrivacyConsent) {
@@ -36,6 +41,24 @@ struct FamilyModeView: View {
                 }
             )
         }
+    }
+    
+    // MARK: - Consent Gate
+    
+    private var headerSection: some View {
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            Text("Family")
+                .font(.h1)
+
+            Text("Stay healthy together with your family")
+                .font(.bodySecondary)
+                .foregroundColor(.textSecondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 24)
+        .padding(.top, 20)
+        .padding(.bottom, 4)
+        .background(.ultraThinMaterial.opacity(0.3))
     }
     
     // MARK: - Consent Gate
