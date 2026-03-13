@@ -15,6 +15,7 @@ struct OptimalDayCard: View {
     
     @State private var showingApplyConfirmation = false
     @State private var editingActivity: ResolvedActivity?
+    @State private var editingCalendarEvent: CalendarEventEnvelope?
     @State private var planRefreshToken: Int = 0
     
     private let todayPlanComposer = TodayPlanComposer()
@@ -48,6 +49,11 @@ struct OptimalDayCard: View {
                     activity: activity,
                     scheduleManager: scheduleManager
                 )
+            }
+            .sheet(item: $editingCalendarEvent, onDismiss: {
+                planRefreshToken += 1
+            }) { event in
+                CalendarEventOverrideSheet(event: event)
             }
         }
     }
@@ -275,12 +281,22 @@ struct OptimalDayCard: View {
     private func timelineRow(_ row: TimelineRow) -> some View {
         switch row.kind {
         case .calendar(let event):
-            return AnyView(calendarRow(event))
+            return AnyView(editableCalendarRow(event))
         case .activity(let activity):
             return AnyView(editableActivityRow(activity))
         case .focusBlock(let block):
             return AnyView(focusBlockRow(block))
         }
+    }
+
+    private func editableCalendarRow(_ event: CalendarEventEnvelope) -> some View {
+        Button(action: {
+            editingCalendarEvent = event
+            HapticManager.shared.impact(style: .light)
+        }) {
+            calendarRow(event)
+        }
+        .buttonStyle(.plain)
     }
 
     private func focusBlockRow(_ block: FocusBlock) -> some View {
@@ -565,6 +581,10 @@ private struct CalendarOverrideStore: Codable {
     var calendarDecisions: [String: CalendarOverrideDecision] = [:]
     var titlePatternDecisions: [String: CalendarOverrideDecision] = [:]
     var categoryDecisions: [CalendarEventCategory: CalendarOverrideDecision] = [:]
+    /// User-assigned category remaps: exact title → category
+    var titleCategoryOverrides: [String: CalendarEventCategory] = [:]
+    /// User-assigned category remaps: calendarId → category
+    var calendarCategoryOverrides: [String: CalendarEventCategory] = [:]
 }
 
 private struct CalendarOverrideRegistry {
@@ -600,20 +620,37 @@ private struct CalendarOverrideRegistry {
         return store.categoryDecisions[category]
     }
     
-    // Hook methods for future UI controls.
     mutating func setCalendarDecision(_ decision: CalendarOverrideDecision?, for calendarId: String) {
         store.calendarDecisions[calendarId] = decision
         persist()
     }
-    
+
     mutating func setTitlePatternDecision(_ decision: CalendarOverrideDecision?, pattern: String) {
         store.titlePatternDecisions[pattern] = decision
         persist()
     }
-    
+
     mutating func setCategoryDecision(_ decision: CalendarOverrideDecision?, category: CalendarEventCategory) {
         store.categoryDecisions[category] = decision
         persist()
+    }
+
+    /// Set or clear a user-assigned category for a specific event title.
+    mutating func setTitleCategoryOverride(_ category: CalendarEventCategory?, title: String) {
+        store.titleCategoryOverrides[title] = category
+        persist()
+    }
+
+    /// Set or clear a user-assigned category for all events from a calendar.
+    mutating func setCalendarCategoryOverride(_ category: CalendarEventCategory?, calendarId: String) {
+        store.calendarCategoryOverrides[calendarId] = category
+        persist()
+    }
+
+    /// Returns a user-assigned category override if one exists for this event.
+    func overriddenCategory(calendarId: String, title: String) -> CalendarEventCategory? {
+        if let cat = store.titleCategoryOverrides[title] { return cat }
+        return store.calendarCategoryOverrides[calendarId]
     }
     
     private func persist() {
@@ -1186,24 +1223,34 @@ private struct TodayPlanComposer {
             let isSubscribedLike = lowerCalendarTitle.containsAny(subscriptionSignals) ||
                 lowerSourceTitle.containsAny(subscriptionSignals)
             
-            let category = deriveCategory(from: lowerTitle)
-            
+            var category = deriveCategory(from: lowerTitle)
+
             var reasons: [String] = []
             if event.isAllDay { reasons.append("all-day event") }
             if isHolidayLike { reasons.append("holiday-like pattern") }
             if isSubscribedLike { reasons.append("subscription-like source/calendar") }
-            
+
+            // Apply user category override (takes precedence over rule-based derivation)
+            let categoryOverride = overrideRegistry.overriddenCategory(calendarId: calendarId, title: title)
+            if let cat = categoryOverride {
+                category = cat
+                reasons.append("user category: \(cat.rawValue)")
+            }
+
             let overrideDecision = overrideRegistry.decision(
                 calendarId: calendarId,
                 title: title,
                 category: category
             )
-            
+
             let ignoredByRules = event.isAllDay || isHolidayLike || isSubscribedLike || title.hasPrefix("🎯")
             let isIgnored: Bool
             if let decision = overrideDecision {
                 isIgnored = decision == .ignore
                 reasons.append("user override: \(decision.rawValue)")
+            } else if categoryOverride != nil {
+                // User explicitly tagged this event — treat as included regardless of rules
+                isIgnored = false
             } else {
                 isIgnored = ignoredByRules
             }
@@ -1253,6 +1300,109 @@ private struct TodayPlanComposer {
 private extension String {
     func containsAny(_ terms: [String]) -> Bool {
         terms.contains { self.contains($0) }
+    }
+}
+
+// MARK: - Calendar Event Override Sheet
+
+private struct CalendarEventOverrideSheet: View {
+    let event: CalendarEventEnvelope
+    @Environment(\.dismiss) var dismiss
+    @State private var registry = CalendarOverrideRegistry()
+
+    private struct TagOption: Identifiable {
+        let id: CalendarEventCategory
+        let name: String
+        let icon: String
+        let color: Color
+    }
+
+    private let tagOptions: [TagOption] = [
+        TagOption(id: .deepWork,      name: "Deep Work",      icon: "brain.head.profile", color: .blue),
+        TagOption(id: .meeting,       name: "Meeting",        icon: "person.2.fill",      color: .indigo),
+        TagOption(id: .admin,         name: "Admin",          icon: "doc.text.fill",      color: .orange),
+        TagOption(id: .learning,      name: "Learning",       icon: "book.fill",          color: .green),
+        TagOption(id: .exercise,      name: "Exercise",       icon: "figure.run",         color: .pink),
+        TagOption(id: .recovery,      name: "Recovery",       icon: "leaf.fill",          color: .mint),
+        TagOption(id: .familyPersonal,name: "Family/Personal",icon: "house.fill",         color: .teal),
+        TagOption(id: .commute,       name: "Commute",        icon: "car.fill",           color: .gray),
+        TagOption(id: .childcare,     name: "Childcare",      icon: "figure.and.child.holdinghands",  color: .pink),
+    ]
+
+    private var formattedTime: String {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "HH:mm"
+        return "\(fmt.string(from: event.start))–\(fmt.string(from: event.end))"
+    }
+
+    var body: some View {
+        NavigationView {
+            List {
+                // Event info
+                Section {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(event.title)
+                            .font(.headline)
+                        Text(formattedTime)
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                        Text(event.calendarTitle)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(.vertical, 4)
+                }
+
+                // Tag as
+                Section("Tag as") {
+                    ForEach(tagOptions) { option in
+                        Button(action: {
+                            registry.setTitleCategoryOverride(option.id, title: event.title)
+                            dismiss()
+                        }) {
+                            HStack(spacing: 12) {
+                                Image(systemName: option.icon)
+                                    .foregroundColor(option.color)
+                                    .frame(width: 20)
+                                Text(option.name)
+                                    .foregroundColor(.primary)
+                                Spacer()
+                                if event.category == option.id {
+                                    Image(systemName: "checkmark")
+                                        .foregroundColor(.secondary)
+                                        .font(.system(size: 13, weight: .semibold))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Ignore options
+                Section("Ignore") {
+                    Button(action: {
+                        registry.setTitlePatternDecision(.ignore, pattern: event.title)
+                        dismiss()
+                    }) {
+                        Label("Ignore \"\(event.title)\"", systemImage: "eye.slash")
+                            .foregroundColor(.primary)
+                    }
+                    Button(action: {
+                        registry.setCalendarDecision(.ignore, for: event.calendarId)
+                        dismiss()
+                    }) {
+                        Label("Ignore all from \"\(event.calendarTitle)\"", systemImage: "calendar.badge.minus")
+                            .foregroundColor(.primary)
+                    }
+                }
+            }
+            .navigationTitle("Edit Event")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+        }
     }
 }
 
