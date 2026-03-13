@@ -310,10 +310,6 @@ struct OnboardingEnergyComparisonChart: View {
                                     optimalEnergyLine(width: geometry.size.width, height: 200)
                                 }
                                 
-                                // ✅ NEW: Rocket symbols for peak performance hours (score > 6.0)
-                                if !peakPerformanceHours.isEmpty {
-                                    peakPerformanceIndicators(width: geometry.size.width, height: 200)
-                                }
                             }
                         }
                         .frame(height: 200)

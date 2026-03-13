@@ -364,7 +364,7 @@ struct EnergyProfile: Codable {
     var lastUpdated: Date
     var feedbackHistory: [FeedbackDataPoint]  // NEW: Full feedback history with metadata
 
-    private let maxHistorySize = 200  // Cap history to prevent unbounded growth
+    private let maxHistorySize = 50  // Cap history to prevent unbounded growth
 
     init(hour: Int) {
         self.hour = hour

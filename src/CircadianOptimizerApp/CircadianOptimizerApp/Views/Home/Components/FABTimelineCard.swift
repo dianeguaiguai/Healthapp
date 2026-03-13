@@ -633,7 +633,7 @@ struct FABTimelineCard: View {
             }
         }
 
-        // Spec: E > 4.5 AND ΔE > -0.2/hr (C(t)−S(h) stability)
+        // E > 3.5 AND ΔE > -0.5/hr (C(t)−S(h) stability)
         let energyScoringEngine = EnergyScoringEngineManager.shared.getSharedEngine(
             energyProfileManager: EnergyDataManager.shared,
             healthKitManager: HealthKitManager.shared
@@ -657,7 +657,7 @@ struct FABTimelineCard: View {
             currentMitochondrialScore: currentMitochondrialScore,
             currentPillarBreakdown: pillarBreakdown
         )
-        return energyScore > 3.5 && nextHourScore >= energyScore - 0.2
+        return energyScore > 3.5 && nextHourScore >= energyScore - 0.5
     }
     
     private func getOptimalWindows(for type: ActionType) -> [(start: Double, end: Double)] {

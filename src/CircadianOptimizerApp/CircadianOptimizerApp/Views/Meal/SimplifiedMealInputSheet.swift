@@ -7,27 +7,24 @@ struct SimplifiedMealInputSheet: View {
     
     let onMealLogged: () -> Void
     let preselectedSize: MealSize?
-    let preselectedQuality: MealQualityLevel?
-    
+
     @State private var selectedSize: MealSize
-    @State private var selectedQuality: MealQualityLevel
+    @State private var selectedMacroFocus: MacroFocus = .balanced
+    @State private var isProcessed: Bool = false
     @State private var isLogging = false
     @State private var showMovementStatus = false
     @State private var loggedMealId: UUID?
     @State private var movementCheckTimer: Timer?
-    
+
     @ObservedObject private var mealTrackingManager = MealTrackingManager.shared
-    
+
     init(
         onMealLogged: @escaping () -> Void,
-        preselectedSize: MealSize? = nil,
-        preselectedQuality: MealQualityLevel? = nil
+        preselectedSize: MealSize? = nil
     ) {
         self.onMealLogged = onMealLogged
         self.preselectedSize = preselectedSize
-        self.preselectedQuality = preselectedQuality
         _selectedSize = State(initialValue: preselectedSize ?? .medium)
-        _selectedQuality = State(initialValue: preselectedQuality ?? .minimallyProcessed)
     }
     
     var body: some View {
@@ -39,9 +36,9 @@ struct SimplifiedMealInputSheet: View {
                     
                     // Size Selection (Primary)
                     sizeSelectionSection
-                    
-                    // Quality Selection (Simplified - 3 options)
-                    qualitySelectionSection
+
+                    // Macro Focus + Source Selection
+                    macroFocusSection
                     
                     // Log Button
                     logButtonSection
@@ -90,8 +87,8 @@ struct SimplifiedMealInputSheet: View {
             Text("Log Your Meal")
                 .font(.title2)
                 .fontWeight(.bold)
-            
-            Text("Select size and quality to track energy impact")
+
+            Text("Select size, focus, and source to track energy impact")
                 .font(.subheadline)
                 .foregroundColor(.secondary)
         }
@@ -153,50 +150,92 @@ struct SimplifiedMealInputSheet: View {
         }
     }
     
-    // MARK: - Quality Selection Section (Simplified)
-    
-    private var qualitySelectionSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("How processed was it?")
-                .font(.headline)
-                .foregroundColor(.primary)
-            
-            HStack(spacing: 12) {
-                simplifiedQualityButton(.lessHealthy)
-                simplifiedQualityButton(.moderate)
-                simplifiedQualityButton(.moreHealthy)
+    // MARK: - Macro Focus + Source Section
+
+    private var macroFocusSection: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            // Macro Focus row
+            VStack(alignment: .leading, spacing: 12) {
+                Text("What was the focus?")
+                    .font(.headline)
+                    .foregroundColor(.primary)
+
+                HStack(spacing: 12) {
+                    ForEach(MacroFocus.allCases, id: \.rawValue) { focus in
+                        macroFocusButton(focus)
+                    }
+                }
+            }
+
+            // Source toggle
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Food source")
+                    .font(.headline)
+                    .foregroundColor(.primary)
+
+                HStack(spacing: 12) {
+                    sourceButton(label: "Whole Foods", emoji: "🥦", selected: !isProcessed) {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { isProcessed = false }
+                        HapticManager.shared.impact(style: .light)
+                    }
+                    sourceButton(label: "Packaged / Fast Food", emoji: "🏭", selected: isProcessed) {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { isProcessed = true }
+                        HapticManager.shared.impact(style: .light)
+                    }
+                }
             }
         }
         .padding(.horizontal, 16)
     }
-    
-    private func simplifiedQualityButton(_ quality: SimplifiedMealQuality) -> some View {
+
+    private func macroFocusButton(_ focus: MacroFocus) -> some View {
         Button(action: {
             withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
-                selectedQuality = quality.toMealQualityLevel()
+                selectedMacroFocus = focus
             }
             HapticManager.shared.impact(style: .light)
         }) {
             VStack(spacing: 8) {
-                Text(quality.emoji)
+                Text(focus.emoji)
                     .font(.system(size: 32))
-                
-                Text(quality.label)
+
+                Text(focus.shortName)
                     .font(.subheadline)
                     .fontWeight(.semibold)
                     .foregroundColor(.primary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity)
             .frame(height: 100)
             .background(
                 RoundedRectangle(cornerRadius: 12)
-                    .fill(selectedQuality == quality.toMealQualityLevel() ? quality.color.opacity(0.2) : Color.gray.opacity(0.1))
+                    .fill(selectedMacroFocus == focus ? Color.orange.opacity(0.2) : Color.gray.opacity(0.1))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 12)
-                    .stroke(selectedQuality == quality.toMealQualityLevel() ? quality.color : Color.clear, lineWidth: 2)
+                    .stroke(selectedMacroFocus == focus ? Color.orange : Color.clear, lineWidth: 2)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func sourceButton(label: String, emoji: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Text(emoji).font(.title3)
+                Text(label)
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                    .foregroundColor(.primary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 14)
+            .background(
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(selected ? Color.green.opacity(0.2) : Color.gray.opacity(0.1))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(selected ? Color.green : Color.clear, lineWidth: 2)
             )
         }
         .buttonStyle(.plain)
@@ -377,21 +416,35 @@ struct SimplifiedMealInputSheet: View {
     
     // MARK: - Meal Logging
     
+    /// Derive a legacy 1-5 quality score from the new 3-input model for backward-compat display code
+    private func derivedMealQuality() -> Int {
+        switch (selectedMacroFocus, isProcessed) {
+        case (.protein, false):  return 5  // Whole Foods protein → best
+        case (.balanced, false): return 4
+        case (.carb, false):     return 3
+        case (.protein, true):   return 3  // Packaged/Fast Food
+        case (.balanced, true):  return 2
+        case (.carb, true):      return 1  // Packaged/Fast Food carb → worst
+        }
+    }
+
     private func logMeal() {
         guard !isLogging else { return }
         isLogging = true
-        
+
         AppLogger.info("[MEAL_UI] 🍽️ User tapped 'Log Meal' button", category: .energy)
         AppLogger.info("🍽️ [ENERGY_CACHE] [FAB] Logging meal via simplified input → Will trigger energy score update", category: .energy)
-        AppLogger.info("[MEAL_UI] 📝 Selected: size=\(selectedSize.rawValue), quality=\(selectedQuality.rawValue)", category: .energy)
-        
+        AppLogger.info("[MEAL_UI] 📝 Selected: size=\(selectedSize.rawValue), focus=\(selectedMacroFocus.shortName), processed=\(isProcessed)", category: .energy)
+
         Task {
             do {
                 AppLogger.info("[MEAL_UI] ⏳ Calling mealTrackingManager.recordMeal...", category: .energy)
                 try await mealTrackingManager.recordMeal(
-                    quality: selectedQuality.rawValue,
+                    quality: derivedMealQuality(),
                     size: selectedSize,
-                    method: .emojiPicker
+                    method: .emojiPicker,
+                    macroFocus: selectedMacroFocus,
+                    isProcessed: isProcessed
                 )
                 AppLogger.info("[MEAL_UI] ✅ recordMeal completed successfully", category: .energy)
                 
@@ -420,49 +473,4 @@ struct SimplifiedMealInputSheet: View {
     }
 }
 
-// MARK: - Simplified Meal Quality Enum
-
-enum SimplifiedMealQuality {
-    case lessHealthy
-    case moderate
-    case moreHealthy
-    
-    var emoji: String {
-        switch self {
-        case .lessHealthy: return "🍟"
-        case .moderate: return "🍳"
-        case .moreHealthy: return "🥗"
-        }
-    }
-    
-    var label: String {
-        switch self {
-        case .lessHealthy: return "Highly\nProcessed"
-        case .moderate: return "Moderately\nProcessed"
-        case .moreHealthy: return "Minimally\nProcessed"
-        }
-    }
-    
-    var color: Color {
-        switch self {
-        case .lessHealthy: return .red
-        case .moderate: return .orange
-        case .moreHealthy: return .green
-        }
-    }
-    
-    func toMealQualityLevel() -> MealQualityLevel {
-        switch self {
-        case .lessHealthy:
-            // Map to worst quality (ultra-processed)
-            return .ultraProcessed
-        case .moderate:
-            // Map to middle quality (minimally processed)
-            return .minimallyProcessed
-        case .moreHealthy:
-            // Map to best quality (nutrient-dense)
-            return .nutrientDense
-        }
-    }
-}
 

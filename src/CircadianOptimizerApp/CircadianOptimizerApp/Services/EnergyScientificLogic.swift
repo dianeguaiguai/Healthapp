@@ -276,6 +276,8 @@ class EnergyScientificLogic {
         let actualSleepHours = HealthKitManager.shared.lastNightSleep / 3600.0
         let hkDeep = HealthKitManager.shared.deepSleepPercent
         let hkREM  = HealthKitManager.shared.remSleepPercent
+        let hkEfficiencyRaw = HealthKitManager.shared.sleepEfficiency
+        let hkEfficiency = (hkEfficiencyRaw.isFinite && hkEfficiencyRaw > 0.0) ? hkEfficiencyRaw : 0.85
 
         // Legacy pressure (deep-only SQI, neutral REM = 0.20 → fREM = 1.0, no change vs old formula)
         let legacyPressure = HomeostaticPressureCalculator.calculatePressure(
@@ -283,7 +285,8 @@ class EnergyScientificLogic {
             sleepDebt: sleepDebt,
             actualSleepHours: actualSleepHours,
             deepSleepPercent: hkDeep,
-            remSleepPercent: 0.20  // neutral: REM contributes no delta in legacy path
+            remSleepPercent: 0.20,  // neutral: REM contributes no delta in legacy path
+            sleepEfficiency: hkEfficiency
         )
 
         let rawPressure: Double
@@ -295,9 +298,10 @@ class EnergyScientificLogic {
                 sleepDebt: sleepDebt,
                 actualSleepHours: actualSleepHours,
                 deepSleepPercent: hkDeep,
-                remSleepPercent: hkREM
+                remSleepPercent: hkREM,
+                sleepEfficiency: hkEfficiency
             )
-            AppLogger.info("[SQI_SHADOW] legacy=\(String(format: "%.4f", legacyPressure)) new=\(String(format: "%.4f", newPressure)) delta=\(String(format: "%+.4f", newPressure - legacyPressure)) deep=\(String(format: "%.1f", hkDeep * 100))% rem=\(String(format: "%.1f", hkREM * 100))%", category: .energy)
+            AppLogger.info("[SQI_SHADOW] legacy=\(String(format: "%.4f", legacyPressure)) new=\(String(format: "%.4f", newPressure)) delta=\(String(format: "%+.4f", newPressure - legacyPressure)) deep=\(String(format: "%.1f", hkDeep * 100))% rem=\(String(format: "%.1f", hkREM * 100))% continuity=\(String(format: "%.1f", hkEfficiency * 100))%", category: .energy)
             rawPressure = legacyPressure
         case .blended:
             let newPressure = HomeostaticPressureCalculator.calculatePressure(
@@ -305,7 +309,8 @@ class EnergyScientificLogic {
                 sleepDebt: sleepDebt,
                 actualSleepHours: actualSleepHours,
                 deepSleepPercent: hkDeep,
-                remSleepPercent: hkREM
+                remSleepPercent: hkREM,
+                sleepEfficiency: hkEfficiency
             )
             rawPressure = 0.7 * legacyPressure + 0.3 * newPressure
         case .full:
@@ -314,7 +319,8 @@ class EnergyScientificLogic {
                 sleepDebt: sleepDebt,
                 actualSleepHours: actualSleepHours,
                 deepSleepPercent: hkDeep,
-                remSleepPercent: hkREM
+                remSleepPercent: hkREM,
+                sleepEfficiency: hkEfficiency
             )
         }
         

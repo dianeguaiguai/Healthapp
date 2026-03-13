@@ -269,31 +269,47 @@ struct ResultsView: View {
         guard let report = healthReport else { return [] }
         var comparisons: [HealthHabitComparison] = []
         
-        // Sleep comparison — shown as three sub-rows: Duration, % Deep, % REM
+        // Sleep comparison — shown as sub-rows: Duration, % Deep, % REM, Efficiency
         let currentSleep = report.sleepAnalysis.averageHours
         // Read real HealthKit percentages if available, fall back to lookup table
         let hkData = UserDefaults.standard.dictionary(forKey: "onboardingHealthKitAnalysis")
         let currentDeepPct: Double
         let currentRemPct: Double
+        let currentEfficiencyPct: Double?
+
+        let normalizeStoredPercentToFraction: (Double) -> Double = { value in
+            if value > 1.0 { return min(1.0, max(0.0, value / 100.0)) }
+            return min(1.0, max(0.0, value))
+        }
 
         if let deepRaw = hkData?["sleepDeepPercent"] as? Double, deepRaw > 0,
            let remRaw  = hkData?["sleepREMPercent"]  as? Double, remRaw  > 0 {
-            // Stored as 0–100 (e.g., 11.0 = 11%); healthHabitComparisons uses 0–1 fractions
-            currentDeepPct = deepRaw / 100.0
-            currentRemPct  = remRaw  / 100.0
+            // Health habit comparisons use 0...1 fractions (handle both 0...1 and 0...100 storage formats).
+            currentDeepPct = normalizeStoredPercentToFraction(deepRaw)
+            currentRemPct  = normalizeStoredPercentToFraction(remRaw)
         } else {
             currentDeepPct = OnboardingBaselineEnergyGenerator.deepSleepPercent(forQuality: report.sleepAnalysis.quality)
             currentRemPct  = OnboardingBaselineEnergyGenerator.remSleepPercent(forQuality: report.sleepAnalysis.quality)
         }
+        
+        if let continuityRaw = hkData?["sleepContinuityPercent"] as? Double, continuityRaw > 0 {
+            currentEfficiencyPct = normalizeStoredPercentToFraction(continuityRaw)
+        } else if let reportContinuity = report.sleepAnalysis.sleepContinuityPercent, reportContinuity > 0 {
+            currentEfficiencyPct = normalizeStoredPercentToFraction(reportContinuity)
+        } else {
+            currentEfficiencyPct = nil
+        }
+
         let currentDeepPctInt = Int(round(currentDeepPct * 100))
         let currentRemPctInt = Int(round(currentRemPct * 100))
+        let currentEfficiencyPctInt = currentEfficiencyPct.map { Int(round($0 * 100)) }
         comparisons.append(HealthHabitComparison(
             icon: "bed.double.fill",
             label: "Sleep",
             currentValue: "",
             optimalValue: "",
             color: .purple,
-            hasImprovement: currentSleep < 7.5 || currentDeepPct < 0.15 || currentRemPct < 0.20,
+            hasImprovement: currentSleep < 7.5 || currentDeepPct < 0.15 || currentRemPct < 0.20 || (currentEfficiencyPct.map { $0 < 0.85 } ?? false),
             subRows: [
                 HabitSubRow(
                     label: "Duration",
@@ -312,6 +328,12 @@ struct ResultsView: View {
                     currentValue: "\(currentRemPctInt)%",
                     optimalValue: "20%",
                     hasImprovement: currentRemPct < 0.20
+                ),
+                HabitSubRow(
+                    label: "Efficiency",
+                    currentValue: currentEfficiencyPctInt.map { "\($0)%" } ?? "—",
+                    optimalValue: "90%",
+                    hasImprovement: (currentEfficiencyPct ?? 0.90) < 0.90
                 )
             ]
         ))

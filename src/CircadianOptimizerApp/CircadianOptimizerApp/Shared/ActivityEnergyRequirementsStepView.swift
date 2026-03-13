@@ -211,22 +211,22 @@ struct ActivityButton: View {
             HStack(spacing: 16) {
                 ZStack {
                     Circle()
-                        .fill(isSelected ? Color.white.opacity(0.2) : Color.primaryRed.opacity(0.1))
+                        .fill(isSelected ? Color.purple.opacity(0.15) : Color.purple.opacity(0.08))
                         .frame(width: 50, height: 50)
 
                     Image(systemName: icon)
                         .font(.title3)
-                        .foregroundColor(isSelected ? .white : Color.primaryRed)
+                        .foregroundColor(isSelected ? .purple : Color.purple.opacity(0.6))
                 }
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title)
                         .font(.headline)
-                        .foregroundColor(isSelected ? .white : .primary)
+                        .foregroundColor(.primary)
 
                     Text(description)
                         .font(.caption)
-                        .foregroundColor(isSelected ? .white.opacity(0.9) : .secondary)
+                        .foregroundColor(.secondary)
                 }
 
                 Spacer()
@@ -234,17 +234,17 @@ struct ActivityButton: View {
                 if isSelected {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.title2)
-                        .foregroundColor(.white)
+                        .foregroundColor(.purple)
                 }
             }
             .padding()
             .background(
                 RoundedRectangle(cornerRadius: 16)
-                    .fill(isSelected ? Color.primaryRed : Color(.systemGray6))
+                    .fill(isSelected ? Color.purple.opacity(0.08) : Color(.systemGray6))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 16)
-                    .stroke(isSelected ? Color.primaryRed : Color.clear, lineWidth: 2)
+                    .stroke(isSelected ? Color.purple : Color.clear, lineWidth: 2)
             )
             .opacity(isDisabled ? 0.5 : 1.0)
         }

@@ -211,8 +211,8 @@ struct EnergyPerformanceChart: View {
                             var points: [CGPoint] = []
                             
                             for (index, dataPoint) in data.enumerated() {
-                                let energyPercentage = (dataPoint.energyScore / 6.0) * 100.0
-                                let x = padding + (CGFloat(energyPercentage) / 100.0) * plotWidth
+                                let energyPercentage = Double(EnergyScoringEngine.convertEnergyScoreToChartPercentage(dataPoint.energyScore))
+                                let x = padding + (CGFloat(energyPercentage) / 120.0) * plotWidth
                                 let y = padding + (CGFloat(index) / 23.0) * plotHeight
                                 points.append(CGPoint(x: x, y: y))
                             }
@@ -296,8 +296,8 @@ struct EnergyPerformanceChart: View {
                         
                         // Interactive data points with hover tooltips
                         ForEach(Array(chartData.enumerated()), id: \.offset) { index, dataPoint in
-                            let energyPercentage = (dataPoint.energyScore / 6.0) * 100.0
-                            let x = padding + (CGFloat(energyPercentage) / 100.0) * plotWidth
+                            let energyPercentage = Double(EnergyScoringEngine.convertEnergyScoreToChartPercentage(dataPoint.energyScore))
+                            let x = padding + (CGFloat(energyPercentage) / 120.0) * plotWidth
                             let y = padding + (CGFloat(index) / 23.0) * plotHeight
                             
                             Circle()
@@ -447,20 +447,6 @@ struct EnergyPerformanceChart: View {
                                 }
                                 
                                 // TCM Phase Info
-                                HStack {
-                                    Circle()
-                                        .fill(Color(hex: "#f59e0b"))
-                                        .frame(width: 10, height: 10)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("TCM Phase")
-                                            .font(.system(size: 12, weight: .medium))
-                                            .foregroundColor(Color(hex: "#64748b"))
-                                        Text(getTCMPhaseForHour(hour))
-                                            .font(.system(size: 11, weight: .semibold))
-                                            .foregroundColor(Color(hex: "#1e293b"))
-                                    }
-                                    Spacer()
-                                }
                             }
                             .padding(16)
                             .background(
@@ -851,23 +837,7 @@ struct EnergyPerformanceChart: View {
         }
     }
     
-    private func getTCMPhaseForHour(_ hour: Int) -> String {
-        switch hour {
-        case 23, 0: return "Gallbladder (胆) - Decision making"
-        case 1..<3: return "Liver (肝) - Deep sleep"
-        case 3..<5: return "Lung (肺) - Breathing"
-        case 5..<7: return "Large Intestine (大肠) - Elimination"
-        case 7..<9: return "Stomach (胃) - Digestion"
-        case 9..<11: return "Spleen (脾) - Mental clarity"
-        case 11..<13: return "Heart (心) - Social energy"
-        case 13..<15: return "Small Intestine (小肠) - Processing"
-        case 15..<17: return "Bladder (膀胱) - Focus"
-        case 17..<19: return "Kidney (肾) - Willpower"
-        case 19..<21: return "Pericardium (心包) - Emotional"
-        case 21..<23: return "Triple Burner (三焦) - Preparation"
-        default: return "Transition Phase"
-        }
-    }
+
 }
 
 // Color extension for hex colors

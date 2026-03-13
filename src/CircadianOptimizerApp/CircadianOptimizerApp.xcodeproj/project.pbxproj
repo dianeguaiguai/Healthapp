@@ -506,7 +506,7 @@
 				DEVELOPMENT_TEAM = G5LWA9Y4YU;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = CircadianOptimizerApp/Info.plist;
+				INFOPLIST_FILE = "CircadianOptimizerApp-Info.plist";
 				INFOPLIST_KEY_NSCalendarsUsageDescription = "This app accesses your calendar to find optimal time slots for focus blocks and avoid scheduling conflicts during your circadian optimization.";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "This app reads your sleep data, heart rate variability, step count, and activity levels to provide personalized circadian rhythm recommendations based on your actual health metrics.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "This app may write wellness data to help track your circadian optimization progress.";
@@ -540,7 +540,7 @@
 				DEVELOPMENT_TEAM = G5LWA9Y4YU;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = CircadianOptimizerApp/Info.plist;
+				INFOPLIST_FILE = "CircadianOptimizerApp-Info.plist";
 				INFOPLIST_KEY_NSCalendarsUsageDescription = "This app accesses your calendar to find optimal time slots for focus blocks and avoid scheduling conflicts during your circadian optimization.";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "This app reads your sleep data, heart rate variability, step count, and activity levels to provide personalized circadian rhythm recommendations based on your actual health metrics.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "This app may write wellness data to help track your circadian optimization progress.";
@@ -645,7 +645,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = G5LWA9Y4YU;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = EnergyWidget/Info.plist;
+				INFOPLIST_FILE = "EnergyWidget-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = EnergyWidget;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				IPHONEOS_DEPLOYMENT_TARGET = 26.1;
@@ -677,7 +677,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = G5LWA9Y4YU;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = EnergyWidget/Info.plist;
+				INFOPLIST_FILE = "EnergyWidget-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = EnergyWidget;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				IPHONEOS_DEPLOYMENT_TARGET = 26.1;

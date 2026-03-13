@@ -462,8 +462,6 @@ struct SpinWheel: View {
                     startAngle: sliceAngle * Double(index),
                     endAngle: sliceAngle * Double(index + 1),
                     color: activity.color,
-                    emoji: activity.emoji,
-                    name: activity.name,
                     size: size
                 )
             }
@@ -487,8 +485,6 @@ struct WheelSlice: View {
     let startAngle: Double
     let endAngle: Double
     let color: Color
-    let emoji: String
-    let name: String
     let size: CGFloat
     
     var body: some View {
@@ -531,32 +527,7 @@ struct WheelSlice: View {
             }
             .stroke(Color.white.opacity(0.6), lineWidth: 1)
             
-            // Emoji + label positioned in the slice
-            // midAngle is the visual angle from center of slice (0 = right, 90 = down)
-            let midAngle = (startAngle + endAngle) / 2.0 - 90.0
-            let labelRadius = size * 0.33
-            let center = CGPoint(x: size / 2, y: size / 2)
-            let labelX = center.x + labelRadius * cos(midAngle * .pi / 180)
-            let labelY = center.y + labelRadius * sin(midAngle * .pi / 180)
-            
-            // Rotate text to point outward from center, and flip if in bottom half
-            // so text is always readable (not upside down)
-            let textRotation: Double = {
-                let baseRotation = midAngle + 90 // point text outward
-                // Normalize to 0-360 range
-                let normalized = baseRotation.truncatingRemainder(dividingBy: 360)
-                let angle = normalized < 0 ? normalized + 360 : normalized
-                // If the text would be upside down (pointing roughly downward), flip 180°
-                if angle > 90 && angle < 270 {
-                    return baseRotation + 180
-                }
-                return baseRotation
-            }()
-            
-            Text(emoji)
-                .font(.system(size: 18))
-            .position(x: labelX, y: labelY)
-            .rotationEffect(.degrees(textRotation))
+            // Roulette icons intentionally removed for cleaner visual slices.
         }
     }
 }

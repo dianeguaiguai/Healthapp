@@ -48,6 +48,7 @@ struct WeeklyLightInsightsView: View {
 struct LightExposureGuidanceCard: View {
     @ObservedObject private var insightsManager = LightExposureInsightsManager.shared
     @Binding var selectedDay: Date?
+    @State private var isSyncing = false
     
     var body: some View {
         GlassContainer(depth: .deep, cornerRadius: 16, waterTheme: true) {
@@ -65,11 +66,6 @@ struct LightExposureGuidanceCard: View {
                     
                     // Weekly Chart
                     weeklyChartSection(summary: summary)
-                    
-                    Divider()
-                    
-                    // Insights
-                    insightsSection
                 } else {
                     ProgressView("Loading insights...")
                         .frame(maxWidth: .infinity)
@@ -170,35 +166,94 @@ struct LightExposureGuidanceCard: View {
     
     private func weeklyChartSection(summary: WeeklyLightSummary) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Last 7 Days")
-                .font(.subheadline)
-                .fontWeight(.medium)
-                .foregroundColor(.secondary)
+            HStack {
+                Text("Last 7 Days")
+                    .font(.subheadline)
+                    .fontWeight(.medium)
+                    .foregroundColor(.secondary)
+                
+                Spacer()
+                
+                Button(isSyncing ? "Syncing..." : "Sync Now") {
+                    Task {
+                        await syncLightData()
+                    }
+                }
+                .font(.caption.bold())
+                .foregroundColor(.blue)
+                .disabled(isSyncing)
+            }
             
             // Build the array of all 7 days outside ViewBuilder
             let allDays = buildAllDaysArray(from: summary)
             let calendar = Calendar.current
             let today = calendar.startOfDay(for: Date())
             let sixDaysAgo = calendar.date(byAdding: .day, value: -6, to: today) ?? today
+            let chartHeight: CGFloat = 120
+            let axisTopMinutes = chartUpperBoundMinutes(from: allDays)
+            let axisLabels = chartAxisLabels(top: axisTopMinutes)
             
-            HStack(alignment: .bottom, spacing: 8) {
-                ForEach(Array(allDays.enumerated()), id: \.offset) { index, record in
-                    if let record = record {
-                        CompactDayBar(
-                            record: record,
-                            isSelected: selectedDay == record.date,
-                            onTap: {
-                                selectedDay = selectedDay == record.date ? nil : record.date
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 0) {
+                    // Y-axis labels (minutes)
+                    VStack(alignment: .trailing, spacing: 0) {
+                        ForEach(axisLabels, id: \.self) { minutes in
+                            Text("\(minutes)m")
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                                .frame(height: chartHeight / 4, alignment: .center)
+                        }
+                    }
+                    .frame(width: 30)
+                    
+                    // Chart area with grid and bars
+                    ZStack(alignment: .bottom) {
+                        VStack(spacing: 0) {
+                            ForEach(0..<5, id: \.self) { index in
+                                Rectangle()
+                                    .fill(Color.gray.opacity(0.2))
+                                    .frame(height: 0.5)
+                                    .frame(maxWidth: .infinity)
+                                
+                                if index < 4 {
+                                    Spacer()
+                                        .frame(height: (chartHeight / 4) - 0.5)
+                                }
                             }
-                        )
-                    } else {
-                        // Empty day placeholder
-                        EmptyLightDayBar(dayIndex: index, startDate: sixDaysAgo)
+                        }
+                        .frame(height: chartHeight)
+                        
+                        HStack(alignment: .bottom, spacing: 8) {
+                            ForEach(Array(allDays.enumerated()), id: \.offset) { index, record in
+                                if let record = record {
+                                    CompactDayBar(
+                                        record: record,
+                                        chartHeight: chartHeight,
+                                        maxScaleMinutes: axisTopMinutes,
+                                        isSelected: selectedDay == record.date,
+                                        onTap: {
+                                            selectedDay = selectedDay == record.date ? nil : record.date
+                                        }
+                                    )
+                                } else {
+                                    // Empty day placeholder
+                                    EmptyLightDayBar(
+                                        dayIndex: index,
+                                        startDate: sixDaysAgo,
+                                        chartHeight: chartHeight
+                                    )
+                                }
+                            }
+                        }
+                        .frame(height: chartHeight)
                     }
                 }
+                
+                Text("Scale: 0-\(axisTopMinutes) minutes")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
             }
-            .frame(height: 160)
-            .padding(.vertical, 8)
+            .padding(.vertical, 4)
         }
     }
     
@@ -227,29 +282,40 @@ struct LightExposureGuidanceCard: View {
         return allDays
     }
     
-    // MARK: - Insights Section
+    private func chartUpperBoundMinutes(from days: [DailyLightRecord?]) -> Int {
+        let maxRecordedMinutes = days.compactMap { $0?.exposure.morningLightMinutes }.max() ?? 0
+        // Keep a sensible visual range even when data is low.
+        if maxRecordedMinutes <= 30 { return 30 }
+        if maxRecordedMinutes <= 45 { return 45 }
+        if maxRecordedMinutes <= 60 { return 60 }
+        
+        // Round up to nearest 15-minute step for readability.
+        let step = 15
+        return ((maxRecordedMinutes + step - 1) / step) * step
+    }
     
-    private var insightsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Insights & Recommendations")
-                .font(.subheadline)
-                .fontWeight(.medium)
-                .foregroundColor(.secondary)
-            
-            if insightsManager.insights.isEmpty {
-                Text("No insights available yet. Check back after a few days of data.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .italic()
-            } else {
-                ForEach(insightsManager.insights) { insight in
-                    CompactInsightCard(insight: insight)
-                }
-            }
+    private func chartAxisLabels(top: Int) -> [Int] {
+        let step = Double(top) / 4.0
+        return (0...4).map { index in
+            Int((Double(top) - (Double(index) * step)).rounded())
         }
     }
     
     // MARK: - Helper Methods
+    
+    @MainActor
+    private func syncLightData() async {
+        guard !isSyncing else { return }
+        isSyncing = true
+        defer { isSyncing = false }
+        
+        do {
+            try await LightExposureStorageManager.shared.loadFreshLightData()
+            try await insightsManager.refresh()
+        } catch {
+            AppLogger.error("[LIGHT_INSIGHTS] Sync Now failed: \(error)", category: .insights)
+        }
+    }
     
     private func trendIcon(_ trend: LightExposureTrend) -> String {
         switch trend {
@@ -293,13 +359,15 @@ struct StatItem: View {
 
 struct CompactDayBar: View {
     let record: DailyLightRecord
+    let chartHeight: CGFloat
+    let maxScaleMinutes: Int
     let isSelected: Bool
     let onTap: () -> Void
     
     private var barHeight: CGFloat {
-        let maxMinutes: CGFloat = 60
+        let maxMinutes = CGFloat(max(maxScaleMinutes, 1))
         let minutes = CGFloat(record.exposure.morningLightMinutes)
-        return min((minutes / maxMinutes) * 120, 120)
+        return min((minutes / maxMinutes) * chartHeight, chartHeight)
     }
     
     private var barColor: Color {
@@ -322,8 +390,8 @@ struct CompactDayBar: View {
             // Bar
             ZStack(alignment: .bottom) {
                 RoundedRectangle(cornerRadius: 4)
-                    .fill(barColor.opacity(0.3))
-                    .frame(width: 28, height: 120)
+                    .fill(Color.gray.opacity(0.1))
+                    .frame(width: 28, height: chartHeight)
                 
                 RoundedRectangle(cornerRadius: 4)
                     .fill(barColor)
@@ -358,49 +426,11 @@ struct CompactDayBar: View {
     }
 }
 
-struct CompactInsightCard: View {
-    let insight: LightExposureInsight
-    
-    var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            // Icon
-            Image(systemName: insight.type.icon)
-                .font(.subheadline)
-                .foregroundColor(Color(insight.type.color))
-                .frame(width: 24)
-            
-            // Content
-            VStack(alignment: .leading, spacing: 4) {
-                Text(insight.title)
-                    .font(.subheadline)
-                    .fontWeight(.semibold)
-                
-                Text(insight.description)
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                
-                if let actionText = insight.actionText {
-                    Text(actionText)
-                        .font(.caption)
-                        .foregroundColor(.blue)
-                        .padding(.top, 2)
-                }
-            }
-            
-            Spacer()
-        }
-        .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 8)
-                .fill(Color(.systemGray6))
-        )
-    }
-}
-
 // MARK: - Empty Light Day Bar
 struct EmptyLightDayBar: View {
     let dayIndex: Int
     let startDate: Date
+    let chartHeight: CGFloat
     
     private var dayLabel: String {
         let calendar = Calendar.current
@@ -417,12 +447,12 @@ struct EmptyLightDayBar: View {
             ZStack(alignment: .bottom) {
                 RoundedRectangle(cornerRadius: 4)
                     .fill(Color.gray.opacity(0.1))
-                    .frame(width: 28, height: 120)
+                    .frame(width: 28, height: chartHeight)
                 
                 Text("—")
                     .font(.caption)
                     .foregroundColor(.gray)
-                    .offset(y: -60)
+                    .offset(y: -(chartHeight / 2))
             }
             
             Text(dayLabel)

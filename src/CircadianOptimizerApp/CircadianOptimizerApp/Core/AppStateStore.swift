@@ -81,7 +81,6 @@ struct EnergyState {
 
     // Cache management
     var cacheValidUntil: Date = .distantPast
-    var isCalculating: Bool = false
     var cachedMitochondrialResult: CellularEnergyResult?
     
     // Scientific breakdown (for 3-pillar display)

@@ -1,4 +1,5 @@
 import SwiftUI
+import HealthKit
 
 /// Location permission screen for onboarding flow
 struct OnboardingLocationPermissionView: View {
@@ -78,6 +79,14 @@ struct OnboardingLocationPermissionView: View {
         AppLogger.info("📍 User initiated location permission request during onboarding", category: .permissions)
 
         Task {
+            // Step 1: Request timeInDaylight HealthKit permission (iOS 17+)
+            if #available(iOS 17.0, *) {
+                if let type = HKQuantityType.quantityType(forIdentifier: .timeInDaylight) {
+                    try? await HealthKitManager.shared.healthStoreAccess.requestAuthorization(toShare: [], read: [type])
+                }
+            }
+
+            // Step 2: Request location permission
             let granted = await permissionManager.requestLocationPermission()
 
             await MainActor.run {

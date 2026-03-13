@@ -19,14 +19,14 @@ struct EnergyPlaybackOverlay: View {
     
     @StateObject private var timeUpdateService = TimeUpdateService.shared
     
-    // Y-axis range: 0% - 100% (linear conversion from 0-6 raw scores)
+    // Y-axis range: 0% - 120% (7.2 anchor: 100% = Realistic Perfect Day, 100-120% = elite zone)
     private let minPercentage: Int = 0
-    private let maxPercentage: Int = 100
+    private let maxPercentage: Int = 120
     private var percentageRange: Int { maxPercentage - minPercentage }
-    
-    // Helper to convert raw score (0-6) to percentage (0-100)
+
+    // Convert raw score using 7.2 anchor + power curve (matches Logbook DailyEnergyMetrics)
     private func scoreToPercentage(_ score: Double) -> Int {
-        return Int((score / 6.0) * 100)
+        return EnergyScoringEngine.convertEnergyScoreToChartPercentage(score)
     }
     
     // Optional services
@@ -38,7 +38,7 @@ struct EnergyPlaybackOverlay: View {
     
     // Animation settings
     private let animationDuration: TimeInterval = 15.0 // 15 seconds to play through full day (faster)
-    private let framesPerSecond: Double = 60.0
+    private let framesPerSecond: Double = 10.0
     
     var body: some View {
         ZStack {
@@ -247,7 +247,7 @@ struct EnergyPlaybackOverlay: View {
                         let allPoints = hourlyScores[0..<endIndex].enumerated().map { index, score in
                             let x = width * CGFloat(index) / 24.0
                             let percentage = scoreToPercentage(score)
-                            let normalizedPercentage = CGFloat(percentage) / 100.0
+                            let normalizedPercentage = CGFloat(percentage) / 120.0
                             let y = height - (height * normalizedPercentage)
                             return CGPoint(x: x, y: y)
                         }
@@ -264,7 +264,7 @@ struct EnergyPlaybackOverlay: View {
                     let solidPoints = hourlyScores[0..<solidEndIndex].enumerated().map { offset, score in
                         let x = width * CGFloat(offset) / 24.0
                         let percentage = scoreToPercentage(score)
-                        let normalizedPercentage = CGFloat(percentage) / 100.0
+                        let normalizedPercentage = CGFloat(percentage) / 120.0
                         let y = height - (height * normalizedPercentage)
                         return CGPoint(x: x, y: y)
                     }
@@ -292,7 +292,7 @@ struct EnergyPlaybackOverlay: View {
                         let hour = firstPredictedIndex + offset
                         let x = width * CGFloat(hour) / 24.0
                         let percentage = scoreToPercentage(score)
-                        let normalizedPercentage = CGFloat(percentage) / 100.0
+                        let normalizedPercentage = CGFloat(percentage) / 120.0
                         let y = height - (height * normalizedPercentage)
                         return CGPoint(x: x, y: y)
                     }
@@ -327,7 +327,7 @@ struct EnergyPlaybackOverlay: View {
                         
                         let energyScore = hour < hourlyScores.count ? hourlyScores[hour] : 0.0
                         let percentage = scoreToPercentage(energyScore)
-                        let normalizedPercentage = CGFloat(percentage) / 100.0
+                        let normalizedPercentage = CGFloat(percentage) / 120.0
                         let yPosition = height - (height * normalizedPercentage)
                         
                         Text(ActionType.sleep.emoji)
@@ -354,7 +354,7 @@ struct EnergyPlaybackOverlay: View {
                     
                     let energyScore = hour < hourlyScores.count ? hourlyScores[hour] : 0.0
                     let percentage = scoreToPercentage(energyScore)
-                    let normalizedPercentage = CGFloat(percentage) / 100.0
+                    let normalizedPercentage = CGFloat(percentage) / 120.0
                     let yPosition = height - (height * normalizedPercentage)
                     
                     Text(action.icon)

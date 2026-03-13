@@ -234,7 +234,7 @@ struct SavedOptimizedActivity: Codable, Identifiable {
         case .admin: return .admin
         case .recovery: return .recovery
         case .exercise: return .exercise
-        case .familyTime, .childcare, .commute: return nil
+        case .familyTime, .childcare, .commute, .lunch: return nil
         }
     }
 }

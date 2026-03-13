@@ -27,6 +27,9 @@ struct FABTimelineBar: View {
 
     // Precise actions for icon placement (deduped)
     @State private var actions: [HistoricalHealthAction] = []
+
+    // ✅ PERFORMANCE: Debounce energyStateUpdated to avoid 8 simultaneous reloads
+    @State private var pendingEnergyReloadToken: UUID?
     
     // Performance optimization: Cache optimal windows to prevent recalculation
     private var cachedOptimalWindows: [(start: Double, end: Double)] {
@@ -68,9 +71,9 @@ struct FABTimelineBar: View {
                     // Current time indicator (playhead) - white with circle
                 currentTimeIndicator(width: geometry.size.width)
                 }
-                // drawingGroup flattens everything (incl. shadows) into a single texture,
-                // then clipShape cuts that texture to the bar bounds — preventing glow overflow.
-                .drawingGroup()
+                // clipShape clips all content (incl. shadows) to the bar bounds.
+                // ✅ PERFORMANCE: No drawingGroup() — animated opacity inside drawingGroup forces
+                // full Metal texture re-rasterization at 60 FPS. Without it, CA handles opacity natively.
                 .clipShape(RoundedRectangle(cornerRadius: 8))
             }
             .frame(height: 32)
@@ -97,11 +100,16 @@ struct FABTimelineBar: View {
             loadActions()
         }
         .onReceive(NotificationCenter.default.publisher(for: .energyStateUpdated)) { _ in
-            // ✅ Refresh when energy state updates
-            if type == .focus {
-                loadFocusOptimalWindows()
+            // ✅ PERFORMANCE: Debounce to avoid 8× simultaneous reloads on every energy update
+            let token = UUID()
+            pendingEnergyReloadToken = token
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                guard pendingEnergyReloadToken == token else { return }
+                if type == .focus {
+                    loadFocusOptimalWindows()
+                }
+                loadActions()
             }
-            loadActions()
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("FocusBlocksChanged"))) { _ in
             // ✅ Refresh when focus blocks change
@@ -237,13 +245,13 @@ struct FABTimelineBar: View {
                     )
                 }
                 
-                // Spec: E > 4.5 AND ΔE > -0.2/hr (C(t)−S(h) stability)
+                // E > 3.5 AND ΔE > -0.5/hr (C(t)−S(h) stability)
                 let nextHourScore = energyScoringEngine.getUserEnergyScoreForFuture(
                     hour: min(hour + 1, 23),
                     currentMitochondrialScore: currentMitochondrialScore,
                     currentPillarBreakdown: pillarBreakdown
                 )
-                let isStable = nextHourScore >= energyScore - 0.2
+                let isStable = nextHourScore >= energyScore - 0.5
                 let shouldShowWindow = energyScore > 3.5 && isStable
                 
                 if shouldShowWindow {
@@ -269,7 +277,7 @@ struct FABTimelineBar: View {
                 self.focusOptimalWindows = optimalWindows
                 self.isLoadingFocusWindows = false
                 
-                AppLogger.info("🎯 [FOCUS_FAB] Updated optimal windows: \(optimalWindows.count) windows (E > 4.5 && ΔE > -0.2/hr)", category: .energy)
+                AppLogger.info("🎯 [FOCUS_FAB] Updated optimal windows: \(optimalWindows.count) windows (E > 3.5 && ΔE > -0.5/hr)", category: .energy)
             }
         }
     }
@@ -487,7 +495,7 @@ struct FABTimelineBar: View {
         case .coffee:
             return true // Refine: Show coffee when energy is low within morning window
         case .meals:
-            return true // Refine: Show meals when energy is moderate within meal times
+            return false // Don't refine: Meal windows are time-based (breakfast/lunch/dinner). Energy pre-filter (E > 2.5) in getBaseOptimalWindows is sufficient to suppress sleep/crash hours.
         case .exercise:
             return true // Refine: Exercise creates energy (Spark effect) - show when energy > 3.0 to help boost low energy
         case .recovery:
@@ -1179,18 +1187,21 @@ struct PulseGlowModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .opacity(isActive ? (isPulsing ? 1.0 * intensity : 0.5 * intensity) : 0.8 * intensity)
-            .animation(
-                isActive ?
-                .easeInOut(duration: 1.8) // Medium pace for visible pulsing
-                .repeatForever(autoreverses: true) :
-                .easeInOut(duration: 0.3), // Simple fade for inactive windows
-                value: isPulsing
-            )
-            .onAppear {
-                isPulsing = isActive
-            }
-            .onChange(of: isActive) { _, newValue in
-                isPulsing = newValue
+            .animation(.easeInOut(duration: 1.2), value: isPulsing)
+            // Periodic pulse: 1.2s fade-in → 1.3s hold → 1.2s fade-out → 4s rest (~7.7s cycle).
+            // Display link active only 2.4s/cycle (~31%) vs repeatForever (100%).
+            .task(id: isActive) {
+                guard isActive else {
+                    isPulsing = false
+                    return
+                }
+                while !Task.isCancelled {
+                    withAnimation(.easeInOut(duration: 1.2)) { isPulsing = true }
+                    try? await Task.sleep(nanoseconds: 1_300_000_000)
+                    guard !Task.isCancelled else { break }
+                    withAnimation(.easeInOut(duration: 1.2)) { isPulsing = false }
+                    try? await Task.sleep(nanoseconds: 4_000_000_000)
+                }
             }
     }
 }

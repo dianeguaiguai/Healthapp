@@ -763,9 +763,6 @@ struct ActiveFocusBlockCard_OLD: View {
                             .font(.headline)
                             .foregroundColor(.primary)
 
-                        Text(block.tcmPhase)
-                            .font(.caption)
-                            .foregroundColor(.secondary)
                     }
 
                     Spacer()
@@ -1229,5 +1226,18 @@ struct SetupStepRow: View {
                 .font(.caption)
                 .foregroundColor(.primary)
         }
+    }
+}
+
+// MARK: - Tab Visibility Environment Key
+
+private struct IsTabVisibleKey: EnvironmentKey {
+    static let defaultValue: Bool = true
+}
+
+extension EnvironmentValues {
+    var isTabVisible: Bool {
+        get { self[IsTabVisibleKey.self] }
+        set { self[IsTabVisibleKey.self] = newValue }
     }
 }

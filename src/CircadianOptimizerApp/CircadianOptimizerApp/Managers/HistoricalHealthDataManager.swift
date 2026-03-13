@@ -1,5 +1,12 @@
 import Foundation
 
+private let _healthActionDateFormatter: DateFormatter = {
+    let f = DateFormatter()
+    f.dateFormat = "yyyy-MM-dd"
+    f.timeZone = TimeZone.current
+    return f
+}()
+
 // MARK: - Sleep Action Source
 /// Enum to distinguish sleep action sources (for CloudKit storage and reconstruction)
 enum SleepActionSource: String {
@@ -18,12 +25,7 @@ struct HistoricalHealthAction: Codable {
     let timestamp: Date
     let metadata: [String: String]? // Additional metadata (e.g., meal quality, water amount)
     
-    var dateKey: String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd"
-        formatter.timeZone = TimeZone.current // Use device timezone for consistency
-        return formatter.string(from: date)
-    }
+    var dateKey: String { _healthActionDateFormatter.string(from: date) }
     
     init(date: Date, hour: Int, minute: Int, type: HealthActionType, icon: String, timestamp: Date, metadata: [String: String]? = nil) {
         self.date = date
@@ -478,45 +480,17 @@ class HistoricalHealthDataManager {
     // MARK: - Private Methods
     
     private func cleanupOldActions() {
-        // Keep data since onboarding, not just 90 days
-        guard let onboardingDate = UserPreferencesManager.shared.onboardingCompletionDate else {
-            // Fallback to 90 days if no onboarding date
-            let cutoffDate = Calendar.current.date(byAdding: .day, value: -90, to: Date()) ?? Date()
-            let formatter = DateFormatter()
-            formatter.dateFormat = "yyyy-MM-dd"
-            formatter.timeZone = TimeZone.current // ✅ FIX: Use same timezone as dateKey generation
-            let cutoffKey = formatter.string(from: cutoffDate)
+        let cutoffDate = Calendar.current.date(byAdding: .day, value: -90, to: Date()) ?? Date()
+        let cutoffKey = _healthActionDateFormatter.string(from: cutoffDate)
 
-            // ✅ DEBUG: Log cleanup decision
-            let beforeCount = actions.count
-            let affectedKeys = actions.keys.filter { $0 < cutoffKey }
-            AppLogger.debug("🔍 [HISTORICAL] Health Actions Cleanup: cutoff=\(cutoffKey), removing \(affectedKeys.count) old keys: \(affectedKeys.sorted())", category: .energy)
-
-            actions = actions.filter { key, _ in
-                key >= cutoffKey
-            }
-
-            let afterCount = actions.count
-            AppLogger.debug("🔍 [HISTORICAL] Health Actions Cleanup: \(beforeCount) -> \(afterCount) keys remaining", category: .energy)
-            return
-        }
-
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd"
-        formatter.timeZone = TimeZone.current // ✅ FIX: Use same timezone as dateKey generation
-        let onboardingKey = formatter.string(from: onboardingDate)
-
-        // ✅ DEBUG: Log cleanup decision for onboarding date
         let beforeCount = actions.count
-        let affectedKeys = actions.keys.filter { $0 < onboardingKey }
-        AppLogger.debug("🔍 [HISTORICAL] Health Actions Cleanup: onboarding cutoff=\(onboardingKey), removing \(affectedKeys.count) old keys: \(affectedKeys.sorted())", category: .energy)
+        let affectedKeys = actions.keys.filter { $0 < cutoffKey }
+        AppLogger.debug("🔍 [HISTORICAL] Health Actions Cleanup: cutoff=\(cutoffKey), removing \(affectedKeys.count) old keys: \(affectedKeys.sorted())", category: .energy)
 
-        actions = actions.filter { key, _ in
-            key >= onboardingKey
-        }
+        actions = actions.filter { key, _ in key >= cutoffKey }
 
         let afterCount = actions.count
-        AppLogger.debug("🔍 [HISTORICAL] Health Actions Cleanup: \(beforeCount) -> \(afterCount) keys remaining: \(Array(actions.keys).sorted())", category: .energy)
+        AppLogger.debug("🔍 [HISTORICAL] Health Actions Cleanup: \(beforeCount) -> \(afterCount) keys remaining", category: .energy)
     }
     
     private func loadActions() {
@@ -628,43 +602,42 @@ class HistoricalHealthDataManager {
     /// Download from CloudKit and merge with local data
     private func downloadFromCloudKit() async {
         AppLogger.info("📥 Downloading historical health actions from iCloud...", category: .energy)
-        
+
         do {
-            let cloudActions = try await cloudKitService.fetchAllHistoricalHealthActions()
-            
-            guard !cloudActions.isEmpty else {
-                AppLogger.debug("No health actions found in iCloud", category: .energy)
-                return
-            }
-            
-            // Merge with local data (CloudKit takes precedence for conflicts)
-            queue.async(flags: .barrier) {
-                // Group by dateKey
-                var cloudActionsByDate: [String: [HistoricalHealthAction]] = [:]
-                for action in cloudActions {
-                    let dateKey = action.dateKey
-                    if cloudActionsByDate[dateKey] == nil {
-                        cloudActionsByDate[dateKey] = []
+            var totalMerged = 0
+            try await cloudKitService.fetchAllHistoricalHealthActions { [weak self] batchActions in
+                guard let self = self, !batchActions.isEmpty else { return }
+
+                // Merge this batch into local store under barrier lock
+                self.queue.async(flags: .barrier) {
+                    // Group by dateKey
+                    var cloudActionsByDate: [String: [HistoricalHealthAction]] = [:]
+                    for action in batchActions {
+                        let dateKey = action.dateKey
+                        if cloudActionsByDate[dateKey] == nil {
+                            cloudActionsByDate[dateKey] = []
+                        }
+                        cloudActionsByDate[dateKey]?.append(action)
                     }
-                    cloudActionsByDate[dateKey]?.append(action)
-                }
-                
-                // Merge: CloudKit data replaces local data for each date
-                for (dateKey, cloudActionsForDate) in cloudActionsByDate {
-                    // Remove existing local actions for this date
-                    self.actions[dateKey] = []
-                    // Add all cloud actions for this date
-                    self.actions[dateKey] = cloudActionsForDate
-                }
 
+                    // Merge: CloudKit data replaces local data for each date
+                    for (dateKey, cloudActionsForDate) in cloudActionsByDate {
+                        self.actions[dateKey] = cloudActionsForDate
+                    }
+
+                    totalMerged += batchActions.count
+                    AppLogger.info("✅ Merged batch of \(batchActions.count) health actions from iCloud (total: \(totalMerged))", category: .energy)
+
+                    // Save after each batch
+                    self.saveActions()
+                }
+            }
+
+            // Run post-sync work on main queue after all batches complete
+            queue.async(flags: .barrier) {
                 // ✅ SKIP CLEANUP during CloudKit sync to preserve ALL historical data
-                // Cleanup will only run during regular operations (storeAction), not during data recovery
                 AppLogger.info("🔍 [HISTORICAL] Skipping cleanup during CloudKit sync to preserve all historical data", category: .energy)
-
-                // Save merged data
-                self.saveActions()
-
-                AppLogger.info("✅ Merged \(cloudActions.count) health actions from iCloud", category: .energy)
+                AppLogger.info("✅ Merged \(totalMerged) health actions from iCloud", category: .energy)
 
                 // ✅ VALIDATION: Log final state after merge (no cleanup)
                 DispatchQueue.main.async {

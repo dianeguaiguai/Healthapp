@@ -157,6 +157,7 @@ struct SleepAnalysis: Codable {
     let averageHours: Double
     let consistency: Double // 0-1, how consistent sleep duration is
     let quality: String // "good", "moderate", "needs improvement"
+    let sleepContinuityPercent: Double? // Fraction (0...1), nil when unavailable
     let recommendations: [String]
 }
 

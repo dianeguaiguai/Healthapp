@@ -1,17 +1,20 @@
 import Foundation
 
+private let _dateKeyFormatter: DateFormatter = {
+    let f = DateFormatter()
+    f.dateFormat = "yyyy-MM-dd"
+    f.timeZone = TimeZone.current
+    return f
+}()
+
 // MARK: - Historical Energy Score Storage
 struct HistoricalEnergyScore: Codable {
     let date: Date
     let hour: Int
     let energyScore: Double
     let timestamp: Date
-    
-    var dateKey: String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: date)
-    }
+
+    var dateKey: String { _dateKeyFormatter.string(from: date) }
 }
 
 // MARK: - Historical Energy Score Manager
@@ -67,9 +70,7 @@ class HistoricalEnergyScoreManager {
     
     private func cleanupOldScores() {
         let cutoffDate = Calendar.current.date(byAdding: .day, value: -30, to: Date()) ?? Date()
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd"
-        let cutoffKey = formatter.string(from: cutoffDate)
+        let cutoffKey = _dateKeyFormatter.string(from: cutoffDate)
         
         scores = scores.filter { key, _ in
             key >= cutoffKey

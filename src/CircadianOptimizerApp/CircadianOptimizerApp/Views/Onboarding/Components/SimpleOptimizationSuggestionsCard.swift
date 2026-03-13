@@ -285,6 +285,7 @@ struct SimpleOptimizationSuggestionsCard_Previews: PreviewProvider {
                 averageHours: 6.5,
                 consistency: 0.7,
                 quality: "moderate",
+                sleepContinuityPercent: 0.81,
                 recommendations: []
             ),
             lightExposureAnalysis: LightExposureAnalysis(

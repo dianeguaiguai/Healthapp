@@ -320,16 +320,19 @@ class UserPreferencesManager: ObservableObject {
     }
     
     // Visible steps that users actually see (excluding auto-skipped steps)
-    // Flow: Intro → Preview → Name → "Map Your Day" bridge → Daily Rhythm (HealthKit embedded in Sleep card, Location embedded in Daylight card) → Energy Profile → Typical Day → Stay on Track (Calendar + Notifications) → Completion
+    // Flow: Intro → Preview → PersonalIntro → Name → MapYourDay → DailyRhythm → GoalsIntro → Energy Profile → ScheduleIntro → Stay on Track → Completion
     var visibleSteps: [OnboardingStep] {
         return [
             .healthHabitsIntro,
             .homePreview,
+            .personalIntro,     // Guide: "Let's make this yours" — before QuickSetup
             .name,
-            .mapYourDay,        // Bridge screen: context for what's coming
+            .mapYourDay,        // Bridge screen: context for DailyRhythmView
             .hydration,         // DailyRhythmView (HealthKit in Sleep card, Location in Daylight card)
+            .goalsIntro,        // Guide: "You're doing great" — before EnergyAndActivitySetupView
             .energyPatterns,    // EnergyAndActivitySetupView
-            .typicalDay,        // Moved earlier: contextually follows energy profile
+            .scheduleIntro,     // Guide: "Now let's build your schedule" — before TypicalDayView
+            .typicalDay,        // User fills their typical weekday schedule
             .stayOnTrack,       // Combined Calendar + Notification permissions
             .completion
         ]

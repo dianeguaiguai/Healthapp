@@ -12,6 +12,14 @@ struct EnhancedMealEntry: Codable, Identifiable {
     let movementMinutes: Int               // Minutes of post-meal movement
     let qualityInputMethod: MealQualityInputMethod // How quality was determined
     let photoURL: URL?                     // Photo for AI analysis (if used)
+    // New 3-input model fields (nil/false for legacy entries — backward-compatible defaults)
+    var macroFocus: MacroFocus? = nil      // nil → fall back to legacy quality path
+    var isProcessed: Bool = false          // false for legacy entries
+
+    private enum CodingKeys: String, CodingKey {
+        case id, timestamp, mealQuality, estimatedSize, postMealMovement
+        case movementMinutes, qualityInputMethod, photoURL, macroFocus, isProcessed
+    }
 
     /// Calculate energy impact of this meal based on quality, size, movement, and time since consumed
     func calculateEnergyImpact(at currentTime: Date = Date()) -> MealEnergyImpact {
@@ -216,6 +224,39 @@ enum MealQualityLevel: Int, Codable, CaseIterable {
         case .minimallyProcessed: return "yellow"
         case .wholeFoods: return "green"
         case .nutrientDense: return "blue"
+        }
+    }
+}
+
+// MARK: - Macro Focus
+/// Dominant macronutrient focus of a meal — drives Digestion Tax intensity
+enum MacroFocus: String, Codable, CaseIterable {
+    case protein    // 🥩
+    case balanced   // 🥗
+    case carb       // 🍞
+
+    var emoji: String {
+        switch self {
+        case .protein:  return "🥩"
+        case .balanced: return "🥗"
+        case .carb:     return "🍞"
+        }
+    }
+
+    var shortName: String {
+        switch self {
+        case .protein:  return "Protein"
+        case .balanced: return "Balanced"
+        case .carb:     return "Carb"
+        }
+    }
+
+    /// Scales the Digestion Tax peak: protein is lightest, carb is heaviest
+    var intensityMultiplier: Double {
+        switch self {
+        case .protein:  return 0.6
+        case .balanced: return 1.0
+        case .carb:     return 1.4
         }
     }
 }
@@ -489,6 +530,25 @@ enum MovementQuality: String, Codable {
         case .moderate: return "Good glucose regulation"
         case .excellent: return "Excellent glucose control"
         }
+    }
+}
+
+// MARK: - EnhancedMealEntry Decodable (backward-compatible)
+// Custom decoder uses decodeIfPresent for macroFocus/isProcessed so old CloudKit/JSON
+// records without those keys decode safely (macroFocus=nil, isProcessed=false).
+extension EnhancedMealEntry {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id                  = try c.decode(UUID.self, forKey: .id)
+        timestamp           = try c.decode(Date.self, forKey: .timestamp)
+        mealQuality         = try c.decode(Int.self, forKey: .mealQuality)
+        estimatedSize       = try c.decode(MealSize.self, forKey: .estimatedSize)
+        postMealMovement    = try c.decode(Bool.self, forKey: .postMealMovement)
+        movementMinutes     = try c.decode(Int.self, forKey: .movementMinutes)
+        qualityInputMethod  = try c.decode(MealQualityInputMethod.self, forKey: .qualityInputMethod)
+        photoURL            = try c.decodeIfPresent(URL.self, forKey: .photoURL)
+        macroFocus          = try c.decodeIfPresent(MacroFocus.self, forKey: .macroFocus)
+        isProcessed         = try c.decodeIfPresent(Bool.self, forKey: .isProcessed) ?? false
     }
 }
 

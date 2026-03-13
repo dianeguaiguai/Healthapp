@@ -124,6 +124,7 @@ class OnboardingAutoLoggingService {
                     averageHours: 7.0,
                     consistency: 0.5,
                     quality: "moderate",
+                    sleepContinuityPercent: nil,
                     recommendations: []
                 ),
                 lightExposureAnalysis: LightExposureAnalysis(

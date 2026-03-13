@@ -13,10 +13,13 @@ struct OnboardingFlowView: View {
         ZStack {
             VStack(spacing: 0) {
                 // Progress Bar (hidden for DailyRhythmView, EnergyAndActivitySetupView, and authentication)
-                if userPreferences.currentStepEnum != .hydration && 
+                if userPreferences.currentStepEnum != .hydration &&
                    userPreferences.currentStepEnum != .energyPatterns &&
                    userPreferences.currentStepEnum != .authentication &&
-                   userPreferences.currentStepEnum != .mapYourDay {
+                   userPreferences.currentStepEnum != .mapYourDay &&
+                   userPreferences.currentStepEnum != .personalIntro &&
+                   userPreferences.currentStepEnum != .goalsIntro &&
+                   userPreferences.currentStepEnum != .scheduleIntro {
                     ProgressBarView(
                         currentScreen: userPreferences.currentVisibleStepIndex,
                         totalScreens: userPreferences.totalVisibleSteps,
@@ -102,7 +105,7 @@ struct OnboardingFlowView: View {
             case .hydration:  // DailyRhythmView (HealthKit embedded in Sleep card, Location in Daylight card)
                 DailyRhythmView(
                     onNext: {
-                        userPreferences.currentStep = OnboardingStep.energyPatterns.rawValue
+                        userPreferences.currentStep = OnboardingStep.goalsIntro.rawValue
                     },
                     onBack: {
                         userPreferences.currentStep = OnboardingStep.mapYourDay.rawValue
@@ -143,7 +146,7 @@ struct OnboardingFlowView: View {
             case .energyPatterns:  // Energy & activity setup
                 EnergyAndActivitySetupView(
                     onNext: {
-                        userPreferences.currentStep = OnboardingStep.typicalDay.rawValue
+                        userPreferences.currentStep = OnboardingStep.scheduleIntro.rawValue
                     },
                     onBack: userPreferences.previousStep
                 )
@@ -256,6 +259,40 @@ struct OnboardingFlowView: View {
                 MapYourDayView(
                     onNext: {
                         userPreferences.currentStep = OnboardingStep.hydration.rawValue
+                    },
+                    onBack: userPreferences.previousStep
+                )
+                .transition(.asymmetric(
+                    insertion: .move(edge: .trailing).combined(with: .opacity),
+                    removal: .move(edge: .leading).combined(with: .opacity)
+                ))
+            case .personalIntro:
+                PersonalIntroView(
+                    onNext: {
+                        userPreferences.currentStep = OnboardingStep.name.rawValue
+                    }
+                )
+                .transition(.asymmetric(
+                    insertion: .move(edge: .trailing).combined(with: .opacity),
+                    removal: .move(edge: .leading).combined(with: .opacity)
+                ))
+            case .goalsIntro:
+                GoalsIntroView(
+                    onNext: {
+                        userPreferences.currentStep = OnboardingStep.energyPatterns.rawValue
+                    },
+                    onBack: {
+                        userPreferences.currentStep = OnboardingStep.hydration.rawValue
+                    }
+                )
+                .transition(.asymmetric(
+                    insertion: .move(edge: .trailing).combined(with: .opacity),
+                    removal: .move(edge: .leading).combined(with: .opacity)
+                ))
+            case .scheduleIntro:
+                ScheduleIntroView(
+                    onNext: {
+                        userPreferences.currentStep = OnboardingStep.typicalDay.rawValue
                     },
                     onBack: userPreferences.previousStep
                 )

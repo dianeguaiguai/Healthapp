@@ -24,7 +24,7 @@ class HomeostaticPressureCalculator {
 
     /// Active rollout mode. Change to `.blended` or `.full` once shadow logs confirm
     /// the delta is acceptable across the user base.
-    static var rolloutMode: SleepQualityRolloutMode = .shadow
+    static var rolloutMode: SleepQualityRolloutMode = .blended
 
     // MARK: - SQI
 
@@ -35,19 +35,29 @@ class HomeostaticPressureCalculator {
     /// - Parameters:
     ///   - deepSleepPercent: Fraction of total sleep that was deep (SWS). Neutral = 0.15.
     ///   - remSleepPercent:  Fraction of total sleep that was REM.       Neutral = 0.20.
-    /// - Returns: Quality factor in [0.30, 1.0].
+    ///   - sleepEfficiency: Sleep continuity ratio (actual sleep / time in bed). Neutral = 0.85.
+    /// - Returns: Quality factor in [0.25, 1.0].
     ///
     /// Formula:
     ///   fDeep = clamp(deepPct / 0.15, 0.30, 1.0)   — floor 0.30 reflects SWS survival role
     ///   fREM  = clamp(remPct  / 0.20, 0.50, 1.0)   — floor 0.50: REM deficit is softer penalty
-    ///   SQI   = 0.6 × fDeep + 0.4 × fREM
+    ///   architectureScore = 0.6 × fDeep + 0.4 × fREM
+    ///   continuityFactor  = sqrt(clamp(sleepEfficiency, 0.70, 1.0))
+    ///   SQI               = architectureScore × continuityFactor
     ///
     /// Weights: 60% Deep / 40% REM — Deep drives adenosine clearance (Borbély);
     /// REM drives cognitive readiness and subjective energy.
-    static func computeSQI(deepSleepPercent: Double = 0.15, remSleepPercent: Double = 0.20) -> Double {
+    static func computeSQI(
+        deepSleepPercent: Double = 0.15,
+        remSleepPercent: Double = 0.20,
+        sleepEfficiency: Double = 0.85
+    ) -> Double {
         let fDeep = min(1.0, max(0.3, deepSleepPercent / 0.15))
         let fREM  = min(1.0, max(0.5, remSleepPercent  / 0.20))
-        return 0.6 * fDeep + 0.4 * fREM
+        let architectureScore = 0.6 * fDeep + 0.4 * fREM
+        let continuity = min(1.0, max(0.70, sleepEfficiency))
+        let continuityFactor = pow(continuity, 0.5)
+        return architectureScore * continuityFactor
     }
 
     // MARK: - Pressure Calculation
@@ -62,13 +72,15 @@ class HomeostaticPressureCalculator {
     ///     Pass 0.15 when no HealthKit stage data is available (neutral: no residual added).
     ///   - remSleepPercent: Fraction of last night's sleep that was REM (default 0.20 = neutral).
     ///     Pass 0.20 when no HealthKit stage data is available.
+    ///   - sleepEfficiency: Sleep continuity ratio (default 0.85 = neutral).
     /// - Returns: Sleep pressure value (0.0–1.0+)
     static func calculatePressure(
         hoursAwake: Double,
         sleepDebt: Double,
         actualSleepHours: Double = 8.0,
         deepSleepPercent: Double = 0.15,
-        remSleepPercent: Double = 0.20
+        remSleepPercent: Double = 0.20,
+        sleepEfficiency: Double = 0.85
     ) -> Double {
         // 1. Sleep Dissipation: S_wake is the residual pressure remaining after sleep.
         // During sleep, Process S declines exponentially. SWA (deep sleep) controls the rate.
@@ -76,7 +88,11 @@ class HomeostaticPressureCalculator {
         // Formula: S_wake = S_start × exp(-(actualSleep × qualityFactor) / τ_sleep)
         let tauSleep = 4.5   // Borbély sleep time constant (hours)
         let sStart = 0.90    // Near-saturation pressure at bedtime after typical waking day
-        let qualityFactor = computeSQI(deepSleepPercent: deepSleepPercent, remSleepPercent: remSleepPercent)
+        let qualityFactor = computeSQI(
+            deepSleepPercent: deepSleepPercent,
+            remSleepPercent: remSleepPercent,
+            sleepEfficiency: sleepEfficiency
+        )
         let sWake = sStart * exp(-(max(0, actualSleepHours) * qualityFactor) / tauSleep)
 
         // 2. Daytime Buildup from S_wake as initial condition.

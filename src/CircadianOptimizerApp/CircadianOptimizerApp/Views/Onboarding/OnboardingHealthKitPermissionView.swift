@@ -431,6 +431,17 @@ struct AfterState: View {
                             )
                         }
                         
+                        if let continuity = sleep.sleepContinuityPercent {
+                            DataCard(
+                                icon: "🛌",
+                                label: "Sleep Continuity",
+                                value: "\(Int(round(continuity * 100)))%",
+                                sublabel: "Past 30 days median",
+                                target: nil,
+                                color: continuity >= 0.90 ? .green : .orange
+                            )
+                        }
+                        
                         if let wakeTime = sleep.averageWakeTime {
                             DataCard(
                                 icon: "🌅",

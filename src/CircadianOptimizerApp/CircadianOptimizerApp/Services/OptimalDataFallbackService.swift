@@ -53,37 +53,43 @@ class OptimalDataFallbackService {
         let wakeTime = UserPreferencesManager.shared.wakeTime
         let wakeHour = calendar.component(.hour, from: wakeTime)
         
-        // Optimal meals: quality 5 (nutrient-dense), at optimal times, with post-meal movement
+        // Optimal meals: quality 5 (nutrient-dense), protein-focused real food, at optimal times, with post-meal movement
         let optimalMeals: [EnhancedMealEntry] = [
             EnhancedMealEntry(
                 id: UUID(),
                 timestamp: calendar.date(bySettingHour: (wakeHour + 1) % 24, minute: 0, second: 0, of: today) ?? today,
-                mealQuality: 5, // Nutrient-dense
+                mealQuality: 5,
                 estimatedSize: .medium,
                 postMealMovement: true,
                 movementMinutes: 15,
                 qualityInputMethod: .emojiPicker,
-                photoURL: nil
+                photoURL: nil,
+                macroFocus: .protein,
+                isProcessed: false
             ),
             EnhancedMealEntry(
                 id: UUID(),
                 timestamp: calendar.date(bySettingHour: (wakeHour + 6) % 24, minute: 0, second: 0, of: today) ?? today,
-                mealQuality: 5, // Nutrient-dense
+                mealQuality: 5,
                 estimatedSize: .medium,
                 postMealMovement: true,
                 movementMinutes: 15,
                 qualityInputMethod: .emojiPicker,
-                photoURL: nil
+                photoURL: nil,
+                macroFocus: .protein,
+                isProcessed: false
             ),
             EnhancedMealEntry(
                 id: UUID(),
                 timestamp: calendar.date(bySettingHour: (wakeHour + 12) % 24, minute: 0, second: 0, of: today) ?? today,
-                mealQuality: 5, // Nutrient-dense
+                mealQuality: 5,
                 estimatedSize: .medium,
                 postMealMovement: true,
                 movementMinutes: 15,
                 qualityInputMethod: .emojiPicker,
-                photoURL: nil
+                photoURL: nil,
+                macroFocus: .protein,
+                isProcessed: false
             )
         ]
         

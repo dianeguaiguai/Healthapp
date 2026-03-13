@@ -136,13 +136,6 @@ struct UpcomingFocusBlockRow: View {
                         .font(.caption)
                         .foregroundColor(.textSecondary)
                     
-                    Text("•")
-                        .font(.caption)
-                        .foregroundColor(.textSecondary)
-                    
-                    Text(block.tcmPhase)
-                        .font(.caption)
-                        .foregroundColor(.textSecondary)
                 }
             }
             

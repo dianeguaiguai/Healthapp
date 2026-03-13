@@ -8,29 +8,24 @@ struct OptimizedScheduleCard: View {
     let optimizedScheduleScores: [Double]
     let wakeHour: Int
     
-    // Convert scores to percentages using linear conversion (matching OnboardingEnergyComparisonChart)
-    // ✅ FIX: Use linear conversion for consistency with main chart
+    // Convert scores using 7.2 anchor + power curve (matches Logbook DailyEnergyMetrics)
     private var baselinePercentages: [Int] {
         baselineScores.map { score in
-            // ✅ VALIDATION: Handle edge cases
             guard score.isFinite else {
                 AppLogger.warning("📊 [SCHEDULE_CARD_VALIDATION] Invalid baseline score: \(score)", category: .energy)
                 return 0
             }
-            let percentage = max(0.0, min(120.0, (score / 6.0) * 100.0))
-            return Int(round(percentage))
+            return EnergyScoringEngine.convertEnergyScoreToChartPercentage(score)
         }
     }
 
     private var optimizedPercentages: [Int] {
         optimizedScheduleScores.map { score in
-            // ✅ VALIDATION: Handle edge cases
             guard score.isFinite else {
                 AppLogger.warning("📊 [SCHEDULE_CARD_VALIDATION] Invalid optimized score: \(score)", category: .energy)
                 return 0
             }
-            let percentage = max(0.0, min(120.0, (score / 6.0) * 100.0))
-            return Int(round(percentage))
+            return EnergyScoringEngine.convertEnergyScoreToChartPercentage(score)
         }
     }
     
@@ -62,7 +57,7 @@ struct OptimizedScheduleCard: View {
                         .font(.headline)
                         .foregroundColor(.black)
                     
-                    Text("Maximize your work energy with strategic activity timing")
+                    Text("Maximize your focus energy with strategic activity timing")
                         .font(.subheadline)
                         .foregroundColor(.black.opacity(0.7))
                         .fixedSize(horizontal: false, vertical: true)
@@ -214,7 +209,7 @@ struct OptimizedScheduleCard: View {
                     
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Work Energy")
+                            Text("Focus Energy")
                                 .font(.caption2)
                                 .foregroundColor(.secondary)
                             HStack(spacing: 8) {

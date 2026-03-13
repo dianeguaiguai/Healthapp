@@ -35,11 +35,11 @@ struct MapYourDayView: View {
                 .padding(.horizontal)
                 
                 VStack(spacing: 12) {
-                    Text("Let's Map Your Day")
+                    Text("Let's map your day")
                         .font(.largeTitle)
                         .fontWeight(.bold)
-                    
-                    Text("We'll walk through your daily habits so we can build a personalized energy profile just for you.")
+
+                    Text("A few quick questions about how you eat, sleep, and move — and we'll build something that feels like it was made just for you. There are no wrong answers, only your answers.")
                         .font(.body)
                         .foregroundColor(.secondary)
                         .multilineTextAlignment(.center)
@@ -86,6 +86,35 @@ struct MapYourDayView: View {
                 }
                 .padding(.vertical, 8)
                 
+                // "After this, you'll have" benefits card
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("After this, you'll have:")
+                        .font(.headline)
+                        .padding(.horizontal)
+
+                    ForEach([
+                        ("chart.xyaxis.line", "Your personal 24-hour energy chart"),
+                        ("moon.stars.fill", "Optimal windows for deep work and recovery"),
+                        ("bed.double.fill", "A sleep & wake timing tailored to your rhythm")
+                    ], id: \.0) { icon, label in
+                        HStack(spacing: 12) {
+                            Image(systemName: icon)
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundColor(.purple)
+                                .frame(width: 22)
+                            Text(label)
+                                .font(.subheadline)
+                                .foregroundColor(.primary)
+                        }
+                        .padding(.horizontal)
+                    }
+                }
+                .padding(.vertical, 12)
+                .background(Color.white)
+                .cornerRadius(20)
+                .shadow(color: .black.opacity(0.06), radius: 12, y: 4)
+                .padding(.horizontal)
+
                 VStack(alignment: .leading, spacing: 12) {
                     Text("We'll cover:")
                         .font(.headline)
@@ -128,25 +157,29 @@ struct MapYourDayView: View {
                 Text("Takes about 2 minutes")
                     .font(.subheadline)
                     .foregroundColor(.secondary)
-                
+
                 Button(action: {
                     HapticManager.shared.impact(style: .medium)
                     onNext()
                 }) {
-                    Text("Let's Start")
-                        .fontWeight(.semibold)
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding()
-                        .background(
-                            LinearGradient(
-                                colors: [Color.purple, Color.blue],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
+                    HStack(spacing: 6) {
+                        Text("Let's start")
+                            .fontWeight(.semibold)
+                        Image(systemName: "arrow.right")
+                            .font(.system(size: 14, weight: .semibold))
+                    }
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding()
+                    .background(
+                        LinearGradient(
+                            colors: [Color.purple, Color.blue],
+                            startPoint: .leading,
+                            endPoint: .trailing
                         )
-                        .cornerRadius(16)
-                        .shadow(color: .purple.opacity(0.3), radius: 8, y: 4)
+                    )
+                    .cornerRadius(16)
+                    .shadow(color: .purple.opacity(0.3), radius: 8, y: 4)
                 }
                 .padding(.horizontal)
             }

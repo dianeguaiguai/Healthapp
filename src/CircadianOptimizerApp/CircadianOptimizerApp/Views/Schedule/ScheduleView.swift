@@ -22,10 +22,6 @@ struct ScheduleView: View {
     @State private var selectedDay = 0 // 0 = Today, 1 = Tomorrow
     @State private var showingClockView = false
     @State private var activeSheet: ActiveScheduleSheet? = nil
-    @State private var dismissedConflicts: Set<UUID> = [] // Track dismissed conflicts
-    @State private var lastLoadedDay: Date? = nil // Track when dismissed conflicts were last loaded
-    // For optimization suggestions popup
-    @State private var detectedConflicts: [ScheduleConflict] = [] // Store conflicts for popup
 
     // Create FAB state
     @State private var selectedCreateFlow: SmartFocusBlockCreatorConfig.CreationFlow = .findTime
@@ -34,15 +30,12 @@ struct ScheduleView: View {
 
     private enum ActiveScheduleSheet: Identifiable {
         case tomorrowPlanner
-        case optimization
         case focusCreator(flow: SmartFocusBlockCreatorConfig.CreationFlow, token: UUID)
         
         var id: String {
             switch self {
             case .tomorrowPlanner:
                 return "tomorrowPlanner"
-            case .optimization:
-                return "optimization"
             case .focusCreator(let flow, let token):
                 return "focusCreator-\(flow)-\(token.uuidString)"
             }
@@ -82,22 +75,6 @@ struct ScheduleView: View {
                 .padding(.top, 20)
                 .padding(.bottom, 4)
                 .background(.ultraThinMaterial.opacity(0.3))
-
-                // Check for schedule conflicts (stored for popup)
-                let conflictDetector = ScheduleConflictDetector(
-                    focusBlockManager: focusBlockManager,
-                    calendarManager: calendarManager,
-                    energyScoringEngine: energyScoringEngine,
-                    energyDisplayMode: energyDisplayMode,
-                    currentTime: currentTime
-                )
-                let conflicts = conflictDetector.detectScheduleConflicts(
-                    todaysItems: getTimeSpecificScheduleItems(),
-                    dismissedConflicts: dismissedConflicts
-                )
-
-                // Update detected conflicts for popup
-                let _ = updateDetectedConflicts(conflicts)
 
                 // Optimal Day Card (collapsible template reference)
                 if selectedDay == 0 {  // Only show on Today tab
@@ -275,7 +252,7 @@ struct ScheduleView: View {
                                         item: item,
                                         currentTime: currentTime,
                                         energyDisplayMode: energyDisplayMode,
-                                        needsOptimization: isBlockPendingOptimization(item.id)
+                                        needsOptimization: false
                                     )
                                 }
                             }
@@ -286,61 +263,9 @@ struct ScheduleView: View {
             }
             .padding(.bottom, 100)
         }
-        .overlay(
-            // Floating action buttons at bottom
-            VStack {
-                Spacer()
-
-                HStack {
-                    Spacer()
-
-                    // Optimization Button (if conflicts exist)
-                    if !detectedConflicts.isEmpty {
-                        Button(action: {
-                            // Don't show if feedback sheet is pending
-                            let completedBlocksAwaitingFeedback = focusBlockManager.getCompletedBlocksAwaitingFeedback()
-                            if !completedBlocksAwaitingFeedback.isEmpty {
-                                #if DEBUG
-                                AppLogger.debug("Skipping optimization popup - feedback sheet is pending", category: .feedback)
-                                #endif
-                                return
-                            }
-                            presentScheduleSheet(.optimization)
-                            HapticManager.shared.impact(style: .medium)
-                        }) {
-                            HStack(spacing: 8) {
-                                Image(systemName: "lightbulb.fill")
-                                    .font(.title3)
-
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("Optimize")
-                                        .font(.subheadline)
-                                        .fontWeight(.semibold)
-
-                                    Text("\(detectedConflicts.count) suggestion\(detectedConflicts.count == 1 ? "" : "s")")
-                                        .font(.caption2)
-                                        .opacity(0.8)
-                                }
-                            }
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 12)
-                            .background(Color.orange)
-                            .cornerRadius(24)
-                            .shadow(color: Color.black.opacity(0.2), radius: 8, x: 0, y: 4)
-                        }
-                        .transition(.scale.combined(with: .opacity))
-                        .animation(.spring(response: 0.4, dampingFraction: 0.8), value: detectedConflicts.isEmpty)
-                    }
-                }
-                .padding(.horizontal, 24)
-                .padding(.bottom, 120) // Above tab bar
-            }
-        )
         .sheet(item: $activeSheet, content: sheetContent)
         .onReceive(timeUpdateService.minutePublisher) { time in
             currentTime = time
-            loadDismissedConflicts() // Check for day changes
         }
         .timeUpdates(.minutes)
         .onChange(of: triggerBlockCreator) { _, shouldTrigger in
@@ -359,139 +284,15 @@ struct ScheduleView: View {
             // Update currentTime immediately when focus blocks change
             // This ensures completed blocks are greyed out immediately
             currentTime = Date()
-            // Immediately re-check conflicts and dismiss popup if block ended
-            checkAndDismissOptimizationIfNeeded()
         }
         .onReceive(focusBlockManager.$focusBlocks) { _ in
             // Update currentTime immediately when focus blocks change (add, edit, extend, delete)
-            // This ensures active block status and conflict suggestions update immediately
+            // This ensures active block status updates immediately
             // Update synchronously since we're already on main thread
             // The @State update will automatically trigger view refresh
             currentTime = Date()
-            // Immediately re-check conflicts when focus blocks change (after currentTime update)
-            // This ensures optimization popup dismisses when conflicting block ends
-            // Use async to ensure checkAndDismissOptimizationIfNeeded uses the updated currentTime
-            DispatchQueue.main.async {
-                self.checkAndDismissOptimizationIfNeeded()
-            }
         }
         .onAppear {
-            loadDismissedConflicts()
-
-            // Clear optimization context after a short delay (user has seen the highlights)
-            if coachActionHandler.pendingOptimization != nil {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
-                    coachActionHandler.clearPendingContext()
-                }
-            }
-        }
-    }
-
-    // MARK: - Optimization Highlighting
-
-    /// Check if a schedule item needs optimization (from coach action)
-    private func isBlockPendingOptimization(_ itemId: String) -> Bool {
-        guard let pendingBlocks = coachActionHandler.pendingOptimization else { return false }
-        guard let uuid = UUID(uuidString: itemId) else { return false }
-        return pendingBlocks.contains(uuid)
-    }
-
-    /// Check if optimization popup should be dismissed (when conflicting blocks end)
-    private func checkAndDismissOptimizationIfNeeded() {
-        // Re-detect conflicts immediately
-        // Use shared energyScoringEngine instance
-        let conflictDetector = ScheduleConflictDetector(
-            focusBlockManager: focusBlockManager,
-            calendarManager: calendarManager,
-            energyScoringEngine: energyScoringEngine,
-            energyDisplayMode: energyDisplayMode,
-            currentTime: currentTime
-        )
-        let newConflicts = conflictDetector.detectScheduleConflicts(
-            todaysItems: getTimeSpecificScheduleItems(),
-            dismissedConflicts: dismissedConflicts
-        )
-        
-        // Check if conflicts have been resolved (block ended)
-        let currentConflictIds = Set(detectedConflicts.map { $0.id })
-        let newConflictIds = Set(newConflicts.map { $0.id })
-        
-        // If popup is showing and conflicts are resolved (no longer exist or different), dismiss immediately
-        if isOptimizationPopupPresented {
-            // Check if all current conflicts are resolved (not in new conflicts)
-            let resolvedConflicts = currentConflictIds.subtracting(newConflictIds)
-            if !resolvedConflicts.isEmpty || newConflicts.isEmpty {
-                // Some or all conflicts were resolved - dismiss popup immediately
-                #if DEBUG
-                AppLogger.debug("Dismissing optimization popup - conflicting block ended (resolved: \(resolvedConflicts.count), new: \(newConflicts.count))", category: .schedule)
-                #endif
-                DispatchQueue.main.async {
-                    if case .optimization = self.activeSheet {
-                        self.activeSheet = nil
-                    }
-                }
-            }
-        }
-        
-        // Update conflicts (this will handle showing popup for new conflicts)
-        updateDetectedConflicts(newConflicts)
-    }
-    
-    /// Update detected conflicts for popup display
-    private func updateDetectedConflicts(_ conflicts: [ScheduleConflict]) -> Void {
-        // Only update if conflicts have actually changed to avoid unnecessary UI updates
-        let oldConflictIds = Set(detectedConflicts.map(\.id))
-        let newConflictIds = Set(conflicts.map(\.id))
-
-        if oldConflictIds != newConflictIds {
-            DispatchQueue.main.async {
-                let wasEmpty = detectedConflicts.isEmpty
-                detectedConflicts = conflicts
-
-                // Show popup automatically if new high-priority conflicts are detected
-                // BUT: Don't show if feedback sheet is being presented (check for completed blocks)
-                if wasEmpty && !conflicts.isEmpty {
-                    let hasHighPriority = conflicts.contains { $0.severity == .high }
-                    if hasHighPriority {
-                        // Check if there are completed blocks awaiting feedback
-                        // If so, delay the optimization popup to avoid conflicting with feedback sheet
-                        let completedBlocksAwaitingFeedback = focusBlockManager.getCompletedBlocksAwaitingFeedback()
-                        let hasPendingFeedback = !completedBlocksAwaitingFeedback.isEmpty
-                        
-                        if hasPendingFeedback {
-                            // Delay longer to let feedback sheet appear first, then show optimization popup after
-                            #if DEBUG
-                            AppLogger.debug("Delaying optimization popup - feedback sheet is pending", category: .feedback)
-                            #endif
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 5.0) {
-                                // Check again if feedback is still pending before showing
-                                let stillPending = !focusBlockManager.getCompletedBlocksAwaitingFeedback().isEmpty
-                                if !stillPending && !isOptimizationPopupPresented {
-                                    presentScheduleSheet(.optimization)
-                                    HapticManager.shared.notification(type: .warning)
-                                }
-                            }
-                        } else {
-                            // No feedback pending, show optimization popup normally
-                            // Delay slightly to let the UI settle
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                                presentScheduleSheet(.optimization)
-                                HapticManager.shared.notification(type: .warning)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    /// Check if a conflict action type is an ignore action
-    private func isIgnoreAction(_ actionType: ConflictActionType) -> Bool {
-        switch actionType {
-        case .ignore:
-            return true
-        case .reschedule, .changeType:
-            return false
         }
     }
 
@@ -508,13 +309,6 @@ struct ScheduleView: View {
             context: .planningMode,
             flow: .findTime
         )
-    }
-
-    private var isOptimizationPopupPresented: Bool {
-        if case .optimization = activeSheet {
-            return true
-        }
-        return false
     }
 
     private func presentScheduleSheet(_ sheet: ActiveScheduleSheet) {
@@ -536,28 +330,6 @@ struct ScheduleView: View {
                 energyDisplayMode: energyDisplayMode
             )
             .environmentObject(focusBlockManager)
-        case .optimization:
-            ScheduleOptimizationPopup(
-                conflicts: detectedConflicts,
-                onAction: { action, conflictId in
-                    handleConflictResolution(action, conflictId: conflictId)
-                    // If action was taken, hide popup
-                    if !isIgnoreAction(action.type) {
-                        self.activeSheet = nil
-                    }
-                },
-                isPresented: Binding(
-                    get: {
-                        if case .optimization = self.activeSheet { return true }
-                        return false
-                    },
-                    set: { newValue in
-                        if !newValue {
-                            self.activeSheet = nil
-                        }
-                    }
-                )
-            )
         case .focusCreator(let flow, let token):
             let config = createFocusBlockCreatorConfig(flow: flow)
             SmartFocusBlockCreator(
@@ -1485,159 +1257,5 @@ struct ScheduleView: View {
             context: context,
             flow: flow
         )
-    }
-    private func handleConflictResolution(_ action: ConflictAction, conflictId: UUID) {
-        print("🔄 Handling conflict resolution for action: \(action.title)")
-
-        switch action.type {
-        case .reschedule(let item):
-            print("📅 Reschedule action - Item: \(item.title), Type: \(item.type), ID: \(item.id)")
-
-            // Actually reschedule the focus block if it exists
-            if item.type == .focusBlock, let uuid = UUID(uuidString: item.id) {
-                print("✅ Valid focus block UUID: \(uuid)")
-
-                // Extract target hour from action title (e.g., "Move to 15:00" or "Move to Tomorrow 15:00")
-                if let targetHour = extractTargetHour(from: action.title) {
-                    if isNextDayAction(action.title) {
-                        print("🌅 Rescheduling to tomorrow at \(targetHour):00")
-                        rescheduleUserFocusBlockToTomorrow(uuid: uuid, to: targetHour)
-                    } else {
-                        print("📍 Rescheduling to today at \(targetHour):00")
-                        rescheduleUserFocusBlock(uuid: uuid, to: targetHour)
-                    }
-                    HapticManager.shared.notification(type: .success)
-
-                } else {
-                    print("⚠️ Failed to extract target hour from action: \(action.title)")
-                    HapticManager.shared.impact(style: .light)
-                }
-            } else {
-                print("❌ Invalid focus block - Type: \(item.type), UUID parse failed")
-                HapticManager.shared.impact(style: .light)
-            }
-        case .changeType:
-            HapticManager.shared.notification(type: .success)
-        case .ignore:
-            HapticManager.shared.impact(style: .light)
-            #if DEBUG
-            AppLogger.debug("Ignore action triggered: \(action.title)", category: .schedule)
-            #endif
-        }
-        
-        // Dismiss the conflict notification by marking it as dismissed
-        dismissConflictForAction(action, conflictId: conflictId)
-    }
-    
-    private func dismissConflictForAction(_ action: ConflictAction, conflictId: UUID) {
-        // Mark the specific conflict as dismissed
-        dismissedConflicts.insert(conflictId)
-        
-        // Persist dismissed conflicts to UserDefaults for the current day
-        let today = Calendar.current.startOfDay(for: currentTime)
-        let todayKey = "dismissedConflicts_\(today.timeIntervalSince1970)"
-        let dismissedIds = dismissedConflicts.map { $0.uuidString }
-        UserDefaults.standard.set(dismissedIds, forKey: todayKey)
-
-        #if DEBUG
-        AppLogger.debug("Dismissed conflict: \(conflictId) for action: \(action.title)", category: .schedule)
-        #endif
-    }
-    
-    private func loadDismissedConflicts() {
-        let calendar = Calendar.current
-        let today = calendar.startOfDay(for: currentTime)
-        
-        // Check if we need to reload dismissed conflicts (new day)
-        if lastLoadedDay != today {
-            dismissedConflicts.removeAll()
-            lastLoadedDay = today
-            
-            // Load dismissed conflicts for the current day
-            let todayKey = "dismissedConflicts_\(today.timeIntervalSince1970)"
-            if let dismissedIds = UserDefaults.standard.array(forKey: todayKey) as? [String] {
-                dismissedConflicts = Set(dismissedIds.compactMap { UUID(uuidString: $0) })
-                #if DEBUG
-                AppLogger.debug("Loaded \(dismissedConflicts.count) dismissed conflicts for today", category: .schedule)
-                #endif
-            } else {
-                #if DEBUG
-                AppLogger.debug("No dismissed conflicts found for today", category: .schedule)
-                #endif
-            }
-        }
-    }
-
-    private func extractTargetHour(from actionTitle: String) -> Int? {
-        print("🔍 Extracting target hour from: '\(actionTitle)'")
-
-        // Handle both "Move to HH:MM" and "Move to Tomorrow HH:MM" patterns
-        let patterns = [
-            "Move to Tomorrow (\\d{1,2}):",  // "Move to Tomorrow 15:00"
-            "Move to (\\d{1,2}):"           // "Move to 15:00"
-        ]
-
-        for (index, pattern) in patterns.enumerated() {
-            if let regex = try? NSRegularExpression(pattern: pattern),
-               let match = regex.firstMatch(in: actionTitle, range: NSRange(actionTitle.startIndex..., in: actionTitle)),
-               let hourRange = Range(match.range(at: 1), in: actionTitle) {
-                let hour = Int(actionTitle[hourRange])
-                print("✅ Pattern \(index + 1) matched: extracted hour = \(hour ?? -1)")
-                return hour
-            }
-        }
-        print("❌ No pattern matched for action title")
-        return nil
-    }
-
-    private func isNextDayAction(_ actionTitle: String) -> Bool {
-        return actionTitle.contains("Tomorrow")
-    }
-
-    private func rescheduleUserFocusBlock(uuid: UUID, to targetHour: Int) {
-        // Find the focus block and update its time
-        if let existingBlock = focusBlockManager.focusBlocks.first(where: { $0.id == uuid }) {
-            let calendar = Calendar.current
-
-            // Create new start time for today at target hour
-            if let newStartTime = calendar.date(bySettingHour: targetHour, minute: 0, second: 0, of: currentTime) {
-
-                // Create updated block with same ID but new start time
-                let updatedBlock = FocusBlock(copying: existingBlock, newStartTime: newStartTime)
-
-                // Use the existing update method
-                focusBlockManager.updateFocusBlock(updatedBlock)
-
-                print("✅ Rescheduled focus block to today \(targetHour):00")
-            }
-        }
-    }
-
-    private func rescheduleUserFocusBlockToTomorrow(uuid: UUID, to targetHour: Int) {
-        // Find the focus block and update its time
-        if let existingBlock = focusBlockManager.focusBlocks.first(where: { $0.id == uuid }) {
-            let calendar = Calendar.current
-
-            // Create new start time for tomorrow at target hour
-            guard let tomorrow = calendar.date(byAdding: .day, value: 1, to: currentTime) else {
-                print("❌ Failed to calculate tomorrow's date")
-                return
-            }
-
-            if let newStartTime = calendar.date(bySettingHour: targetHour, minute: 0, second: 0, of: tomorrow) {
-
-                // Create updated block with same ID but new start time for tomorrow
-                let updatedBlock = FocusBlock(copying: existingBlock, newStartTime: newStartTime)
-
-                // Use the existing update method
-                focusBlockManager.updateFocusBlock(updatedBlock)
-
-                print("✅ Rescheduled focus block to tomorrow \(targetHour):00")
-            } else {
-                print("❌ Failed to create tomorrow's start time for hour \(targetHour)")
-            }
-        } else {
-            print("❌ Focus block not found for UUID: \(uuid)")
-        }
     }
 }

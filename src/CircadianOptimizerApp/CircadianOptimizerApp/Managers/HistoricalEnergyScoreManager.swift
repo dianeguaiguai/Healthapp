@@ -1,6 +1,13 @@
 import Foundation
 import CloudKit
 
+private let _dateKeyFormatter: DateFormatter = {
+    let f = DateFormatter()
+    f.dateFormat = "yyyy-MM-dd"
+    f.timeZone = TimeZone.current
+    return f
+}()
+
 // MARK: - Historical Energy Score Storage
 struct HistoricalEnergyScore: Codable {
     let date: Date
@@ -8,13 +15,8 @@ struct HistoricalEnergyScore: Codable {
     let energyScore: Double
     let timestamp: Date
     let calculationMethod: String? // Track which system was used: "Scientific" or "TCM"
-    
-    var dateKey: String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd"
-        formatter.timeZone = TimeZone.current // Use device timezone for consistency
-        return formatter.string(from: date)
-    }
+
+    var dateKey: String { _dateKeyFormatter.string(from: date) }
     
     // Backward compatibility: older scores may not have calculationMethod
     init(date: Date, hour: Int, energyScore: Double, timestamp: Date, calculationMethod: String? = nil) {
@@ -290,10 +292,7 @@ class HistoricalEnergyScoreManager {
         guard let onboardingDate = UserPreferencesManager.shared.onboardingCompletionDate else {
             // Fallback to 30 days if no onboarding date
             let cutoffDate = Calendar.current.date(byAdding: .day, value: -30, to: Date()) ?? Date()
-            let formatter = DateFormatter()
-            formatter.dateFormat = "yyyy-MM-dd"
-            formatter.timeZone = TimeZone.current
-            let cutoffKey = formatter.string(from: cutoffDate)
+            let cutoffKey = _dateKeyFormatter.string(from: cutoffDate)
 
             // ✅ DEBUG: Log cleanup decision
             let beforeCount = scores.count
@@ -304,7 +303,7 @@ class HistoricalEnergyScoreManager {
 
             // ✅ SAFETY: Preserve at least last 7 days regardless of 30-day fallback
             let safetyDate = Calendar.current.date(byAdding: .day, value: -7, to: Date()) ?? Date()
-            let safetyKey = formatter.string(from: safetyDate)
+            let safetyKey = _dateKeyFormatter.string(from: safetyDate)
             let finalCutoffKey = min(cutoffKey, safetyKey)
 
             AppLogger.debug("📊 [HISTORICAL] Cleanup: safety cutoff=\(safetyKey), final cutoff=\(finalCutoffKey)", category: .energy)
@@ -318,10 +317,7 @@ class HistoricalEnergyScoreManager {
             return
         }
 
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd"
-        formatter.timeZone = TimeZone.current
-        let onboardingKey = formatter.string(from: onboardingDate)
+        let onboardingKey = _dateKeyFormatter.string(from: onboardingDate)
 
         // ✅ DEBUG: Log cleanup decision for onboarding date
         let beforeCount = scores.count
@@ -332,7 +328,7 @@ class HistoricalEnergyScoreManager {
 
         // ✅ SAFETY: Preserve at least last 7 days regardless of onboarding date
         let safetyDate = Calendar.current.date(byAdding: .day, value: -7, to: Date()) ?? Date()
-        let safetyKey = formatter.string(from: safetyDate)
+        let safetyKey = _dateKeyFormatter.string(from: safetyDate)
         let finalCutoffKey = min(onboardingKey, safetyKey)
 
         AppLogger.debug("📊 [HISTORICAL] Cleanup: safety cutoff=\(safetyKey), final cutoff=\(finalCutoffKey)", category: .energy)
@@ -588,75 +584,57 @@ class HistoricalEnergyScoreManager {
     /// Download from CloudKit and merge with local data
     private func downloadFromCloudKit() async {
         AppLogger.info("📥 Downloading historical energy scores from iCloud...", category: .energy)
-        
+
         do {
-            let cloudScores = try await cloudKitService.fetchAllHistoricalEnergyScores()
-            
-            guard !cloudScores.isEmpty else {
-                AppLogger.debug("No energy scores found in iCloud", category: .energy)
-                return
-            }
-            
-            // Merge with local data (CloudKit takes precedence for conflicts)
-            // Capture cloudScores to avoid Sendable issues
-            let scoresToMerge = cloudScores
+            var totalMerged = 0
 
-            // ✅ DEBUG: Log what we're about to merge
-            AppLogger.info("📊 [HISTORICAL] Merging \(scoresToMerge.count) scores from CloudKit...", category: .energy)
-            let dateKeysFromCloud = Set(scoresToMerge.map { $0.dateKey }).sorted()
-            AppLogger.info("📊 [HISTORICAL] CloudKit dateKeys: \(dateKeysFromCloud)", category: .energy)
-            
-            // ✅ DEBUG: Log score count per dateKey
-            let scoresByDate = Dictionary(grouping: scoresToMerge, by: { $0.dateKey })
-            for (dateKey, scores) in scoresByDate.sorted(by: { $0.key < $1.key }) {
-                AppLogger.info("📊 [HISTORICAL] CloudKit dateKey \(dateKey): \(scores.count) scores (hours: \(scores.map { $0.hour }.sorted()))", category: .energy)
-            }
+            try await cloudKitService.fetchAllHistoricalEnergyScores { [weak self] batchScores in
+                guard let self = self, !batchScores.isEmpty else { return }
 
-            queue.async(flags: .barrier) { [weak self] in
-                guard let self = self else { return }
-                var mergedCount = 0
-                var dateKeyCount: [String: Int] = [:]
-                var scoresWithMethodSet = 0
+                // ✅ DEBUG: Log batch info
+                AppLogger.info("📊 [HISTORICAL] Merging batch of \(batchScores.count) scores from CloudKit...", category: .energy)
+                let batchDateKeys = Set(batchScores.map { $0.dateKey }).sorted()
+                AppLogger.info("📊 [HISTORICAL] Batch dateKeys: \(batchDateKeys)", category: .energy)
 
-                for cloudScore in scoresToMerge {
-                    // ✅ FIX: Use the dateKey from the cloudScore, but verify it matches normalized date
-                    // This ensures consistency between storage and lookup
-                    let cloudDateKey = cloudScore.dateKey
-                    let normalizedCloudDate = Calendar.current.startOfDay(for: cloudScore.date)
-                    let verifiedDateKey = HistoricalEnergyScore(date: normalizedCloudDate, hour: 0, energyScore: 0, timestamp: Date()).dateKey
-                    
-                    // Use verified dateKey (should match cloudDateKey, but verify)
-                    let dateKey = verifiedDateKey
-                    if cloudDateKey != verifiedDateKey {
-                        AppLogger.warning("⚠️ [HISTORICAL] DateKey mismatch for cloudScore: cloudKey=\(cloudDateKey), verifiedKey=\(verifiedDateKey), date=\(cloudScore.date)", category: .energy)
-                    }
-                    
-                    dateKeyCount[dateKey, default: 0] += 1
+                // Merge this batch under barrier lock; let batchScores go out of scope after
+                self.queue.async(flags: .barrier) { [weak self] in
+                    guard let self = self else { return }
+                    var mergedCount = 0
+                    var dateKeyCount: [String: Int] = [:]
+                    var scoresWithMethodSet = 0
 
-                    if self.scores[dateKey] == nil {
-                        self.scores[dateKey] = []
-                    }
+                    for cloudScore in batchScores {
+                        // ✅ FIX: Use the dateKey from the cloudScore, but verify it matches normalized date
+                        let cloudDateKey = cloudScore.dateKey
+                        let normalizedCloudDate = Calendar.current.startOfDay(for: cloudScore.date)
+                        let verifiedDateKey = HistoricalEnergyScore(date: normalizedCloudDate, hour: 0, energyScore: 0, timestamp: Date()).dateKey
 
-                    // Remove existing score for same hour on same date
-                    self.scores[dateKey]?.removeAll { $0.hour == cloudScore.hour }
+                        let dateKey = verifiedDateKey
+                        if cloudDateKey != verifiedDateKey {
+                            AppLogger.warning("⚠️ [HISTORICAL] DateKey mismatch: cloudKey=\(cloudDateKey), verifiedKey=\(verifiedDateKey), date=\(cloudScore.date)", category: .energy)
+                        }
 
-                    // ✅ FIX: Preserve CloudKit scores by setting calculationMethod if missing
-                    // This ensures CloudKit-synced scores pass the filter in loadScores()
-                    // Also ensure the date is normalized to match lookup behavior
-                    let scoreToAdd: HistoricalEnergyScore
-                    if cloudScore.calculationMethod == nil {
-                        // Create new score with "Scientific" method and normalized date
-                        scoreToAdd = HistoricalEnergyScore(
-                            date: normalizedCloudDate, // Use normalized date for consistency
-                            hour: cloudScore.hour,
-                            energyScore: cloudScore.energyScore,
-                            timestamp: cloudScore.timestamp,
-                            calculationMethod: "Scientific"
-                        )
-                        scoresWithMethodSet += 1
-                    } else {
-                        // Even if method exists, normalize the date
-                        if Calendar.current.startOfDay(for: cloudScore.date) != normalizedCloudDate {
+                        dateKeyCount[dateKey, default: 0] += 1
+
+                        if self.scores[dateKey] == nil {
+                            self.scores[dateKey] = []
+                        }
+
+                        // Remove existing score for same hour on same date
+                        self.scores[dateKey]?.removeAll { $0.hour == cloudScore.hour }
+
+                        // ✅ FIX: Preserve CloudKit scores by setting calculationMethod if missing
+                        let scoreToAdd: HistoricalEnergyScore
+                        if cloudScore.calculationMethod == nil {
+                            scoreToAdd = HistoricalEnergyScore(
+                                date: normalizedCloudDate,
+                                hour: cloudScore.hour,
+                                energyScore: cloudScore.energyScore,
+                                timestamp: cloudScore.timestamp,
+                                calculationMethod: "Scientific"
+                            )
+                            scoresWithMethodSet += 1
+                        } else if Calendar.current.startOfDay(for: cloudScore.date) != normalizedCloudDate {
                             scoreToAdd = HistoricalEnergyScore(
                                 date: normalizedCloudDate,
                                 hour: cloudScore.hour,
@@ -667,56 +645,48 @@ class HistoricalEnergyScoreManager {
                         } else {
                             scoreToAdd = cloudScore
                         }
+
+                        self.scores[dateKey]?.append(scoreToAdd)
+                        mergedCount += 1
                     }
 
-                    // Add cloud score (with method set if it was missing)
-                    self.scores[dateKey]?.append(scoreToAdd)
-                    mergedCount += 1
-                }
-                
-                if scoresWithMethodSet > 0 {
-                    AppLogger.info("📊 [HISTORICAL] Set calculationMethod='Scientific' for \(scoresWithMethodSet) CloudKit scores that were missing it", category: .energy)
-                }
+                    if scoresWithMethodSet > 0 {
+                        AppLogger.info("📊 [HISTORICAL] Set calculationMethod='Scientific' for \(scoresWithMethodSet) scores in batch", category: .energy)
+                    }
+                    AppLogger.info("📊 [HISTORICAL] Batch merge summary: \(dateKeyCount)", category: .energy)
 
-                // ✅ DEBUG: Log merge results
-                AppLogger.info("📊 [HISTORICAL] Merge summary: \(dateKeyCount)", category: .energy)
+                    totalMerged += mergedCount
+
+                    // Save after each batch (async)
+                    self.saveScores()
+                }
+            }
+
+            // After all batches: final sync save and validation
+            queue.async(flags: .barrier) { [weak self] in
+                guard let self = self else { return }
+
+                AppLogger.info("📊 [HISTORICAL] Skipping cleanup during CloudKit sync to preserve all historical data", category: .energy)
+                AppLogger.info("✅ Merged \(totalMerged) energy scores from iCloud", category: .energy)
+
                 let finalKeys = Array(self.scores.keys).sorted()
                 AppLogger.info("📊 [HISTORICAL] Total available dateKeys after merge: \(finalKeys) (count: \(finalKeys.count))", category: .energy)
-                
-                // ✅ DEBUG: Verify the merged data is actually in the dictionary
-                for (key, count) in dateKeyCount.sorted(by: { $0.key < $1.key }) {
-                    if let actualScores = self.scores[key] {
-                        if actualScores.count != count {
-                            AppLogger.warning("⚠️ [HISTORICAL] Mismatch for \(key): expected \(count) scores, found \(actualScores.count)", category: .energy)
-                        }
-                    } else {
-                        AppLogger.error("❌ [HISTORICAL] dateKey \(key) missing from scores dictionary after merge!", category: .energy)
-                    }
-                }
 
-                // ✅ SKIP CLEANUP during CloudKit sync to preserve ALL historical data
-                // Cleanup will only run during regular operations (storeScore), not during data recovery
-                AppLogger.info("📊 [HISTORICAL] Skipping cleanup during CloudKit sync to preserve all historical data", category: .energy)
-
-                // ✅ FIX: Save merged data synchronously to ensure it's persisted before monthly view reads it
-                // This prevents race conditions where monthly view reads from UserDefaults before save completes
-                // Use a semaphore to wait for save completion (avoiding deadlock from main.sync in async context)
+                // ✅ FIX: Final synchronous save to ensure data is persisted before monthly view reads it
                 let saveSemaphore = DispatchSemaphore(value: 0)
                 var saveError: Error?
-                
+
                 do {
                     let encoder = JSONEncoder()
                     encoder.dateEncodingStrategy = .iso8601
                     let data = try encoder.encode(self.scores)
-                    
-                    // Save on main queue and signal completion
+
                     DispatchQueue.main.async {
                         UserDefaults.standard.set(data, forKey: self.storageKey)
                         AppLogger.info("💾 [HISTORICAL] Saved \(self.scores.count) dateKeys to UserDefaults (synchronous save after CloudKit merge)", category: .energy)
                         saveSemaphore.signal()
                     }
-                    
-                    // Wait for save to complete (with timeout to avoid infinite wait)
+
                     let timeout = DispatchTime.now() + .seconds(5)
                     if saveSemaphore.wait(timeout: timeout) == .timedOut {
                         AppLogger.warning("⚠️ [HISTORICAL] Save operation timed out, but continuing", category: .energy)
@@ -724,17 +694,13 @@ class HistoricalEnergyScoreManager {
                 } catch {
                     saveError = error
                     AppLogger.error("Failed to encode historical energy scores after CloudKit merge: \(error)", category: .energy)
-                    saveSemaphore.signal() // Signal to continue even on error
+                    saveSemaphore.signal()
                 }
-                
+
                 if saveError != nil {
-                    // Fallback to async save
                     self.saveScores()
                 }
 
-                AppLogger.info("✅ Merged \(mergedCount) energy scores from iCloud", category: .energy)
-
-                // ✅ VALIDATION: Log final state after merge and cleanup
                 DispatchQueue.main.async {
                     self.validateDataIntegrity()
                 }

@@ -2,6 +2,7 @@ import Foundation
 import EventKit
 import SwiftUI
 import Combine
+import UIKit
 
 // MARK: - Calendar Manager
 // Handles EventKit integration, calendar permissions, and focus block synchronization
@@ -36,7 +37,7 @@ class CalendarManager: ObservableObject {
                 #endif
                 if status == .fullAccess || status == .writeOnly {
                     AppLogger.info("[CALENDAR_LOAD] Loading events due to permission grant", category: .calendar)
-                    self?.loadTodayEvents()
+                    self?.forceLoadTodayEvents()
                 } else {
                     #if DEBUG
                     AppLogger.debug("[CALENDAR_LOAD] Clearing events due to permission revoked", category: .calendar)
@@ -44,6 +45,16 @@ class CalendarManager: ObservableObject {
                     DispatchQueue.main.async {
                         self?.todayEvents = []
                     }
+                }
+            }
+            .store(in: &cancellables)
+        
+        NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
+            .sink { [weak self] _ in
+                guard let self = self else { return }
+                guard self.authorizationStatus == .fullAccess || self.authorizationStatus == .writeOnly else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    self.forceLoadTodayEvents()
                 }
             }
             .store(in: &cancellables)
@@ -56,17 +67,17 @@ class CalendarManager: ObservableObject {
         let currentStatus = EKEventStore.authorizationStatus(for: .event)
         if currentStatus == .fullAccess || currentStatus == .writeOnly {
             AppLogger.info("[CALENDAR_LOAD] Eagerly loading events on init (status already authorized)", category: .calendar)
-            loadTodayEvents()
+            forceLoadTodayEvents()
         }
     }
-
+    
     private var cancellables = Set<AnyCancellable>()
     
     // Computed property that gets status from PermissionManager
     var authorizationStatus: EKAuthorizationStatus {
-        return permissionManager.calendarStatus
+        return EKEventStore.authorizationStatus(for: .event)
     }
-
+    
     func requestCalendarAccess() {
         AppLogger.info("Requesting calendar access. Current status: \(authorizationStatus.rawValue)", category: .calendar)
         #if DEBUG
@@ -99,7 +110,6 @@ class CalendarManager: ObservableObject {
             #endif
             return
         }
-        lastCalendarLoadTime = now
 
         // Verify we have permission before attempting to fetch
         guard authorizationStatus == .fullAccess || authorizationStatus == .writeOnly else {
@@ -126,6 +136,7 @@ class CalendarManager: ObservableObject {
         let events = eventStore.events(matching: predicate)
 
         AppLogger.info("[CALENDAR_LOAD] Successfully loaded \(events.count) calendar events", category: .calendar)
+        lastCalendarLoadTime = now
 
         DispatchQueue.main.async {
             self.todayEvents = events

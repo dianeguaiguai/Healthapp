@@ -78,8 +78,6 @@ struct MainAppView: View {
     // Navigation Manager for centralized navigation
     @StateObject private var navigationManager = NavigationManager.shared
 
-    // Force TabView refresh when programmatic navigation occurs
-    @State private var tabViewRefreshID = UUID()
 
     // Phase 2: Custom initializer to set up manager dependencies
     init() {
@@ -115,7 +113,6 @@ struct MainAppView: View {
             VStack(spacing: 0) {
                 // Content
                 tabViewContent
-                    .tabViewStyle(PageTabViewStyle(indexDisplayMode: .never))
 
                 // Custom Tab Bar with iOS 26 fluid behavior
                 CustomTabBar(selectedTab: $selectedTab, isScrolling: $isScrolling)
@@ -162,7 +159,7 @@ struct MainAppView: View {
 
 
     private var tabViewContent: some View {
-        TabView(selection: $selectedTab) {
+        ZStack {
             HomeView(
                 locationManager: locationManager,
                 healthKitManager: healthKitManager,
@@ -171,10 +168,8 @@ struct MainAppView: View {
                 energyDisplayMode: energyDisplayMode,
                 coachActionHandler: coachActionHandler,
                 onShowBlockCreator: { flow in
-                    // Store the flow and trigger ScheduleView to show block creator
                     blockCreatorFlow = flow
                     triggerBlockCreatorInSchedule = true
-                    // Navigate to schedule tab where create FAB is located
                     selectedTab = .schedule
                 },
                 onShowRecoverySession: {
@@ -185,20 +180,17 @@ struct MainAppView: View {
                 workoutSyncService: workoutSyncService
             )
             .environmentObject(energyScoringEngine)
-            .tag(Tab.home)
-            .accessibilityLabel("Home Tab")
-            .accessibilityHint("View your current energy status, active sessions, and get personalized suggestions")
-            .accessibilityAddTraits(.isSelected)
+            .environment(\.isTabVisible, selectedTab == .home)
+            .opacity(selectedTab == .home ? 1 : 0)
+            .allowsHitTesting(selectedTab == .home)
 
-            // Logbook Tab (personal analytics — formerly Solo mode in Insights)
             SoloModeContainer()
                 .environmentObject(energyScoringEngine)
                 .environmentObject(focusBlockManager)
-                .tag(Tab.logbook)
-                .accessibilityLabel("Logbook Tab")
-                .accessibilityHint("View your personal analytics, progress reports, and energy patterns over time")
+                .environment(\.isTabVisible, selectedTab == .logbook)
+                .opacity(selectedTab == .logbook ? 1 : 0)
+                .allowsHitTesting(selectedTab == .logbook)
 
-            // Schedule Tab
             ScheduleView(
                 calendarManager: calendarManager,
                 energyDisplayMode: energyDisplayMode,
@@ -212,19 +204,17 @@ struct MainAppView: View {
                 blockCreatorFlow: $blockCreatorFlow
             )
             .environmentObject(energyScoringEngine)
-            .tag(Tab.schedule)
-            .accessibilityLabel("Schedule Tab")
-            .accessibilityHint("Plan and manage your focus blocks, view your calendar, and create new sessions")
+            .environment(\.isTabVisible, selectedTab == .schedule)
+            .opacity(selectedTab == .schedule ? 1 : 0)
+            .allowsHitTesting(selectedTab == .schedule)
 
-            // Family Tab (family features — formerly Family mode in Insights)
             FamilyModeView()
                 .environmentObject(energyScoringEngine)
                 .environmentObject(focusBlockManager)
-                .tag(Tab.family)
-                .accessibilityLabel("Family Tab")
-                .accessibilityHint("View family challenges, nudges, and shared progress with your family")
+                .environment(\.isTabVisible, selectedTab == .family)
+                .opacity(selectedTab == .family ? 1 : 0)
+                .allowsHitTesting(selectedTab == .family)
 
-            // Profile Tab
             ProfileView(
                 focusBlockManager: focusBlockManager,
                 energyScoringEngine: energyScoringEngine,
@@ -232,12 +222,10 @@ struct MainAppView: View {
                 healthKitManager: healthKitManager
             )
             .environmentObject(focusBlockManager)
-            .tag(Tab.profile)
-            .accessibilityLabel("Profile Tab")
-            .accessibilityHint("Manage your settings, privacy preferences, and account information")
-
+            .environment(\.isTabVisible, selectedTab == .profile)
+            .opacity(selectedTab == .profile ? 1 : 0)
+            .allowsHitTesting(selectedTab == .profile)
         }
-        .id(tabViewRefreshID)
     }
 
 
@@ -451,6 +439,7 @@ struct MainAppView: View {
 
                 // Connect calendar manager to focus block manager for sync
                 focusBlockManager.setCalendarManager(calendarManager)
+                calendarManager.forceLoadTodayEvents()
                 
                 // Connect feedback manager to focus block manager for immediate feedback triggers
                 focusBlockManager.feedbackManager = feedbackManager
@@ -677,6 +666,7 @@ struct MainAppView: View {
                     // Sync with external calendar changes when app becomes active
                     // This ensures any changes made in other calendar apps are reflected
                     AppLogger.info("[APP_LIFECYCLE] App became active - triggering calendar sync", category: .calendar)
+                    calendarManager.forceLoadTodayEvents()
                     focusBlockManager.syncWithExternalCalendarChanges()
                     
                     // ✅ Refresh widget data when app becomes active
@@ -704,11 +694,6 @@ struct MainAppView: View {
                 if let tab = newTab {
                     print("🎯 [MainAppView] Setting selectedTab to: \(tab)")
                     selectedTab = tab
-
-                    // Force TabView refresh to ensure programmatic navigation works
-                    print("🔄 [MainAppView] Forcing TabView refresh")
-                    tabViewRefreshID = UUID()
-
                     print("✅ [MainAppView] selectedTab is now: \(selectedTab)")
                     navigationManager.clearPendingNavigation()
                 } else {
@@ -723,9 +708,6 @@ struct MainAppView: View {
                 // Switch to Family tab where FamilyModeView is located
                 print("🎯 [MainAppView] Switching to Family tab for family invite")
                 selectedTab = .family
-
-                // Force TabView refresh to ensure immediate navigation
-                tabViewRefreshID = UUID()
 
                 // Log token for debugging
                 if let token = notification.userInfo?["token"] as? String {

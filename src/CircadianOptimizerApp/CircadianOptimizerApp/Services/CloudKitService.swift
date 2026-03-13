@@ -502,18 +502,20 @@ class CloudKitService {
         }
     }
     
-    /// Fetch all historical energy scores from CloudKit
+    /// Fetch all historical energy scores from CloudKit, streaming each batch to the handler
     /// ✅ FIX: Handles pagination to fetch ALL records, not just the first batch
-    func fetchAllHistoricalEnergyScores() async throws -> [HistoricalEnergyScore] {
+    func fetchAllHistoricalEnergyScores(
+        batchHandler: @escaping ([HistoricalEnergyScore]) -> Void
+    ) async throws {
         let query = CKQuery(
             recordType: RecordType.historicalEnergyScore.rawValue,
             predicate: NSPredicate(value: true)
         )
-        
-        var allScores: [HistoricalEnergyScore] = []
+
         var cursor: CKQueryOperation.Cursor?
         var batchCount = 0
-        
+        var totalCount = 0
+
         repeat {
             let (matchResults, queryCursor): ([(CKRecord.ID, Result<CKRecord, Error>)], CKQueryOperation.Cursor?)
             if let existingCursor = cursor {
@@ -522,13 +524,13 @@ class CloudKitService {
                     let operation = CKQueryOperation(cursor: existingCursor)
                     operation.resultsLimit = 400
                     operation.qualityOfService = .userInitiated
-                    
+
                     var batchMatchResults: [(CKRecord.ID, Result<CKRecord, Error>)] = []
-                    
+
                     operation.recordMatchedBlock = { recordID, result in
                         batchMatchResults.append((recordID, result))
                     }
-                    
+
                     operation.queryResultBlock = { result in
                         switch result {
                         case .success(let cursor):
@@ -537,7 +539,7 @@ class CloudKitService {
                             continuation.resume(throwing: error)
                         }
                     }
-                    
+
                     privateDatabase.add(operation)
                 }
             } else {
@@ -546,23 +548,22 @@ class CloudKitService {
                 matchResults = result.matchResults
                 queryCursor = result.queryCursor
             }
-            
-            // Process this batch
+
+            // Process this batch and deliver immediately; let it go out of scope
             let batchScores = try matchResults.compactMap { recordID, result in
                 try result.get().toHistoricalEnergyScore()
             }
-            
-            allScores.append(contentsOf: batchScores)
+
             batchCount += 1
-            AppLogger.info("📥 [CLOUDKIT] Fetched batch \(batchCount): \(batchScores.count) scores (total so far: \(allScores.count))", category: .energy)
-            
-            // Get cursor for next batch
+            totalCount += batchScores.count
+            AppLogger.info("📥 [CLOUDKIT] Fetched batch \(batchCount): \(batchScores.count) scores (total so far: \(totalCount))", category: .energy)
+            batchHandler(batchScores)
+
             cursor = queryCursor
-            
+
         } while cursor != nil
-        
-        AppLogger.info("✅ [CLOUDKIT] Fetched all historical energy scores: \(allScores.count) total scores in \(batchCount) batches", category: .energy)
-        return allScores
+
+        AppLogger.info("✅ [CLOUDKIT] Fetched all historical energy scores: \(totalCount) total scores in \(batchCount) batches", category: .energy)
     }
     
     /// Fetch historical energy scores for a specific date
@@ -683,18 +684,20 @@ class CloudKitService {
         }
     }
     
-    /// Fetch all historical health actions from CloudKit
+    /// Fetch all historical health actions from CloudKit, streaming each batch to the handler
     /// ✅ FIX: Handles pagination to fetch ALL records, not just the first batch
-    func fetchAllHistoricalHealthActions() async throws -> [HistoricalHealthAction] {
+    func fetchAllHistoricalHealthActions(
+        batchHandler: @escaping ([HistoricalHealthAction]) -> Void
+    ) async throws {
         let query = CKQuery(
             recordType: RecordType.historicalHealthAction.rawValue,
             predicate: NSPredicate(value: true)
         )
-        
-        var allActions: [HistoricalHealthAction] = []
+
         var cursor: CKQueryOperation.Cursor?
         var batchCount = 0
-        
+        var totalCount = 0
+
         repeat {
             let (matchResults, queryCursor): ([(CKRecord.ID, Result<CKRecord, Error>)], CKQueryOperation.Cursor?)
             if let existingCursor = cursor {
@@ -703,13 +706,13 @@ class CloudKitService {
                     let operation = CKQueryOperation(cursor: existingCursor)
                     operation.resultsLimit = 400
                     operation.qualityOfService = .userInitiated
-                    
+
                     var batchMatchResults: [(CKRecord.ID, Result<CKRecord, Error>)] = []
-                    
+
                     operation.recordMatchedBlock = { recordID, result in
                         batchMatchResults.append((recordID, result))
                     }
-                    
+
                     operation.queryResultBlock = { result in
                         switch result {
                         case .success(let cursor):
@@ -718,7 +721,7 @@ class CloudKitService {
                             continuation.resume(throwing: error)
                         }
                     }
-                    
+
                     privateDatabase.add(operation)
                 }
             } else {
@@ -727,23 +730,22 @@ class CloudKitService {
                 matchResults = result.matchResults
                 queryCursor = result.queryCursor
             }
-            
-            // Process this batch
+
+            // Process this batch and deliver immediately; let it go out of scope
             let batchActions = try matchResults.compactMap { recordID, result in
                 try result.get().toHistoricalHealthAction()
             }
-            
-            allActions.append(contentsOf: batchActions)
+
             batchCount += 1
-            AppLogger.info("📥 [CLOUDKIT] Fetched batch \(batchCount): \(batchActions.count) health actions (total so far: \(allActions.count))", category: .energy)
-            
-            // Get cursor for next batch
+            totalCount += batchActions.count
+            AppLogger.info("📥 [CLOUDKIT] Fetched batch \(batchCount): \(batchActions.count) health actions (total so far: \(totalCount))", category: .energy)
+            batchHandler(batchActions)
+
             cursor = queryCursor
-            
+
         } while cursor != nil
-        
-        AppLogger.info("✅ [CLOUDKIT] Fetched all historical health actions: \(allActions.count) total actions in \(batchCount) batches", category: .energy)
-        return allActions
+
+        AppLogger.info("✅ [CLOUDKIT] Fetched all historical health actions: \(totalCount) total actions in \(batchCount) batches", category: .energy)
     }
     
     /// Fetch historical health actions for a specific date

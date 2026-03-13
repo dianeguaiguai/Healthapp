@@ -581,12 +581,14 @@ private struct CardConfirmationOverlay: View {
     let doesPostMealWalk: Bool
     let onConfirm: () -> Void
     let onEdit: () -> Void
+    @State private var showSleepQualityInfo = false
 
-    private var healthKitExtras: (deepSleepPct: Double?, remSleepPct: Double?, moderateMins: Double, vigorousMins: Double) {
+    private var healthKitExtras: (deepSleepPct: Double?, remSleepPct: Double?, continuityPct: Double?, moderateMins: Double, vigorousMins: Double) {
         let d = UserDefaults.standard.dictionary(forKey: "onboardingHealthKitAnalysis") ?? [:]
         return (
             deepSleepPct: d["sleepDeepPercent"] as? Double,
             remSleepPct:  d["sleepREMPercent"]  as? Double,
+            continuityPct: d["sleepContinuityPercent"] as? Double,
             moderateMins: d["exerciseModerateMinutes"] as? Double ?? 0,
             vigorousMins: d["exerciseVigorousMinutes"] as? Double ?? 0
         )
@@ -760,10 +762,20 @@ private struct CardConfirmationOverlay: View {
                 let deepPct = Int(pct.rounded())
                 let quality = deepPct >= 20 ? "Excellent" : deepPct >= 15 ? "Good" : deepPct >= 10 ? "Fair" : "Poor"
                 if let remPct = extras.remSleepPct {
-                    sleepLines.append("Sleep Quality: \(quality)  ·  Deep: \(deepPct)%  ·  REM: \(Int(remPct.rounded()))%")
+                    if let continuityPct = extras.continuityPct {
+                        sleepLines.append("Sleep Quality: \(quality)  ·  Deep: \(deepPct)%  ·  REM: \(Int(remPct.rounded()))%  ·  Efficiency: \(Int((continuityPct * 100).rounded()))%")
+                    } else {
+                        sleepLines.append("Sleep Quality: \(quality)  ·  Deep: \(deepPct)%  ·  REM: \(Int(remPct.rounded()))%")
+                    }
                 } else {
-                    sleepLines.append("Sleep Quality: \(quality)  ·  Deep Sleep: \(deepPct)%")
+                    if let continuityPct = extras.continuityPct {
+                        sleepLines.append("Sleep Quality: \(quality)  ·  Deep Sleep: \(deepPct)%  ·  Efficiency: \(Int((continuityPct * 100).rounded()))%")
+                    } else {
+                        sleepLines.append("Sleep Quality: \(quality)  ·  Deep Sleep: \(deepPct)%")
+                    }
                 }
+            } else if let continuityPct = extras.continuityPct {
+                sleepLines.append("Sleep Efficiency: \(Int((continuityPct * 100).rounded()))%")
             }
             return ("🌙", "Sleep",
                     "Sleep is where real recovery happens.",
@@ -891,9 +903,24 @@ private struct CardConfirmationOverlay: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(Array(data.lines.enumerated()), id: \.offset) { _, line in
-                    Text(line)
-                        .font(.subheadline)
-                        .foregroundColor(.primary)
+                    if card == 3 && (line.contains("Sleep Quality:") || line.contains("Sleep Efficiency:")) {
+                        HStack(alignment: .top, spacing: 6) {
+                            Text(line)
+                                .font(.subheadline)
+                                .foregroundColor(.primary)
+                            Button(action: { showSleepQualityInfo = true }) {
+                                Image(systemName: "info.circle")
+                                    .foregroundColor(.indigo)
+                                    .font(.subheadline)
+                            }
+                            .buttonStyle(.plain)
+                            Spacer(minLength: 0)
+                        }
+                    } else {
+                        Text(line)
+                            .font(.subheadline)
+                            .foregroundColor(.primary)
+                    }
                 }
             }
 
@@ -935,6 +962,9 @@ private struct CardConfirmationOverlay: View {
         .cornerRadius(20)
         .shadow(color: .black.opacity(0.2), radius: 20, x: 0, y: 10)
         .padding(40)
+        .sheet(isPresented: $showSleepQualityInfo) {
+            SleepQualityInfoSheet()
+        }
     }
 }
 
@@ -1439,6 +1469,8 @@ struct SleepCard: View {
     @State private var healthKitDenied = false
     @State private var deepSleepPercent: Double? = nil
     @State private var remSleepPercent: Double? = nil
+    @State private var sleepContinuityPercent: Double? = nil
+    @State private var showSleepQualityInfo = false
 
     var body: some View {
         ScrollView {
@@ -1597,29 +1629,43 @@ struct SleepCard: View {
                 .background(Color.purple.opacity(0.1))
                 .cornerRadius(12)
 
-                if let pct = deepSleepPercent {
-                    let deepPct = Int(pct.rounded())
+                if deepSleepPercent != nil || remSleepPercent != nil || sleepContinuityPercent != nil {
+                    let deepPct = Int((deepSleepPercent ?? 0).rounded())
                     let sleepQuality: String = {
                         switch deepPct {
                         case 20...: return "Excellent"
                         case 15...: return "Good"
                         case 10...: return "Fair"
-                        default:    return "Poor"
+                        default:    return "Needs work"
                         }
                     }()
-                    HStack {
+                    HStack(alignment: .top) {
                         Image(systemName: "waveform.path.ecg")
                             .foregroundColor(.indigo)
-                        if let remPct = remSleepPercent {
-                            Text("Sleep Quality: \(sleepQuality)  ·  Deep: \(deepPct)%  ·  REM: \(Int(remPct.rounded()))%")
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
-                        } else {
-                            Text("Sleep Quality: \(sleepQuality)  ·  Deep Sleep: \(deepPct)%")
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
+                        VStack(alignment: .leading, spacing: 4) {
+                            if let remPct = remSleepPercent, let deepPctValue = deepSleepPercent {
+                                Text("Sleep Quality: \(sleepQuality)  ·  Deep: \(Int(deepPctValue.rounded()))%  ·  REM: \(Int(remPct.rounded()))%")
+                                    .font(.subheadline)
+                                    .foregroundColor(.secondary)
+                            } else if let deepPctValue = deepSleepPercent {
+                                Text("Sleep Quality: \(sleepQuality)  ·  Deep Sleep: \(Int(deepPctValue.rounded()))%")
+                                    .font(.subheadline)
+                                    .foregroundColor(.secondary)
+                            }
+                            
+                            if let continuity = sleepContinuityPercent {
+                                Text("Sleep Efficiency: \(Int((continuity * 100).rounded()))%")
+                                    .font(.subheadline)
+                                    .foregroundColor(.secondary)
+                            }
                         }
                         Spacer()
+                        Button(action: { showSleepQualityInfo = true }) {
+                            Image(systemName: "info.circle")
+                                .foregroundColor(.indigo)
+                                .font(.subheadline)
+                        }
+                        .buttonStyle(.plain)
                     }
                     .padding()
                     .background(Color.indigo.opacity(0.08))
@@ -1632,12 +1678,16 @@ struct SleepCard: View {
         .cornerRadius(24)
         .shadow(color: .black.opacity(0.1), radius: 16, y: 8)
         .padding()
+        .sheet(isPresented: $showSleepQualityInfo) {
+            SleepQualityInfoSheet()
+        }
         .onAppear {
             if permissionManager.healthKitEnabled {
                 loadHealthKitSleepData()
             } else if let cached = UserDefaults.standard.dictionary(forKey: "onboardingHealthKitAnalysis") {
                 deepSleepPercent = cached["sleepDeepPercent"] as? Double
                 remSleepPercent  = cached["sleepREMPercent"]  as? Double
+                sleepContinuityPercent = cached["sleepContinuityPercent"] as? Double
             }
         }
     }
@@ -1684,6 +1734,7 @@ struct SleepCard: View {
                 if let bed = sleepAnalysis.averageBedtime { saved["sleepAvgBedtime"] = bed.timeIntervalSince1970 }
                 if let pct = sleepAnalysis.deepSleepPercent { saved["sleepDeepPercent"] = pct }
                 if let pct = sleepAnalysis.remSleepPercent { saved["sleepREMPercent"] = pct }
+                if let continuity = sleepAnalysis.sleepContinuityPercent { saved["sleepContinuityPercent"] = continuity }
             }
             
             if exerciseAnalysis.hasData {
@@ -1712,6 +1763,7 @@ struct SleepCard: View {
                 }
                 deepSleepPercent = sleepAnalysis.deepSleepPercent
                 remSleepPercent  = sleepAnalysis.remSleepPercent
+                sleepContinuityPercent = sleepAnalysis.sleepContinuityPercent
                 prePopulated = true
             }
         }
@@ -1742,6 +1794,47 @@ struct SleepCard: View {
         }
         
         return String(format: "%d hours %d minutes", hours, minutes)
+    }
+}
+
+private struct SleepQualityInfoSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    
+    var body: some View {
+        NavigationView {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("What this means")
+                        .font(.headline)
+                    
+                    Text("• Deep sleep: physical recovery and body repair.")
+                        .foregroundColor(.secondary)
+                    Text("• REM sleep: memory, learning, and emotional reset.")
+                        .foregroundColor(.secondary)
+                    Text("• Sleep efficiency: how much of your time in bed you were actually asleep.")
+                        .foregroundColor(.secondary)
+                    
+                    Divider()
+                    
+                    Text("Quick targets")
+                        .font(.headline)
+                    Text("• Deep sleep: around 15-25%")
+                        .foregroundColor(.secondary)
+                    Text("• REM sleep: around 20-25%")
+                        .foregroundColor(.secondary)
+                    Text("• Sleep efficiency: 90%+")
+                        .foregroundColor(.secondary)
+                }
+                .padding()
+            }
+            .navigationTitle("Sleep Quality Guide")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
     }
 }
 

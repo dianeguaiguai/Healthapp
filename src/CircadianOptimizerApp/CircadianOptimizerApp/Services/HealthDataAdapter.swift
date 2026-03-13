@@ -432,28 +432,37 @@ class HealthDataAdapter {
             // Wake time is in the future - return empty array (no sleep data to show)
             return hourlyData
         }
-        
+
+        // ✅ FIX: Reject stale wake time (mirrors extractSleepData guard)
+        let wakeTimeDay = calendar.startOfDay(for: wakeTime)
+        let isWakeTimeToday = calendar.isDate(wakeTimeDay, inSameDayAs: today)
+        let isWakeTimeYesterday = calendar.isDate(wakeTimeDay, inSameDayAs: calendar.date(byAdding: .day, value: -1, to: today) ?? today)
+        if !isWakeTimeToday && !isWakeTimeYesterday {
+            return hourlyData
+        }
+
         let bedtimeHour = calendar.component(.hour, from: bedtime)
         let wakeHour = calendar.component(.hour, from: wakeTime)
-        
+
         // Check if bedtime is from yesterday (before today's midnight)
         let isBedtimeYesterday = calendar.compare(bedtime, to: today, toGranularity: .day) == .orderedAscending
-        
+
         // Calculate sleep duration in minutes
         let sleepDuration = healthKitManager.lastNightActualSleep / 60.0 // Convert to minutes
-        
+
         // Handle sleep that spans midnight
         if bedtimeHour > wakeHour || isBedtimeYesterday {
             // Sleep spans midnight (e.g., 11 PM yesterday to 7 AM today)
-            // ✅ FIX: Only show hours AFTER midnight (today's hours: 0 to wakeHour)
-            let hoursAfterMidnight = wakeHour
-            
+            // ✅ FIX: Cap hours-after-midnight using actual sleep duration, not raw wakeHour
+            // Prevents stale/incorrect todayWakeTime from flooding the chart with sleep icons
+            let minutesBeforeMidnight = max(0.0, today.timeIntervalSince(bedtime) / 60.0)
+            let minutesAfterMidnight = max(0.0, sleepDuration - minutesBeforeMidnight)
+            let calculatedWakeHour = Int(minutesAfterMidnight / 60.0)
+            let hoursAfterMidnight = min(wakeHour, calculatedWakeHour)
+
             if hoursAfterMidnight > 0 {
-                // Distribute sleep only across today's hours (0 to wakeHour)
                 let minutesPerHour = Int(sleepDuration / Double(hoursAfterMidnight))
-                
-                // Only hours after midnight (today)
-                for hour in 0..<wakeHour {
+                for hour in 0..<hoursAfterMidnight {
                     hourlyData[hour] = minutesPerHour
                 }
             }

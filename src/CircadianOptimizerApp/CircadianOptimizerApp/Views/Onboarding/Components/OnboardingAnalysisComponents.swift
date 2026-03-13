@@ -82,6 +82,19 @@ struct SleepAnalysisContent: View {
                     .cornerRadius(8)
             }
             
+            if let continuity = analysis.sleepContinuityPercent {
+                HStack {
+                    Text("Sleep Continuity")
+                        .font(.caption)
+                        .foregroundColor(.black.opacity(0.7))
+                    Spacer()
+                    Text("\(Int(round(continuity * 100)))%")
+                        .font(.caption)
+                        .fontWeight(.semibold)
+                        .foregroundColor(continuity >= 0.90 ? .green : .orange)
+                }
+            }
+            
             if !analysis.recommendations.isEmpty {
                 ForEach(analysis.recommendations, id: \.self) { recommendation in
                     Text("• \(recommendation)")

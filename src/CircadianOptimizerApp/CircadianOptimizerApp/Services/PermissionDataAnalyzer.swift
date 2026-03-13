@@ -29,6 +29,7 @@ class PermissionDataAnalyzer {
                 qualityScore: nil,
                 deepSleepPercent: nil,
                 remSleepPercent: nil,
+                sleepContinuityPercent: nil,
                 hasData: false
             )
         }
@@ -48,6 +49,7 @@ class PermissionDataAnalyzer {
                 qualityScore: nil,
                 deepSleepPercent: nil,
                 remSleepPercent: nil,
+                sleepContinuityPercent: nil,
                 hasData: false
             )
         }
@@ -67,6 +69,11 @@ class PermissionDataAnalyzer {
 
         // Calculate sleep quality score based on median hours
         let qualityScore = calculateSleepQualityScore(medianHours: medianHours)
+        let continuityValues = sleepData.compactMap { record -> Double? in
+            guard let efficiency = record.efficiency, efficiency.isFinite, efficiency > 0 else { return nil }
+            return min(1.0, max(0.0, efficiency))
+        }.sorted()
+        let medianContinuity = continuityValues.isEmpty ? nil : calculateMedian(continuityValues)
 
         return Sleep30DayAnalysis(
             medianHours: medianHours,
@@ -75,6 +82,7 @@ class PermissionDataAnalyzer {
             qualityScore: qualityScore,
             deepSleepPercent: sleepStages?.deep,
             remSleepPercent: sleepStages?.rem,
+            sleepContinuityPercent: medianContinuity,
             hasData: true
         )
     }
@@ -431,16 +439,18 @@ class PermissionDataAnalyzer {
                 
                 var records: [DailySleepRecord] = []
                 for (date, daySamples) in grouped.sorted(by: { $0.key < $1.key }) {
-                    // Calculate total duration for the day
+                    // Calculate sleep-only duration for the day (exclude inBed/awake from sleep total)
+                    let asleepSamples = daySamples.filter { self.isAsleepSample($0) }
                     let totalDuration = self.calculateUnionOfIntervals(
-                        intervals: daySamples.map { (start: $0.startDate, end: $0.endDate) }
+                        intervals: asleepSamples.map { (start: $0.startDate, end: $0.endDate) }
                     )
+                    guard totalDuration > 0 else { continue }
                     
                     // ✅ FIX: Use HealthKitManager.getWakeTimeForDate() as primary method
                     // This ensures we get the actual wake time with proper prioritization logic
                     // (actual HealthKit wake time > manual entry > user preferences)
                     let calendar = Calendar.current
-                    let sortedSamples = daySamples.sorted { $0.startDate < $1.startDate }
+                    let sortedSamples = asleepSamples.sorted { $0.startDate < $1.startDate }
                     let bedtime = sortedSamples.first?.startDate
 
                     // Only treat samples ending 3am–noon as wake candidates; avoids evening sleep fragments.
@@ -450,13 +460,14 @@ class PermissionDataAnalyzer {
                         return hour >= 3 && hour < 12
                     }
                     let wakeTime = morningSamples.last?.endDate
+                    let dayEfficiency = self.calculateDailyEfficiency(daySamples: daySamples, actualSleepDuration: totalDuration)
                     
                     let record = DailySleepRecord(
                         date: date,
                         duration: totalDuration,
                         bedtime: bedtime,
                         wakeTime: wakeTime,
-                        efficiency: nil,
+                        efficiency: dayEfficiency,
                         deepSleepPercent: nil,
                         remSleepPercent: nil,
                         source: .healthKit
@@ -561,6 +572,51 @@ class PermissionDataAnalyzer {
         total += currentEnd.timeIntervalSince(currentStart)
         
         return total
+    }
+    
+    private func isAsleepSample(_ sample: HKCategorySample) -> Bool {
+        if #available(iOS 16.0, *) {
+            return sample.value == HKCategoryValueSleepAnalysis.asleepCore.rawValue ||
+                   sample.value == HKCategoryValueSleepAnalysis.asleepDeep.rawValue ||
+                   sample.value == HKCategoryValueSleepAnalysis.asleepREM.rawValue ||
+                   sample.value == HKCategoryValueSleepAnalysis.asleepUnspecified.rawValue
+        } else {
+            return sample.value == HKCategoryValueSleepAnalysis.asleep.rawValue
+        }
+    }
+    
+    private func isInBedSample(_ sample: HKCategorySample) -> Bool {
+        sample.value == HKCategoryValueSleepAnalysis.inBed.rawValue
+    }
+    
+    private func isAwakeSample(_ sample: HKCategorySample) -> Bool {
+        sample.value == HKCategoryValueSleepAnalysis.awake.rawValue
+    }
+    
+    private func calculateDailyEfficiency(daySamples: [HKCategorySample], actualSleepDuration: TimeInterval) -> Double? {
+        guard actualSleepDuration > 0 else { return nil }
+        
+        let inBedDuration = calculateUnionOfIntervals(
+            intervals: daySamples
+                .filter { isInBedSample($0) }
+                .map { (start: $0.startDate, end: $0.endDate) }
+        )
+        if inBedDuration > 0 {
+            return min(1.0, max(0.0, actualSleepDuration / inBedDuration))
+        }
+        
+        // Fallback to interruption-derived continuity if in-bed samples are unavailable.
+        let awakeDuration = calculateUnionOfIntervals(
+            intervals: daySamples
+                .filter { isAwakeSample($0) }
+                .map { (start: $0.startDate, end: $0.endDate) }
+        )
+        if awakeDuration > 0 {
+            let estimatedInBed = actualSleepDuration + awakeDuration
+            return min(1.0, max(0.0, actualSleepDuration / estimatedInBed))
+        }
+        
+        return nil
     }
     
     // ✅ FIX: Calculate circular average time (handles times crossing midnight)
@@ -938,6 +994,7 @@ class PermissionDataAnalyzer {
                 averageHours: 0.0,
                 consistency: 0.0,
                 quality: "needs improvement",
+                sleepContinuityPercent: nil,
                 recommendations: [
                     "Aim for 7-9 hours of sleep per night for optimal energy",
                     "Try to maintain a consistent sleep schedule"
@@ -947,6 +1004,11 @@ class PermissionDataAnalyzer {
         
         let hours = sleepData.map { $0.durationHours }.sorted()
         let medianHours = calculateMedian(hours)
+        let continuityValues = sleepData.compactMap { record -> Double? in
+            guard let efficiency = record.efficiency, efficiency.isFinite, efficiency > 0 else { return nil }
+            return min(1.0, max(0.0, efficiency))
+        }.sorted()
+        let medianContinuity = continuityValues.isEmpty ? nil : calculateMedian(continuityValues)
         
         // Calculate consistency using median absolute deviation (MAD)
         let mad = calculateMAD(values: hours, median: medianHours)
@@ -976,10 +1038,19 @@ class PermissionDataAnalyzer {
             recommendations.append("Your sleep schedule varies significantly. Try to maintain consistent bed and wake times.")
         }
         
+        if let continuity = medianContinuity {
+            if continuity < 0.85 {
+                recommendations.append("Your sleep continuity is \(Int(round(continuity * 100)))%. Focus on reducing nighttime interruptions.")
+            } else {
+                recommendations.append("Great sleep continuity at \(Int(round(continuity * 100)))%, which supports recovery quality.")
+            }
+        }
+        
         return SleepAnalysis(
             averageHours: medianHours,
             consistency: consistency,
             quality: quality,
+            sleepContinuityPercent: medianContinuity,
             recommendations: recommendations
         )
     }
@@ -1293,6 +1364,7 @@ struct Sleep30DayAnalysis {
     let qualityScore: String? // "Excellent", "Good", "Fair", "Poor", "Very Poor"
     let deepSleepPercent: Double? // nil if no Apple Watch staged data
     let remSleepPercent: Double?  // nil if no Apple Watch staged data
+    let sleepContinuityPercent: Double? // Fraction (0...1), nil if unavailable
     let hasData: Bool
 }
 

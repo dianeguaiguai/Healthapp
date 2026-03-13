@@ -286,7 +286,7 @@ struct CalendarIntegrationHelper {
     // MARK: - Helper Methods
     
     private static func buildEventNotes(for focusBlock: FocusBlock) -> String {
-        var notes = "Focus Block - \(focusBlock.tcmPhase)\n\n"
+        var notes = "Focus Block\n\n"
         notes += "Activity: \(focusBlock.type.rawValue)\n"
         notes += "Duration: \(Int(focusBlock.duration / 60)) minutes\n"
         notes += "Created by Circadian Optimizer"

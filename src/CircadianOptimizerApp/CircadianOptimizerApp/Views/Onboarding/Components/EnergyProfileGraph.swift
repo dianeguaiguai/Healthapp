@@ -164,8 +164,8 @@ struct EnergyProfileGraph: View {
     }
     
     private func normalizeEnergyScore(_ score: Double) -> Double {
-        // Normalize energy score (0-6 range) to 0-1 (0-100%)
-        return min(1.0, max(0.0, score / 6.0))
+        // Normalize using 7.2 anchor + power curve (consistent with Logbook DailyEnergyMetrics)
+        return Double(EnergyScoringEngine.convertEnergyScoreToChartPercentage(score)) / 120.0
     }
 }
 
@@ -188,7 +188,7 @@ struct BaselineEnergyLine: Shape {
         
         for hour in 0..<24 {
             let energy = profile[hour] ?? 0.0
-            let normalized = min(1.0, max(0.0, energy / 6.0))
+            let normalized = Double(EnergyScoringEngine.convertEnergyScoreToChartPercentage(energy)) / 120.0
             let x = padding + CGFloat(hour) * xStep
             let y = height * (1.0 - normalized)
             
@@ -220,7 +220,7 @@ struct OptimalEnergyLine: Shape {
         
         for hour in 0..<24 {
             let energy = profile[hour] ?? 0.0
-            let normalized = min(1.0, max(0.0, energy / 6.0))
+            let normalized = Double(EnergyScoringEngine.convertEnergyScoreToChartPercentage(energy)) / 120.0
             let x = padding + CGFloat(hour) * xStep
             let y = height * (1.0 - normalized)
             
@@ -255,7 +255,7 @@ struct BaselineEnergyArea: Shape {
         // Draw line along energy curve
         for hour in 0..<24 {
             let energy = profile[hour] ?? 0.0
-            let normalized = min(1.0, max(0.0, energy / 6.0))
+            let normalized = Double(EnergyScoringEngine.convertEnergyScoreToChartPercentage(energy)) / 120.0
             let x = padding + CGFloat(hour) * xStep
             let y = height * (1.0 - normalized)
             path.addLine(to: CGPoint(x: x, y: y))
@@ -288,7 +288,7 @@ struct OptimalEnergyArea: Shape {
         // Draw line along energy curve
         for hour in 0..<24 {
             let energy = profile[hour] ?? 0.0
-            let normalized = min(1.0, max(0.0, energy / 6.0))
+            let normalized = Double(EnergyScoringEngine.convertEnergyScoreToChartPercentage(energy)) / 120.0
             let x = padding + CGFloat(hour) * xStep
             let y = height * (1.0 - normalized)
             path.addLine(to: CGPoint(x: x, y: y))

@@ -8,6 +8,16 @@
 import Foundation
 import SwiftUI
 
+// MARK: - Energy Demand Tier
+
+/// Energy demand tier used to match activities to circadian energy levels
+enum EnergyDemandTier {
+    case high        // >70% of daily peak — Deep Work, Exercise
+    case mediumHigh  // 50–70% — Creative, Learning
+    case medium      // 30–50% — Admin, Meeting
+    case low         // Natural dip — Recovery
+}
+
 // MARK: - OnboardingActivityType
 
 /// Activity types available during onboarding schedule setup.
@@ -27,17 +37,29 @@ enum OnboardingActivityType: String, CaseIterable, Codable, Equatable {
     case familyTime = "Family Time"
     case childcare = "Childcare"
     case commute = "Commute"
+    case lunch = "Lunch Break"
     
     /// Whether this activity is fixed (cannot be moved by optimizer)
     var isFixed: Bool {
         switch self {
-        case .familyTime, .childcare, .commute:
+        case .familyTime, .childcare, .commute, .lunch:
             return true
         default:
             return false
         }
     }
-    
+
+    /// Energy demand tier for circadian matching
+    var energyDemandTier: EnergyDemandTier {
+        switch self {
+        case .deepWork, .exercise: return .high
+        case .creative, .learning: return .mediumHigh
+        case .meeting, .admin: return .medium
+        case .recovery: return .low
+        case .familyTime, .childcare, .commute, .lunch: return .medium
+        }
+    }
+
     /// Icon for display
     var icon: String {
         switch self {
@@ -51,6 +73,7 @@ enum OnboardingActivityType: String, CaseIterable, Codable, Equatable {
         case .familyTime: return "house.fill"
         case .childcare: return "figure.2.and.child.holdinghands"
         case .commute: return "car.fill"
+        case .lunch: return "fork.knife"
         }
     }
     
@@ -67,6 +90,7 @@ enum OnboardingActivityType: String, CaseIterable, Codable, Equatable {
         case .familyTime: return .teal
         case .childcare: return .pink.opacity(0.8)
         case .commute: return .gray
+        case .lunch: return .yellow
         }
     }
     
@@ -85,7 +109,7 @@ enum OnboardingActivityType: String, CaseIterable, Codable, Equatable {
         case .meeting: return .meeting
         case .exercise: return .exercise
         case .recovery: return .recovery
-        case .familyTime, .childcare, .commute:
+        case .familyTime, .childcare, .commute, .lunch:
             return nil  // Fixed activities don't map to FocusBlockType
         }
     }

@@ -375,7 +375,7 @@ class EnergyDataManager: ObservableObject {
 
         // Check if this hour is during sleep window
         if isHourDuringSleep(hour: hour, sleepHour: sleepHour, wakeHour: wakeHour) {
-            return 0.5  // Very low energy - should be sleeping
+            return 0.0  // No active energy during sleep
         }
 
         // Calculate hours since waking
@@ -435,6 +435,12 @@ class EnergyDataManager: ObservableObject {
     func getCircadianPeakHour() -> Double {
         let chronotype = EnergyAnalyticsManager.shared.circadianMetrics?.chronotype ?? .intermediate
         return 16.0 + chronotype.circadianPhaseOffset
+    }
+
+    /// Homeostatic sleep pressure S(h) = 1 − exp(−h/18).
+    /// S(0) = 0.0, S(12.5) ≈ 0.50, S(18) ≈ 0.63.
+    func getSleepPressure(hoursAfterWake h: Double) -> Double {
+        return 1.0 - exp(-h / 18.0)
     }
 
     /// Current chronotype for the user (defaults to intermediate).

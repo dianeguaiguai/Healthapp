@@ -60,8 +60,7 @@ struct HorizontalFABBar: View {
                 onMealLogged: {
                     // Meal logged successfully
                 },
-                preselectedSize: .medium, // Default to medium size
-                preselectedQuality: nil
+                preselectedSize: .medium
             )
         }
         .sheet(isPresented: $showingSleepDetail) {

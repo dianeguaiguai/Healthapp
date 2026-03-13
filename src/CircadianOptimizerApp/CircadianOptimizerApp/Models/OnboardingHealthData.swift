@@ -6,6 +6,8 @@ import Foundation
 struct OnboardingHealthData: Codable {
     // Meal data - ✅ UPDATED: Separate times
     let mealQuality: Int // 1-5 scale from onboarding question (1=processed, 5=whole foods)
+    let mealMacroFocus: MacroFocus?  // nil if loaded from legacy storage
+    let mealIsProcessed: Bool        // default false
     let breakfastTime: Date  // ✅ NEW: Separate breakfast time
     let lunchTime: Date      // ✅ NEW: Separate lunch time
     let dinnerTime: Date     // ✅ NEW: Separate dinner time
@@ -69,9 +71,12 @@ extension OnboardingHealthData {
         let today = calendar.startOfDay(for: Date())
         let wakeHour = calendar.component(.hour, from: UserPreferencesManager.shared.wakeTime)
         
-        // Load meal quality
+        // Load meal quality + new 3-input fields
         let mealQuality = healthHabitsData["mealQuality"] as? Int ?? 3
-        
+        let mealMacroFocusRaw = healthHabitsData["mealMacroFocus"] as? String
+        let mealMacroFocus = mealMacroFocusRaw.flatMap { MacroFocus(rawValue: $0) }
+        let mealIsProcessed = healthHabitsData["mealIsProcessed"] as? Bool ?? false
+
         // ✅ NEW: Load separate meal times
         let breakfastTime: Date
         if let breakfastTimestamp = healthHabitsData["breakfastTime"] as? TimeInterval {
@@ -142,6 +147,8 @@ extension OnboardingHealthData {
         
         return OnboardingHealthData(
             mealQuality: mealQuality,
+            mealMacroFocus: mealMacroFocus,
+            mealIsProcessed: mealIsProcessed,
             breakfastTime: breakfastTime,
             lunchTime: lunchTime,
             dinnerTime: dinnerTime,
@@ -151,13 +158,13 @@ extension OnboardingHealthData {
             firstCoffeeTime: firstCoffeeTime,
             lastCoffeeTime: lastCoffeeTime,
             hasGoodHydrationHabits: hasGoodHydrationHabits,
-            weeklyExerciseFrequency: exerciseFrequency, // ✅ Use manual value if available, else report
-            averageSleepHours: sleepHours, // ✅ Use manual calculation if no HealthKit data
-            sleepQuality: sleepQuality, // ✅ Use calculated quality if no HealthKit data
+            weeklyExerciseFrequency: exerciseFrequency,
+            averageSleepHours: sleepHours,
+            sleepQuality: sleepQuality,
             averageMorningLightMinutes: report.lightExposureAnalysis.averageMorningMinutes
         )
     }
-    
+
     /// Load from v1 format (backward compatibility)
     private static func loadFromUserDefaultsV1(healthHabitsData: [String: Any], report: OnboardingHealthReport) -> OnboardingHealthData? {
         let calendar = Calendar.current
@@ -191,6 +198,8 @@ extension OnboardingHealthData {
         
         return OnboardingHealthData(
             mealQuality: mealQuality,
+            mealMacroFocus: nil,  // v1 didn't have MacroFocus
+            mealIsProcessed: false,
             breakfastTime: breakfastTime,
             lunchTime: lunchTime,
             dinnerTime: dinnerTime,
@@ -225,15 +234,17 @@ extension OnboardingHealthData {
         
         return OnboardingHealthData(
             mealQuality: 3, // Default to moderate
+            mealMacroFocus: .balanced,
+            mealIsProcessed: false,
             breakfastTime: breakfastTime,
             lunchTime: lunchTime,
             dinnerTime: dinnerTime,
             practicesIntermittentFasting: false,
-            postMealMovement: false, // Default to no movement
+            postMealMovement: false,
             numberOfCups: 1,
             firstCoffeeTime: coffeeTime,
             lastCoffeeTime: coffeeTime,
-            hasGoodHydrationHabits: true, // Default to regular hydration
+            hasGoodHydrationHabits: true,
             weeklyExerciseFrequency: report.exerciseAnalysis.weeklyFrequency,
             averageSleepHours: report.sleepAnalysis.averageHours,
             sleepQuality: report.sleepAnalysis.quality,

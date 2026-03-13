@@ -34,6 +34,9 @@ enum OnboardingStep: Int, CaseIterable {
     case healthReport = 23            // Shifted from 22
     case mapYourDay = 24              // Bridge screen before DailyRhythmView
     case stayOnTrack = 25             // Combined calendar + notification permissions
+    case personalIntro = 26           // NEW: Guide screen before QuickSetup
+    case goalsIntro = 27              // NEW: Guide screen before EnergyAndActivitySetupView
+    case scheduleIntro = 28           // NEW: Guide screen before StayOnTrack
 
     var title: String {
         switch self {
@@ -63,6 +66,9 @@ enum OnboardingStep: Int, CaseIterable {
         case .healthReport: return "Health Insights"
         case .mapYourDay: return "Map Your Day"
         case .stayOnTrack: return "Stay on Track"
+        case .personalIntro: return "Let's Make This Yours"
+        case .goalsIntro: return "You're Doing Great"
+        case .scheduleIntro: return "Build Your Schedule"
         }
     }
 }

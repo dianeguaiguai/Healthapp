@@ -46,7 +46,7 @@ class OnboardingHealthDataGenerator {
                     }
                 }()
                 
-                // Create meal entry
+                // Create meal entry — pass 3-input model fields from onboarding
                 let meal = EnhancedMealEntry(
                     id: UUID(),
                     timestamp: mealDate,
@@ -55,7 +55,9 @@ class OnboardingHealthDataGenerator {
                     postMealMovement: onboardingData.postMealMovement,
                     movementMinutes: onboardingData.postMealMovement ? 10 : 0,
                     qualityInputMethod: .defaultAssumption,
-                    photoURL: nil
+                    photoURL: nil,
+                    macroFocus: onboardingData.mealMacroFocus,
+                    isProcessed: onboardingData.mealIsProcessed
                 )
                 meals.append(meal)
             }

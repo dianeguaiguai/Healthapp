@@ -134,8 +134,8 @@ struct EnergyAndActivitySetupView: View {
 // MARK: - Energy Problem Identification Card
 struct EnergyProblemIdentificationCard: View {
     @ObservedObject private var onboardingManager = UserPreferencesManager.shared
-    @State private var selectedProblem: OnboardingEnergyProblem?
-    
+    @State private var selectedProblems: Set<OnboardingEnergyProblem> = []
+
     var body: some View {
         ScrollView {
             VStack(spacing: 24) {
@@ -155,56 +155,68 @@ struct EnergyProblemIdentificationCard: View {
             saveData()
         }
     }
-    
+
     private var headerSection: some View {
         VStack(spacing: 12) {
             Text("⚡")
                 .font(.system(size: 50))
-            
-            Text("Energy Pattern")
-                .font(.title)
+
+            Text("What are the energy problems you want to solve?")
+                .font(.title3)
                 .fontWeight(.bold)
-            
-            Text("What's your biggest energy challenge?")
+                .multilineTextAlignment(.center)
+
+            Text("Select all that apply")
                 .font(.subheadline)
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
         }
     }
-    
+
     private var problemOptionsSection: some View {
         VStack(spacing: 12) {
             ForEach(OnboardingEnergyProblem.allCases, id: \.self) { problem in
                 ProblemOptionCard(
                     problem: problem,
-                    isSelected: selectedProblem == problem
+                    isSelected: selectedProblems.contains(problem)
                 ) {
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
-                        selectedProblem = problem
+                        if selectedProblems.contains(problem) {
+                            selectedProblems.remove(problem)
+                        } else {
+                            selectedProblems.insert(problem)
+                        }
                     }
                     HapticManager.shared.impact(style: .light)
                 }
             }
         }
     }
-    
+
     private func saveData() {
-        guard let problem = selectedProblem else { return }
-        
-        // Save the problem
-        onboardingManager.primaryEnergyProblem = problem
-        
-        // Infer peak and low energy hours from the problem
-        let (peakHours, lowHours) = inferEnergyPatterns(from: problem)
-        onboardingManager.personalEnergyPeaks = peakHours
-        onboardingManager.personalEnergySlugs = lowHours
-        
-        AppLogger.info("[ONBOARDING] Saved energy problem: \(problem.rawValue), inferred \(peakHours.count) peak hours, \(lowHours.count) low hours", category: .general)
+        guard !selectedProblems.isEmpty else { return }
+
+        // Primary problem = first in enum order
+        let ordered = OnboardingEnergyProblem.allCases.filter { selectedProblems.contains($0) }
+        onboardingManager.primaryEnergyProblem = ordered.first
+
+        // Union peak/low hours from all selected problems
+        var peakSet: Set<Int> = []
+        var lowSet:  Set<Int> = []
+        for problem in ordered {
+            let (peaks, lows) = inferEnergyPatterns(from: problem)
+            peaks.forEach { peakSet.insert($0) }
+            lows.forEach  { lowSet.insert($0) }
+        }
+        onboardingManager.personalEnergyPeaks = Array(peakSet).sorted()
+        onboardingManager.personalEnergySlugs = Array(lowSet).sorted()
+
+        AppLogger.info("[ONBOARDING] Saved \(ordered.count) energy problems, \(peakSet.count) peak hours, \(lowSet.count) low hours", category: .general)
     }
-    
+
     private func loadExistingData() {
         if let problem = onboardingManager.primaryEnergyProblem {
-            selectedProblem = problem
+            selectedProblems.insert(problem)
         }
     }
     
@@ -278,16 +290,9 @@ struct ProblemOptionCard: View {
                         .foregroundColor(problem.color)
                 }
                 
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(problem.title)
-                        .font(.headline)
-                        .foregroundColor(.primary)
-                    
-                    Text(problem.description)
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-                        .multilineTextAlignment(.leading)
-                }
+                Text(problem.title)
+                    .font(.headline)
+                    .foregroundColor(.primary)
                 
                 Spacer()
                 

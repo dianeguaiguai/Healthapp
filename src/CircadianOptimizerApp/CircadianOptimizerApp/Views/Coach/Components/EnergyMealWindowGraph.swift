@@ -71,7 +71,7 @@ struct EnergyMealWindowGraph: View {
                     // Get energy level at meal time to position dot on curve
                     let mealHour = Calendar.current.component(.hour, from: meal.timestamp)
                     let energyScore = energyScoringEngine.getUserEnergyScore(for: mealHour)
-                    let mealY = padding + plotHeight - (CGFloat(energyScore) / 6.0) * plotHeight
+                    let mealY = padding + plotHeight - (CGFloat(EnergyScoringEngine.convertEnergyScoreToChartPercentage(energyScore)) / 120.0) * plotHeight
                     
                     Circle()
                         .fill(Color.orange)
@@ -110,7 +110,7 @@ struct EnergyMealWindowGraph: View {
                     var points: [CGPoint] = []
                     for (index, point) in dataPoints.enumerated() {
                         let x = padding + (CGFloat(index) / CGFloat(dataPoints.count - 1)) * plotWidth
-                        let y = padding + plotHeight - (CGFloat(point.energyScore) / 6.0) * plotHeight
+                        let y = padding + plotHeight - (CGFloat(EnergyScoringEngine.convertEnergyScoreToChartPercentage(point.energyScore)) / 120.0) * plotHeight
                         points.append(CGPoint(x: x, y: y))
                     }
                     
@@ -143,7 +143,7 @@ struct EnergyMealWindowGraph: View {
                     var points: [CGPoint] = []
                     for (index, point) in dataPoints.enumerated() {
                         let x = padding + (CGFloat(index) / CGFloat(dataPoints.count - 1)) * plotWidth
-                        let y = padding + plotHeight - (CGFloat(point.energyScore) / 6.0) * plotHeight
+                        let y = padding + plotHeight - (CGFloat(EnergyScoringEngine.convertEnergyScoreToChartPercentage(point.energyScore)) / 120.0) * plotHeight
                         points.append(CGPoint(x: x, y: y))
                     }
                     
@@ -203,7 +203,7 @@ struct EnergyMealWindowGraph: View {
                     // Get energy level at meal time to position dot on curve
                     let mealHour = Calendar.current.component(.hour, from: meal.timestamp)
                     let energyScore = energyScoringEngine.getUserEnergyScore(for: mealHour)
-                    let mealY = padding + plotHeight - (CGFloat(energyScore) / 6.0) * plotHeight
+                    let mealY = padding + plotHeight - (CGFloat(EnergyScoringEngine.convertEnergyScoreToChartPercentage(energyScore)) / 120.0) * plotHeight
                     
                     Circle()
                         .fill(Color.orange)
@@ -244,7 +244,7 @@ struct EnergyMealWindowGraph: View {
                     var points: [CGPoint] = []
                     for (index, point) in dataPoints.enumerated() {
                         let x = padding + (CGFloat(index) / CGFloat(dataPoints.count - 1)) * plotWidth
-                        let y = padding + plotHeight - (CGFloat(point.energyScore) / 6.0) * plotHeight
+                        let y = padding + plotHeight - (CGFloat(EnergyScoringEngine.convertEnergyScoreToChartPercentage(point.energyScore)) / 120.0) * plotHeight
                         points.append(CGPoint(x: x, y: y))
                     }
                     
@@ -277,7 +277,7 @@ struct EnergyMealWindowGraph: View {
                     var points: [CGPoint] = []
                     for (index, point) in dataPoints.enumerated() {
                         let x = padding + (CGFloat(index) / CGFloat(dataPoints.count - 1)) * plotWidth
-                        let y = padding + plotHeight - (CGFloat(point.energyScore) / 6.0) * plotHeight
+                        let y = padding + plotHeight - (CGFloat(EnergyScoringEngine.convertEnergyScoreToChartPercentage(point.energyScore)) / 120.0) * plotHeight
                         points.append(CGPoint(x: x, y: y))
                     }
                     

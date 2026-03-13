@@ -143,6 +143,30 @@ enum Chronotype: String, CaseIterable, Codable {
             return ["Night Owl", "Late Peak Energy", "Creative Evening"]
         }
     }
+
+    /// Phase shift applied to the circadian cosine model (in hours).
+    /// Positive = owl shift (peaks later), negative = lark shift (peaks earlier).
+    var circadianPhaseOffset: Double {
+        switch self {
+        case .extremeMorning:  return -1.0
+        case .moderateMorning: return -0.5
+        case .intermediate:    return  0.0
+        case .moderateEvening: return  1.5
+        case .extremeEvening:  return  3.0
+        }
+    }
+
+    /// Multiplier applied to cosine drive for hours > 8 after wake.
+    /// Owls retain more evening energy; larks fade earlier.
+    var eveningMultiplier: Double {
+        switch self {
+        case .extremeMorning:  return 0.80
+        case .moderateMorning: return 0.90
+        case .intermediate:    return 1.00
+        case .moderateEvening: return 1.10
+        case .extremeEvening:  return 1.25
+        }
+    }
 }
 
 // MARK: - Ultradian Rhythm Models

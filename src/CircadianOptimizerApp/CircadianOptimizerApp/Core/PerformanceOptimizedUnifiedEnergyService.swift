@@ -77,11 +77,7 @@ class PerformanceOptimizedUnifiedEnergyService: ObservableObject {
     }
 
     private func setupStateObservers() {
-        // React to centralized state changes
-        appStateStore.$energyState
-            .map { $0.isCalculating }
-            .removeDuplicates()
-            .assign(to: &$isCalculating)
+        // isCalculating is now managed locally on this service; no mapping needed
     }
 
     // MARK: - Public Interface (Compatible with existing UnifiedEnergyService)
@@ -93,14 +89,14 @@ class PerformanceOptimizedUnifiedEnergyService: ObservableObject {
     ) async -> Double {
         do {
             // Use rate limiting to prevent calculation cascades
-            let (score, method) = try await rateLimiter.executeEnergyCalculation(
+            let (score, method, breakdown) = try await rateLimiter.executeEnergyCalculation(
                 identifier: "current_energy_\(Calendar.current.component(.minute, from: currentTime))"
             ) {
                 await self.performOptimizedEnergyCalculation(at: currentTime, energyDisplayMode: energyDisplayMode)
             }
 
-            // Update centralized state with calculation method
-            await updateEnergyState(score: score, timestamp: currentTime, calculationMethod: method)
+            // ✅ PERFORMANCE: Update score and breakdown in one call to minimize objectWillChange publishes
+            await updateEnergyState(score: score, timestamp: currentTime, calculationMethod: method, breakdown: breakdown)
             return score
 
         } catch RateLimitError.debounced(_, let retryAfter) {
@@ -222,18 +218,10 @@ class PerformanceOptimizedUnifiedEnergyService: ObservableObject {
     private func performOptimizedEnergyCalculation(
         at currentTime: Date,
         energyDisplayMode: Bool
-    ) async -> (score: Double, method: String) {
-        await appStateStore.updateEnergyState { state in
-            state.isCalculating = true
-        }
-
-        defer {
-            Task {
-                await appStateStore.updateEnergyState { state in
-                    state.isCalculating = false
-                }
-            }
-        }
+    ) async -> (score: Double, method: String, breakdown: ScientificPillarBreakdown?) {
+        // Track locally — avoids 2 extra AppStateStore.objectWillChange publishes per calculation
+        self.isCalculating = true
+        defer { self.isCalculating = false }
 
         if energyDisplayMode {
             // ✅ PHASE 1: Always use scientific system (removed mitochondrial fallback)
@@ -252,17 +240,10 @@ class PerformanceOptimizedUnifiedEnergyService: ObservableObject {
                 temporaryData: temporaryData
             )
             let result = energyScoringEngine.calculateEnergyScoreWithModifiers(context: context)
-            
-            // ✅ Store scientific breakdown in AppStateStore
-            if let breakdown = result.pillarBreakdown {
-                await MainActor.run {
-                    appStateStore.updateEnergyState { state in
-                        state.cachedScientificBreakdown = breakdown
-                    }
-                }
-            }
-            
-            return (result.score, "Scientific")
+
+            // ✅ PERFORMANCE: Return breakdown alongside score so both can be stored in a single
+            // AppStateStore.updateEnergyState call, reducing objectWillChange publishes.
+            return (result.score, "Scientific", result.pillarBreakdown)
         } else {
             // Use scientific calculation for basic mode via EnergyScoringEngine
             let energyScoringEngine = EnergyScoringEngineManager.shared.getSharedEngine(
@@ -271,24 +252,24 @@ class PerformanceOptimizedUnifiedEnergyService: ObservableObject {
             )
             let hour = Calendar.current.component(.hour, from: currentTime)
             let score = energyScoringEngine.getUserEnergyScore(for: hour)
-            return (score, "Scientific")
+            return (score, "Scientific", nil)
         }
     }
 
-    private func updateEnergyState(score: Double, timestamp: Date, calculationMethod: String) {
-        // ✅ DEBUG: Log the score being stored
+    private func updateEnergyState(score: Double, timestamp: Date, calculationMethod: String, breakdown: ScientificPillarBreakdown? = nil) {
         AppLogger.info("💾 [ENERGY_STATE] Storing energy score: \(String(format: "%.3f", score)) (method: \(calculationMethod))", category: .energy)
-        
+
         appStateStore.updateEnergyState { state in
             let oldScore = state.currentEnergyScore
             state.currentEnergyScore = score
-            // ✅ Use linear conversion for consistency
-            // This ensures consistency with all UI components that use convertEnergyScoreToPercentage()
             state.currentEnergyPercentage = EnergyScoringEngine.convertEnergyScoreToPercentage(score)
             state.lastEnergyUpdate = timestamp
-            state.cacheValidUntil = timestamp.addingTimeInterval(10) // 10 second cache
-            
-            // ✅ DEBUG: Log what was stored
+            // ✅ PERFORMANCE: 60-second cache (was 10s) reduces recalculation frequency
+            state.cacheValidUntil = timestamp.addingTimeInterval(60)
+            // ✅ PERFORMANCE: Store breakdown in same call to avoid extra objectWillChange publish
+            if let breakdown = breakdown {
+                state.cachedScientificBreakdown = breakdown
+            }
             AppLogger.info("💾 [ENERGY_STATE] Updated: oldScore=\(String(format: "%.3f", oldScore)), newScore=\(String(format: "%.3f", score)), percentage=\(state.currentEnergyPercentage)%", category: .energy)
         }
         

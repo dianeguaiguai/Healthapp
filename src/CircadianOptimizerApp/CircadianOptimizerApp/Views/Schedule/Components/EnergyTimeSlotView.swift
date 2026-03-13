@@ -34,11 +34,6 @@ struct EnergyTimeSlotView: View {
                     .fontWeight(.medium)
                     .foregroundColor(.primary)
 
-                Text(timeSlot.tcmPhase)
-                    .font(.caption2)
-                    .foregroundColor(.secondary)
-                    .italic()
-
                 Text(timeSlot.description)
                     .font(.caption)
                     .foregroundColor(.secondary)

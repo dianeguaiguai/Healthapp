@@ -254,6 +254,7 @@ class PermissionManagerV2: NSObject, ObservableObject {
     private func checkCalendarState() {
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
+            let previousState = self.calendarState
 
             let status = EKEventStore.authorizationStatus(for: .event)
             AppLogger.info("📅 Calendar authorization status: \(status.rawValue) (enum: \(status))", category: .permissions)
@@ -330,9 +331,20 @@ class PermissionManagerV2: NSObject, ObservableObject {
                     AppLogger.info("📅 Auto-enabling calendar feature since permission was granted", category: .permissions)
                     self.calendarEnabled = true
                 }
+                
+                // Trigger immediate sync when calendar permission becomes granted.
+                if previousState != .granted {
+                    self.triggerImmediateCalendarSync()
+                }
             } else if status == .denied || (self.calendarExplicitlyDenied && status == .notDetermined) {
                 AppLogger.info("📅 Calendar access DENIED - this should show 'Permission denied' in UI", category: .permissions)
             }
+        }
+    }
+    
+    private func triggerImmediateCalendarSync() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            CalendarManager.shared.forceLoadTodayEvents()
         }
     }
 
@@ -539,6 +551,9 @@ class PermissionManagerV2: NSObject, ObservableObject {
                 // Request write-only access for iOS 17+ to give users "Add Events Only" option
                 eventStore.requestWriteOnlyAccessToEvents { granted, error in
                     DispatchQueue.main.async {
+                        if granted {
+                            self.triggerImmediateCalendarSync()
+                        }
                         // Add a longer delay to ensure iOS has updated the authorization status
                         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
                             self.checkCalendarState()
@@ -550,6 +565,9 @@ class PermissionManagerV2: NSObject, ObservableObject {
                 // iOS 16 and earlier
                 eventStore.requestAccess(to: .event) { granted, error in
                     DispatchQueue.main.async {
+                        if granted {
+                            self.triggerImmediateCalendarSync()
+                        }
                         // Add a longer delay to ensure iOS has updated the authorization status
                         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
                             self.checkCalendarState()
@@ -571,6 +589,7 @@ class PermissionManagerV2: NSObject, ObservableObject {
                 eventStore.requestWriteOnlyAccessToEvents { granted, error in
                     DispatchQueue.main.async {
                         if granted {
+                            self.triggerImmediateCalendarSync()
                             // Immediately update state since we know permission was granted
                             // iOS status might not update immediately, so we set it optimistically
                             let currentStatus = EKEventStore.authorizationStatus(for: .event)
@@ -602,6 +621,7 @@ class PermissionManagerV2: NSObject, ObservableObject {
                 eventStore.requestAccess(to: .event) { granted, error in
                     DispatchQueue.main.async {
                         if granted {
+                            self.triggerImmediateCalendarSync()
                             // Immediately update state since we know permission was granted
                             let currentStatus = EKEventStore.authorizationStatus(for: .event)
                             if currentStatus == .fullAccess {
@@ -638,6 +658,7 @@ class PermissionManagerV2: NSObject, ObservableObject {
                 eventStore.requestFullAccessToEvents { granted, error in
                     DispatchQueue.main.async {
                         if granted {
+                            self.triggerImmediateCalendarSync()
                             // Immediately update state since we know permission was granted
                             let currentStatus = EKEventStore.authorizationStatus(for: .event)
                             if currentStatus == .fullAccess || currentStatus == .writeOnly {
@@ -666,6 +687,7 @@ class PermissionManagerV2: NSObject, ObservableObject {
                 eventStore.requestAccess(to: .event) { granted, error in
                     DispatchQueue.main.async {
                         if granted {
+                            self.triggerImmediateCalendarSync()
                             // Immediately update state since we know permission was granted
                             let currentStatus = EKEventStore.authorizationStatus(for: .event)
                             if currentStatus == .fullAccess {

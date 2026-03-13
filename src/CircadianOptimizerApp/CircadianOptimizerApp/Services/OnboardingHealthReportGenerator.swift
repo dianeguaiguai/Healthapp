@@ -65,6 +65,7 @@ class OnboardingHealthReportGenerator {
                 averageHours: 0.0,
                 consistency: 0.0,
                 quality: "needs improvement",
+                sleepContinuityPercent: nil,
                 recommendations: [
                     "Aim for 7-9 hours of sleep per night for optimal energy",
                     "Try to maintain a consistent sleep schedule"
@@ -74,6 +75,11 @@ class OnboardingHealthReportGenerator {
         
         let hours = sleepData.map { $0.durationHours }.sorted()
         let medianHours = calculateMedian(hours)
+        let continuityValues = sleepData.compactMap { record -> Double? in
+            guard let efficiency = record.efficiency, efficiency.isFinite, efficiency > 0 else { return nil }
+            return min(1.0, max(0.0, efficiency))
+        }.sorted()
+        let medianContinuity = continuityValues.isEmpty ? nil : calculateMedian(continuityValues)
         
         // Calculate consistency using median absolute deviation (MAD) - more robust to outliers
         let mad = calculateMAD(values: hours, median: medianHours)
@@ -103,10 +109,19 @@ class OnboardingHealthReportGenerator {
             recommendations.append("Your sleep schedule varies significantly. Try to maintain consistent bed and wake times.")
         }
         
+        if let continuity = medianContinuity {
+            if continuity < 0.85 {
+                recommendations.append("Your sleep continuity is \(Int(round(continuity * 100)))%. Reducing nighttime interruptions can improve next-day energy.")
+            } else {
+                recommendations.append("Great sleep continuity at \(Int(round(continuity * 100)))% supports stronger recovery.")
+            }
+        }
+        
         return SleepAnalysis(
             averageHours: medianHours,
             consistency: consistency,
             quality: quality,
+            sleepContinuityPercent: medianContinuity,
             recommendations: recommendations
         )
     }

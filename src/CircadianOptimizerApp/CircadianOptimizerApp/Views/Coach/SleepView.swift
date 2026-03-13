@@ -261,80 +261,92 @@ struct SleepView: View {
 
                             Divider()
 
-                            // Weekly Stats
-                            HStack {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text("7-Day Average")
-                                        .font(.subheadline)
-                                        .foregroundColor(.secondary)
-
-                                    HStack(alignment: .firstTextBaseline, spacing: 4) {
-                                        Text(formatWeeklyAverageSleep())
-                                            .font(.title2)
-                                            .fontWeight(.bold)
-                                            .foregroundColor(.primary)
-                                        Text("hrs")
-                                            .font(.subheadline)
-                                            .foregroundColor(.secondary)
-                                    }
-                                }
-
-                                Spacer()
-
-                                // Trend indicator
-                                VStack(alignment: .trailing, spacing: 4) {
-                                    Text("Trend")
-                                        .font(.subheadline)
-                                        .foregroundColor(.secondary)
-
-                                    HStack(spacing: 4) {
-                                        Image(systemName: getSleepTrendIcon())
-                                            .font(.caption)
-                                            .foregroundColor(getSleepTrendColor())
-                                        Text(getSleepTrendText())
-                                            .font(.subheadline)
-                                            .fontWeight(.medium)
-                                            .foregroundColor(getSleepTrendColor())
-                                    }
-                                }
-                            }
-
-                            // Quick stats
-                            HStack(spacing: 16) {
-                                SleepStatItem(
-                                    label: "Sleep Debt",
-                                    value: healthKitManager.sleepDebt > 0 ? formatSleepDuration(healthKitManager.sleepDebt) : "None"
-                                )
-
-                                SleepStatItem(
-                                    label: "Efficiency",
-                                    value: healthKitManager.sleepEfficiency > 0 ? String(format: "%.0f%%", healthKitManager.sleepEfficiency * 100) : "No data"
-                                )
-                            }
-
-                            Divider()
-
                             // Enhanced visual sleep pattern with hours and labels
-                            VStack(alignment: .leading, spacing: 12) {
+                            VStack(alignment: .leading, spacing: 16) {
                                 Text("Last 7 Days")
                                     .font(.subheadline)
                                     .fontWeight(.medium)
                                     .foregroundColor(.secondary)
 
                                 // Chart with hour markers and bars
-                                VStack(spacing: 8) {
+                                VStack(spacing: 12) {
+                                    // Sleep-stage mini chart (separate % axis to avoid mixing units with hours)
+                                    if hasSleepStageData || hasEfficiencyTrendData {
+                                        VStack(alignment: .leading, spacing: 12) {
+                                            if hasSleepStageData {
+                                                HStack {
+                                                    Text("Deep Sleep Percentage Trend")
+                                                        .font(.caption)
+                                                        .fontWeight(.medium)
+                                                        .foregroundColor(.secondary)
+                                                    Spacer()
+                                                    SleepMetricValueBox(value: formatStagePercent(weeklyDeepSleepPercent))
+                                                }
+
+                                                SleepStageSingleTrendChart(records: healthKitManager.dailySleepData, stage: .deep)
+                                                
+                                                Divider()
+
+                                                HStack {
+                                                    Text("REM Sleep Percentage Trend")
+                                                        .font(.caption)
+                                                        .fontWeight(.medium)
+                                                        .foregroundColor(.secondary)
+                                                    Spacer()
+                                                    SleepMetricValueBox(value: formatStagePercent(weeklyRemSleepPercent))
+                                                }
+
+                                                SleepStageSingleTrendChart(records: healthKitManager.dailySleepData, stage: .rem)
+                                            }
+                                            
+                                            if hasEfficiencyTrendData {
+                                                Divider()
+                                                
+                                                HStack {
+                                                    Text("Sleep Efficiency Percentage Trend")
+                                                        .font(.caption)
+                                                        .fontWeight(.medium)
+                                                        .foregroundColor(.secondary)
+                                                    Spacer()
+                                                    SleepMetricValueBox(value: formatStagePercent(weeklySleepEfficiencyPercent))
+                                                }
+                                                
+                                                SleepEfficiencyTrendChart(
+                                                    records: healthKitManager.dailySleepData,
+                                                    fallbackEfficiency: healthKitManager.sleepEfficiency > 0 ? min(1.0, max(0.70, healthKitManager.sleepEfficiency)) : nil
+                                                )
+                                            }
+                                        }
+                                        .padding(.bottom, 6)
+                                    } else {
+                                        Text("No deep/REM/efficiency trend data yet. Connect Apple Watch sleep data to unlock quality trends.")
+                                            .font(.caption2)
+                                            .foregroundColor(.secondary)
+                                    }
+
+                                    Divider()
+                                    
+                                    HStack {
+                                        Text("Sleep Duration Trend (hours)")
+                                            .font(.caption)
+                                            .fontWeight(.medium)
+                                            .foregroundColor(.secondary)
+                                        Spacer()
+                                        SleepMetricValueBox(value: weeklyDurationBoxValue)
+                                    }
+                                    
                                     // Hour scale on the left
                                     HStack(spacing: 0) {
                                         // Y-axis with hour labels
                                         VStack(alignment: .trailing, spacing: 0) {
                                             ForEach([10, 8, 6, 4, 2, 0], id: \.self) { hour in
                                                 Text("\(hour)h")
-                                                    .font(.caption2)
+                                                    .font(.system(size: 10, weight: .medium))
                                                     .foregroundColor(.secondary)
                                                     .frame(height: 20, alignment: .center)
                                             }
                                         }
-                                        .frame(width: 25)
+                                        .frame(width: 30)
 
                                         // Chart area with bars
                                         VStack(spacing: 0) {
@@ -373,24 +385,13 @@ struct SleepView: View {
                                         }
                                     }
 
-                                    // Enhanced legend
-                                    VStack(spacing: 8) {
-                                        // Sleep duration legend
-                                        VStack(spacing: 4) {
-                                            Text("Sleep Duration")
-                                                .font(.caption2)
-                                                .fontWeight(.medium)
-                                                .foregroundColor(.secondary)
-
-                                            HStack(spacing: 16) {
-                                                SleepLegendItem(color: .green, label: "7-9h")
-                                                SleepLegendItem(color: .orange, label: "6-7h")
-                                            }
-                                            HStack(spacing: 16) {
-                                                SleepLegendItem(color: .red, label: "<6h")
-                                                SleepLegendItem(color: .blue, label: ">9h")
-                                            }
-                                        }
+                                    // One-line sleep duration legend (cleaner, less crowded)
+                                    HStack(spacing: 12) {
+                                        SleepLegendItem(color: .green, label: "7-9h")
+                                        SleepLegendItem(color: .orange, label: "6-7h")
+                                        SleepLegendItem(color: .red, label: "<6h")
+                                        SleepLegendItem(color: .blue, label: ">9h")
+                                        Spacer()
                                     }
                                     .padding(.top, 8)
                                 }
@@ -466,6 +467,51 @@ struct SleepView: View {
         case .neutral: return "Stable"
         case .worse: return "Declining"
         }
+    }
+
+    private var hasSleepStageData: Bool {
+        healthKitManager.dailySleepData.contains { $0.deepSleepPercent != nil || $0.remSleepPercent != nil }
+    }
+
+    private var weeklyDeepSleepPercent: Double {
+        let deepValues = healthKitManager.dailySleepData.compactMap { $0.deepSleepPercent }
+        guard !deepValues.isEmpty else { return 0.0 }
+        return deepValues.reduce(0, +) / Double(deepValues.count)
+    }
+
+    private var weeklyRemSleepPercent: Double {
+        let remValues = healthKitManager.dailySleepData.compactMap { $0.remSleepPercent }
+        guard !remValues.isEmpty else { return 0.0 }
+        return remValues.reduce(0, +) / Double(remValues.count)
+    }
+    
+    private var hasEfficiencyTrendData: Bool {
+        healthKitManager.dailySleepData.contains {
+            guard let efficiency = $0.efficiency else { return false }
+            return efficiency.isFinite && efficiency > 0.0
+        } || (healthKitManager.sleepEfficiency.isFinite && healthKitManager.sleepEfficiency > 0.0)
+    }
+    
+    private var weeklySleepEfficiencyPercent: Double {
+        let values = healthKitManager.dailySleepData.compactMap { record -> Double? in
+            guard let efficiency = record.efficiency, efficiency.isFinite, efficiency > 0 else { return nil }
+            return min(1.0, max(0.0, efficiency))
+        }
+        if values.isEmpty {
+            let fallback = healthKitManager.sleepEfficiency
+            return (fallback.isFinite && fallback > 0.0) ? min(1.0, max(0.0, fallback)) : 0.0
+        }
+        return values.reduce(0, +) / Double(values.count)
+    }
+
+    private func formatStagePercent(_ value: Double) -> String {
+        guard value > 0 else { return "—" }
+        return String(format: "%.0f%%", value * 100)
+    }
+    
+    private var weeklyDurationBoxValue: String {
+        guard healthKitManager.weekAverageSleep > 0 else { return "—" }
+        return "\(formatWeeklyAverageSleep())h"
     }
 
     private func getSleepInsights() -> [SleepInsight] {
@@ -827,6 +873,340 @@ struct SleepLegendItem: View {
                 .font(.caption2)
                 .foregroundColor(.secondary)
         }
+    }
+}
+
+struct StageMetricChip: View {
+    let title: String
+    let value: String
+    let color: Color
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Circle()
+                .fill(color)
+                .frame(width: 6, height: 6)
+            Text("\(title) \(value)")
+                .font(.caption2)
+                .fontWeight(.medium)
+                .foregroundColor(.secondary)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(Color.gray.opacity(0.10))
+        .cornerRadius(8)
+    }
+}
+
+struct SleepMetricValueBox: View {
+    let value: String
+    
+    var body: some View {
+        HStack(spacing: 4) {
+            Text("Avg")
+                .font(.caption2)
+                .fontWeight(.medium)
+                .foregroundColor(.secondary.opacity(0.9))
+            Text(value)
+                .font(.caption2)
+                .fontWeight(.semibold)
+                .foregroundColor(.secondary)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(Color.gray.opacity(0.10))
+        .cornerRadius(8)
+    }
+}
+
+struct SleepStageSingleTrendChart: View {
+    let records: [DailySleepRecord]
+    let stage: SleepStageType
+
+    enum SleepStageType {
+        case deep
+        case rem
+    }
+
+    private let deepColor = Color.indigo
+    private let remColor = Color.cyan
+    private let chartHeight: CGFloat = 52
+    private let minPercent: Double = 0.10
+    private let maxPercent: Double = 0.30
+    private let axisFont: Font = .system(size: 10, weight: .medium)
+
+    var body: some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .trailing, spacing: 0) {
+                ForEach([30, 20, 10] as [Int], id: \.self) { value in
+                    Text("\(value)%")
+                        .font(axisFont)
+                        .foregroundColor(.secondary)
+                        .frame(height: chartHeight / 3, alignment: .center)
+                }
+            }
+            .frame(width: 30)
+
+            GeometryReader { geo in
+                let points = normalizedPoints(for: records, width: geo.size.width, height: chartHeight)
+                let color = stage == .deep ? deepColor : remColor
+
+                ZStack(alignment: .topLeading) {
+                    // Grid lines
+                    ForEach([0.10, 0.20, 0.30], id: \.self) { level in
+                        Path { path in
+                            let y = yPosition(for: level, height: chartHeight)
+                            path.move(to: CGPoint(x: 0, y: y))
+                            path.addLine(to: CGPoint(x: geo.size.width, y: y))
+                        }
+                        .stroke(Color.gray.opacity(0.20), lineWidth: 0.5)
+                    }
+
+                    // Stage-specific target lines for clean readability.
+                    if stage == .deep {
+                        targetLine(at: 0.15, width: geo.size.width, height: chartHeight, color: color.opacity(0.65))
+                        targetLine(at: 0.25, width: geo.size.width, height: chartHeight, color: color.opacity(0.65))
+                    } else {
+                        targetLine(at: 0.20, width: geo.size.width, height: chartHeight, color: color.opacity(0.65))
+                        targetLine(at: 0.25, width: geo.size.width, height: chartHeight, color: color.opacity(0.65))
+                    }
+
+                    segmentedLine(points: points, color: color)
+
+                    pointMarkers(points: points, color: color)
+
+                    // Missing-data markers (no fake interpolation across gaps)
+                    ForEach(missingIndices(for: records), id: \.self) { idx in
+                        Circle()
+                            .fill(Color.gray.opacity(0.35))
+                            .frame(width: 3, height: 3)
+                            .position(x: xPosition(for: idx, width: geo.size.width), y: chartHeight - 2)
+                    }
+                }
+            }
+            .frame(height: chartHeight)
+        }
+        .frame(height: chartHeight)
+    }
+
+    private func normalizedPoints(for records: [DailySleepRecord], width: CGFloat, height: CGFloat) -> [CGPoint?] {
+        let dayRecords = Array(records.prefix(7))
+        return dayRecords.enumerated().map { index, record -> CGPoint? in
+            let pct: Double?
+            switch stage {
+            case .deep: pct = record.deepSleepPercent
+            case .rem: pct = record.remSleepPercent
+            }
+            guard let pct else { return nil }
+            let clamped = min(maxPercent, max(minPercent, pct))
+            return CGPoint(x: xPosition(for: index, width: width), y: yPosition(for: clamped, height: height))
+        }
+    }
+
+    private func missingIndices(for records: [DailySleepRecord]) -> [Int] {
+        let dayRecords = Array(records.prefix(7))
+        return dayRecords.enumerated().compactMap { index, record in
+            switch stage {
+            case .deep: return record.deepSleepPercent == nil ? index : nil
+            case .rem: return record.remSleepPercent == nil ? index : nil
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func segmentedLine(points: [CGPoint?], color: Color) -> some View {
+        Canvas { context, size in
+            var path = Path()
+            var hasOpenSegment = false
+
+            for point in points {
+                if let point {
+                    if !hasOpenSegment {
+                        path.move(to: point)
+                        hasOpenSegment = true
+                    } else {
+                        path.addLine(to: point)
+                    }
+                } else {
+                    hasOpenSegment = false
+                }
+            }
+
+            context.stroke(path, with: .color(color), lineWidth: 1.8)
+        }
+    }
+
+    @ViewBuilder
+    private func pointMarkers(points: [CGPoint?], color: Color) -> some View {
+        ForEach(Array(points.enumerated()), id: \.offset) { _, point in
+            if let point {
+                Circle()
+                    .fill(color)
+                    .frame(width: 5, height: 5)
+                    .position(point)
+            }
+        }
+    }
+
+    private func targetLine(at percent: Double, width: CGFloat, height: CGFloat, color: Color) -> some View {
+        Path { path in
+            let y = yPosition(for: percent, height: height)
+            path.move(to: CGPoint(x: 0, y: y))
+            path.addLine(to: CGPoint(x: width, y: y))
+        }
+        .stroke(style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+        .foregroundColor(color)
+    }
+
+    private func xPosition(for index: Int, width: CGFloat) -> CGFloat {
+        guard records.count > 1 else { return width / 2 }
+        let step = width / CGFloat(max(1, min(7, records.count) - 1))
+        return CGFloat(index) * step
+    }
+
+    private func yPosition(for percent: Double, height: CGFloat) -> CGFloat {
+        let normalized = (percent - minPercent) / (maxPercent - minPercent)
+        let clamped = min(1.0, max(0.0, normalized))
+        return height - (CGFloat(clamped) * height)
+    }
+}
+
+struct SleepEfficiencyTrendChart: View {
+    let records: [DailySleepRecord]
+    let fallbackEfficiency: Double?
+    
+    private let chartHeight: CGFloat = 52
+    private let minPercent: Double = 0.70
+    private let maxPercent: Double = 1.00
+    private let color = Color.teal
+    private let axisFont: Font = .system(size: 10, weight: .medium)
+    
+    var body: some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .trailing, spacing: 0) {
+                ForEach([100, 90, 80, 70] as [Int], id: \.self) { value in
+                    Text("\(value)%")
+                        .font(axisFont)
+                        .foregroundColor(.secondary)
+                        .frame(height: chartHeight / 4, alignment: .center)
+                }
+            }
+            .frame(width: 30)
+            
+            GeometryReader { geo in
+                let points = normalizedPoints(for: records, width: geo.size.width, height: chartHeight)
+                
+                ZStack(alignment: .topLeading) {
+                    ForEach([0.70, 0.80, 0.90, 1.00], id: \.self) { level in
+                        Path { path in
+                            let y = yPosition(for: level, height: chartHeight)
+                            path.move(to: CGPoint(x: 0, y: y))
+                            path.addLine(to: CGPoint(x: geo.size.width, y: y))
+                        }
+                        .stroke(Color.gray.opacity(0.20), lineWidth: 0.5)
+                    }
+                    
+                    targetLine(at: 0.90, width: geo.size.width, height: chartHeight, color: color.opacity(0.65))
+                    
+                    segmentedLine(points: points, color: color)
+                    pointMarkers(points: points, color: color)
+                    
+                    ForEach(missingIndices(for: records), id: \.self) { idx in
+                        Circle()
+                            .fill(Color.gray.opacity(0.35))
+                            .frame(width: 3, height: 3)
+                            .position(x: xPosition(for: idx, width: geo.size.width), y: chartHeight - 2)
+                    }
+                }
+            }
+            .frame(height: chartHeight)
+        }
+        .frame(height: chartHeight)
+    }
+    
+    private func normalizedPoints(for records: [DailySleepRecord], width: CGFloat, height: CGFloat) -> [CGPoint?] {
+        let dayRecords = Array(records.prefix(7))
+        let recordPoints = dayRecords.enumerated().map { index, record -> CGPoint? in
+            guard let efficiency = record.efficiency, efficiency.isFinite, efficiency > 0 else { return nil }
+            let clamped = min(maxPercent, max(minPercent, efficiency))
+            return CGPoint(x: xPosition(for: index, width: width), y: yPosition(for: clamped, height: height))
+        }
+        
+        if recordPoints.contains(where: { $0 != nil }) {
+            return recordPoints
+        }
+        
+        guard let fallbackEfficiency else { return recordPoints }
+        let clamped = min(maxPercent, max(minPercent, fallbackEfficiency))
+        let count = max(1, min(7, max(records.count, 7)))
+        return (0..<count).map { idx in
+            CGPoint(x: xPosition(for: idx, width: width), y: yPosition(for: clamped, height: height))
+        }
+    }
+    
+    private func missingIndices(for records: [DailySleepRecord]) -> [Int] {
+        let dayRecords = Array(records.prefix(7))
+        return dayRecords.enumerated().compactMap { index, record in
+            guard let efficiency = record.efficiency else { return index }
+            return (efficiency.isFinite && efficiency > 0) ? nil : index
+        }
+    }
+    
+    @ViewBuilder
+    private func segmentedLine(points: [CGPoint?], color: Color) -> some View {
+        Canvas { context, _ in
+            var path = Path()
+            var hasOpenSegment = false
+            
+            for point in points {
+                if let point {
+                    if !hasOpenSegment {
+                        path.move(to: point)
+                        hasOpenSegment = true
+                    } else {
+                        path.addLine(to: point)
+                    }
+                } else {
+                    hasOpenSegment = false
+                }
+            }
+            
+            context.stroke(path, with: .color(color), lineWidth: 1.8)
+        }
+    }
+    
+    @ViewBuilder
+    private func pointMarkers(points: [CGPoint?], color: Color) -> some View {
+        ForEach(Array(points.enumerated()), id: \.offset) { _, point in
+            if let point {
+                Circle()
+                    .fill(color)
+                    .frame(width: 5, height: 5)
+                    .position(point)
+            }
+        }
+    }
+    
+    private func targetLine(at percent: Double, width: CGFloat, height: CGFloat, color: Color) -> some View {
+        Path { path in
+            let y = yPosition(for: percent, height: height)
+            path.move(to: CGPoint(x: 0, y: y))
+            path.addLine(to: CGPoint(x: width, y: y))
+        }
+        .stroke(style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+        .foregroundColor(color)
+    }
+    
+    private func xPosition(for index: Int, width: CGFloat) -> CGFloat {
+        guard records.count > 1 else { return width / 2 }
+        let step = width / CGFloat(max(1, min(7, records.count) - 1))
+        return CGFloat(index) * step
+    }
+    
+    private func yPosition(for percent: Double, height: CGFloat) -> CGFloat {
+        let normalized = (percent - minPercent) / (maxPercent - minPercent)
+        let clamped = min(1.0, max(0.0, normalized))
+        return height - (CGFloat(clamped) * height)
     }
 }
 

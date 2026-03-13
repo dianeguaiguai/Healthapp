@@ -32,9 +32,6 @@ struct UserFocusBlockCardView: View {
                                 .foregroundColor(isActive ? .primaryRed : .primary)
                         }
 
-                        Text(block.tcmPhase)
-                            .font(.caption)
-                            .foregroundColor(.secondary)
                     }
 
                     Spacer()

@@ -344,7 +344,8 @@ class CircadianAlignmentCalculator {
             let remPct = sleepData?.remSleepPercentage ?? 0.20  // neutral when absent
             let sqi = HomeostaticPressureCalculator.computeSQI(
                 deepSleepPercent: deepSleepPercentage,
-                remSleepPercent: remPct
+                remSleepPercent: remPct,
+                sleepEfficiency: sleepEfficiency
             )
             qualityScore += (sqi - 0.3) / 0.7  // maps [0.30, 1.0] → [0.0, 1.0]
 

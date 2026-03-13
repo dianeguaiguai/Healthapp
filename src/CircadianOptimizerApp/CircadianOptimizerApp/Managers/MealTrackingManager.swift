@@ -53,6 +53,8 @@ class MealTrackingManager: ObservableObject {
         quality: Int,
         size: MealSize,
         method: MealQualityInputMethod,
+        macroFocus: MacroFocus? = nil,
+        isProcessed: Bool = false,
         timestamp: Date = Date(),
         photoURL: URL? = nil
     ) async throws {
@@ -74,7 +76,9 @@ class MealTrackingManager: ObservableObject {
             postMealMovement: false,  // Will be detected automatically
             movementMinutes: 0,
             qualityInputMethod: method,
-            photoURL: photoURL
+            photoURL: photoURL,
+            macroFocus: macroFocus,
+            isProcessed: isProcessed
         )
         
         AppLogger.info("[MEAL_TRACKING] ✅ Created meal entry with ID: \(meal.id)", category: .energy)
@@ -428,7 +432,7 @@ class MealTrackingManager: ObservableObject {
         AppLogger.info("🚶‍♂️ [MEAL_TRACKING] 🔄 [UPDATE_DEBUG] ✅ Meal found at index \(index)", category: .energy)
         AppLogger.info("🚶‍♂️ [MEAL_TRACKING] 🔄 [UPDATE_DEBUG] Current state: postMealMovement=\(meal.postMealMovement), movementMinutes=\(meal.movementMinutes)", category: .energy)
         
-        // Create updated meal entry
+        // Create updated meal entry (preserve new 3-input model fields)
         let updatedMeal = EnhancedMealEntry(
             id: meal.id,
             timestamp: meal.timestamp,
@@ -437,7 +441,9 @@ class MealTrackingManager: ObservableObject {
             postMealMovement: true,
             movementMinutes: movementData.movementMinutes,
             qualityInputMethod: meal.qualityInputMethod,
-            photoURL: meal.photoURL
+            photoURL: meal.photoURL,
+            macroFocus: meal.macroFocus,
+            isProcessed: meal.isProcessed
         )
         
         AppLogger.info("🚶‍♂️ [MEAL_TRACKING] 🔄 [UPDATE_DEBUG] Created updated meal: postMealMovement=\(updatedMeal.postMealMovement), movementMinutes=\(updatedMeal.movementMinutes)", category: .energy)

@@ -30,7 +30,7 @@ struct OptimizedWorkScheduleCard: View {
                         .font(.title2)
                         .fontWeight(.bold)
                         .foregroundColor(.purple)
-                    Text("Work Energy")
+                    Text("Focus Energy")
                         .font(.caption2)
                         .foregroundColor(.secondary)
                 }
