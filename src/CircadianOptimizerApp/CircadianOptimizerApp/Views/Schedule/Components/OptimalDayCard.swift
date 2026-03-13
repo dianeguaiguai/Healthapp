@@ -187,14 +187,14 @@ struct OptimalDayCard: View {
             .foregroundColor(.secondary)
     }
     
-    private func activityRow(_ activity: ResolvedActivity) -> some View {
+    private func activityRow(_ activity: ResolvedActivity, onRemove: (() -> Void)? = nil) -> some View {
         HStack(spacing: 12) {
             // Time
             Text(activity.displayTimeRange)
                 .font(.caption)
                 .foregroundColor(.secondary)
                 .frame(width: 98, alignment: .leading)
-            
+
             // Activity pill
             HStack(spacing: 6) {
                 Image(systemName: activity.icon)
@@ -205,7 +205,7 @@ struct OptimalDayCard: View {
                         .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                
+
                 if activity.status == .conflict {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.system(size: 11))
@@ -230,8 +230,18 @@ struct OptimalDayCard: View {
             .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
             .background((activity.status == .unscheduled ? Color.gray : activity.color).opacity(0.1))
             .cornerRadius(8)
-            
-            Spacer()
+
+            // Remove button for locked/conflict activities, or spacer otherwise
+            if let onRemove {
+                Button(action: onRemove) {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 18))
+                        .foregroundColor(.secondary.opacity(0.4))
+                }
+                .buttonStyle(.plain)
+            } else {
+                Spacer()
+            }
         }
     }
     
@@ -340,13 +350,23 @@ struct OptimalDayCard: View {
     }
 
     private func editableActivityRow(_ activity: ResolvedActivity) -> some View {
-        Button(action: {
+        let isRemovable = activity.status == .locked || activity.status == .conflict
+        let onRemove: (() -> Void)? = isRemovable ? { skipActivityToday(activity) } : nil
+
+        return Button(action: {
             editingActivity = activity
             HapticManager.shared.impact(style: .light)
         }) {
-            activityRow(activity)
+            activityRow(activity, onRemove: onRemove)
         }
         .buttonStyle(.plain)
+    }
+
+    private func skipActivityToday(_ activity: ResolvedActivity) {
+        let registry = TodaySkipRegistry()
+        registry.skip(activity.id, date: Date())
+        HapticManager.shared.impact(style: .medium)
+        planRefreshToken += 1
     }
     
     private func mergedTimelineRows(from plan: TodayComposedPlan) -> [TimelineRow] {
@@ -670,6 +690,47 @@ private struct TodayActivityOverride: Codable {
     }
 }
 
+/// Persists activities the user has chosen to skip for a specific day.
+private struct TodaySkipRegistry {
+    private static let key = "todaySkipRegistry.v1"
+
+    private func dateKey(for date: Date) -> String {
+        let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "en_US_POSIX")
+        fmt.dateFormat = "yyyy-MM-dd"
+        return fmt.string(from: date)
+    }
+
+    func isSkipped(_ id: UUID, date: Date) -> Bool {
+        guard let data = UserDefaults.standard.data(forKey: Self.key),
+              let decoded = try? JSONDecoder().decode([String: [String]].self, from: data)
+        else { return false }
+        return decoded[dateKey(for: date)]?.contains(id.uuidString) ?? false
+    }
+
+    func skip(_ id: UUID, date: Date) {
+        var map = load()
+        let key = dateKey(for: date)
+        var ids = Set(map[key] ?? [])
+        ids.insert(id.uuidString)
+        map[key] = Array(ids)
+        save(map)
+    }
+
+    private func load() -> [String: [String]] {
+        guard let data = UserDefaults.standard.data(forKey: Self.key),
+              let decoded = try? JSONDecoder().decode([String: [String]].self, from: data)
+        else { return [:] }
+        return decoded
+    }
+
+    private func save(_ map: [String: [String]]) {
+        if let encoded = try? JSONEncoder().encode(map) {
+            UserDefaults.standard.set(encoded, forKey: Self.key)
+        }
+    }
+}
+
 private struct TodayActivityOverrideRegistry {
     private static let key = "todayActivityOverrides.v1"
     
@@ -733,6 +794,7 @@ private struct TodayPlanComposer {
 
         var lockedSources: [Int: Set<ResolvedActivitySource>] = [:]
         let overrideRegistry = CalendarOverrideRegistry()
+        let skipRegistry = TodaySkipRegistry()
 
         // Lock past slots to avoid "today plan" suggesting already-missed slots.
         let earliestSlot = min(slotsPerDay, max(0, earliestSchedulableMinute / slotMinutes))
@@ -792,6 +854,7 @@ private struct TodayPlanComposer {
         // Priority order: calendar events > existing focus blocks > fixed template activities.
         // Fixed activities cannot be moved, but we detect and surface conflicts rather than silently overlapping.
         for activity in orderedActivities {
+            guard !skipRegistry.isSkipped(activity.id, date: now) else { continue }
             let override = activityOverrides[activity.id.uuidString]
             let effectiveType = override?.type ?? activity.type
             let durationMinutes = max(slotMinutes, override?.durationMinutes ?? (activity.durationHours * 60))
@@ -857,6 +920,7 @@ private struct TodayPlanComposer {
 
         // Pass 2: place flexible activities (anything not handled by Pass 1).
         for activity in orderedActivities {
+            guard !skipRegistry.isSkipped(activity.id, date: now) else { continue }
             let override = activityOverrides[activity.id.uuidString]
             let effectiveType = override?.type ?? activity.type
             let durationMinutes = max(slotMinutes, override?.durationMinutes ?? (activity.durationHours * 60))
