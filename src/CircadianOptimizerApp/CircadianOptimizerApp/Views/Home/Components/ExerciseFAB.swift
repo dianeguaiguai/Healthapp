@@ -20,12 +20,7 @@ struct ExerciseFAB: View {
 
     // Format duration text (e.g., "45m" or "1h 30m")
     private var durationText: String {
-        let hkMinutes = Int(healthKitManager.todayExerciseDuration / 60)
-        // Cross-check with ExerciseTrackingManager sessions (same dual-source as Logbook)
-        let etmMinutes = ExerciseTrackingManager.shared.exerciseSessions
-            .filter { Calendar.current.isDateInToday($0.startDate) }
-            .reduce(0) { $0 + Int($1.duration / 60) }
-        let totalMinutes = max(hkMinutes, etmMinutes)
+        let totalMinutes = Int(healthKitManager.todayExerciseDuration / 60)
         if totalMinutes == 0 {
             return "0m"
         } else if totalMinutes < 60 {
@@ -144,6 +139,11 @@ struct ExerciseDetailSheet: View {
 
                     // Current Status
                     currentStatusSection
+
+                    Divider()
+
+                    // Weekly Progress Section
+                    weeklyProgressSection
 
                     Divider()
 
@@ -293,37 +293,111 @@ struct ExerciseDetailSheet: View {
             Text("Weekly Analysis")
                 .font(.headline.bold())
                 .foregroundColor(.primary)
-
-            let vigorousPoints = buildDailyPoints(for: dailyExerciseData, intensity: .vigorous)
-            let moderatePoints = buildDailyPoints(for: dailyExerciseData, intensity: .moderate)
-
+            
             CardView {
                 VStack(spacing: 16) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text("This Week (Mon-Sun)")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundColor(.primary)
+                    // Header
+                    HStack(alignment: .top) {
+                        ZStack {
+                            Circle()
+                                .fill(Color.purple.opacity(0.2))
+                                .frame(width: 50, height: 50)
+                            
+                            Image(systemName: "figure.strengthtraining.traditional")
+                                .font(.title2)
+                                .foregroundColor(.purple)
+                        }
+                        
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("🏃 Exercise Patterns")
+                                .font(.title3.bold())
+                                .foregroundColor(.primary)
+                            
+                            Text("Your weekly workout trends")
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                        }
+                        
                         Spacer()
-                        Text(weekRangeLabel)
-                            .font(.caption.weight(.medium))
-                            .foregroundColor(.secondary)
                     }
-
-                    DailyIntensityBarChartCard(
-                        title: "Vigorous",
-                        subtitle: "Minutes per day",
-                        targetMinutes: 75,
-                        color: .red,
-                        points: vigorousPoints
-                    )
-
-                    DailyIntensityBarChartCard(
-                        title: "Moderate",
-                        subtitle: "Minutes per day",
-                        targetMinutes: 150,
-                        color: .green,
-                        points: moderatePoints
-                    )
+                    
+                    Divider()
+                    
+                    // Weekly Chart
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text("Last 7 Days")
+                            .font(.subheadline)
+                            .fontWeight(.medium)
+                            .foregroundColor(.secondary)
+                            .padding(.top, 8)
+                            .padding(.bottom, 8) // Add breathing room so totals don't overlap title
+                        
+                        // Chart with Y-axis and bars (matching sleep chart style)
+                        VStack(spacing: 8) {
+                            // Y-axis with minute labels
+                            HStack(spacing: 0) {
+                                // Y-axis with minute labels (with "min" unit for clarity)
+                                VStack(alignment: .trailing, spacing: 0) {
+                                    ForEach([120, 90, 60, 30, 0], id: \.self) { minutes in
+                                        Text("\(minutes) min")
+                                            .font(.caption2)
+                                            .foregroundColor(.secondary)
+                                            .frame(height: 24, alignment: .center)
+                                    }
+                                }
+                                .frame(width: 50)
+                                
+                                // Chart area with bars
+                                VStack(spacing: 0) {
+                                    ZStack(alignment: .bottom) {
+                                        // Grid lines for reference
+                                        VStack(spacing: 0) {
+                                            ForEach(0..<5) { _ in
+                                                Rectangle()
+                                                    .fill(Color.gray.opacity(0.2))
+                                                    .frame(height: 0.5)
+                                                    .frame(maxWidth: .infinity)
+                                                Spacer()
+                                                    .frame(height: 23.5)
+                                            }
+                                        }
+                                        .frame(height: 120)
+                                        
+                                        // Exercise bars
+                                        HStack(alignment: .bottom, spacing: 8) {
+                                            ForEach(Array(dailyExerciseData.enumerated()), id: \.offset) { index, dayRecord in
+                                                ExerciseDayBar(
+                                                    dayRecord: dayRecord,
+                                                    dayIndex: index
+                                                )
+                                            }
+                                            
+                                            // Fill empty days if less than 7 days of data
+                                            ForEach(dailyExerciseData.count..<7, id: \.self) { dayIndex in
+                                                EmptyExerciseDayBar(dayIndex: dayIndex)
+                                            }
+                                        }
+                                        .frame(height: 120)
+                                    }
+                                }
+                            }
+                        }
+                        
+                        // Legend
+                        VStack(spacing: 8) {
+                            Text("Intensity Breakdown")
+                                .font(.caption2)
+                                .fontWeight(.medium)
+                                .foregroundColor(.secondary)
+                            
+                            HStack(spacing: 16) {
+                                ExerciseLegendItem(color: .red, label: "Vigorous")
+                                ExerciseLegendItem(color: .green, label: "Moderate")
+                                ExerciseLegendItem(color: .gray, label: "Light/Other")
+                            }
+                        }
+                        .padding(.top, 8)
+                    }
                 }
                 .padding(20)
             }
@@ -332,19 +406,14 @@ struct ExerciseDetailSheet: View {
     
     // MARK: - Data Loading
     private func loadDailyExerciseData() {
-        var calendar = Calendar.current
-        calendar.firstWeekday = 2 // Monday
-        calendar.minimumDaysInFirstWeek = 4
-        let components = calendar.dateComponents([.yearForWeekOfYear, .weekOfYear], from: Date())
-        guard let weekStart = calendar.date(from: components).map({ calendar.startOfDay(for: $0) }) else {
-            dailyExerciseData = []
-            return
-        }
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
         var records: [DailyExerciseRecord] = []
-
-        // Get sessions for current calendar week (Monday through Sunday)
+        
+        // Get sessions for the past 7 days (today is last, 6 days ago is first)
         for dayOffset in 0..<7 {
-            guard let dayDate = calendar.date(byAdding: .day, value: dayOffset, to: weekStart) else { continue }
+            // dayOffset 0 = 6 days ago, dayOffset 6 = today
+            guard let dayDate = calendar.date(byAdding: .day, value: -6 + dayOffset, to: today) else { continue }
             let dayStart = calendar.startOfDay(for: dayDate)
             let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart
             
@@ -371,8 +440,8 @@ struct ExerciseDetailSheet: View {
                 moderateMinutes: moderateMinutes
             ))
         }
-
-        // Ensure records are sorted Monday -> Sunday
+        
+        // Ensure records are sorted by date (oldest first, today last)
         dailyExerciseData = records.sorted { $0.date < $1.date }
     }
     
@@ -564,7 +633,7 @@ struct ExerciseDetailSheet: View {
                 
                 Spacer()
                 
-                Text("This Week (Mon-Sun)")
+                Text("Last 7 days")
                     .font(.caption)
                     .foregroundColor(.secondary)
             }
@@ -605,7 +674,7 @@ struct ExerciseDetailSheet: View {
                     HStack {
                         Image(systemName: "checkmark.circle.fill")
                             .foregroundColor(.green)
-                        Text("Moderate weekly target met (150 min)")
+                        Text("Target met!")
                             .font(.caption)
                             .foregroundColor(.green)
                             .fontWeight(.medium)
@@ -647,7 +716,7 @@ struct ExerciseDetailSheet: View {
                     HStack {
                         Image(systemName: "checkmark.circle.fill")
                             .foregroundColor(.green)
-                        Text("Vigorous weekly target met (75 min)")
+                        Text("Target met!")
                             .font(.caption)
                             .foregroundColor(.green)
                             .fontWeight(.medium)
@@ -680,36 +749,6 @@ struct ExerciseDetailSheet: View {
     }
     
     // MARK: - Helper Methods
-
-    private enum ChartIntensity {
-        case moderate
-        case vigorous
-    }
-
-    private var weekRangeLabel: String {
-        guard let start = dailyExerciseData.first?.date, let end = dailyExerciseData.last?.date else {
-            return "Current calendar week"
-        }
-
-        let formatter = DateFormatter()
-        formatter.dateFormat = "MMM d"
-        return "\(formatter.string(from: start)) - \(formatter.string(from: end))"
-    }
-
-    private func buildDailyPoints(for records: [DailyExerciseRecord], intensity: ChartIntensity) -> [DailyIntensityPoint] {
-        let weekLabels = ["M", "T", "W", "T", "F", "S", "S"]
-        return records.enumerated().map { index, record in
-            let minutes: Int
-            switch intensity {
-            case .moderate:
-                minutes = record.moderateMinutes
-            case .vigorous:
-                minutes = record.vigorousMinutes
-            }
-            let dayLabel = index < weekLabels.count ? weekLabels[index] : "?"
-            return DailyIntensityPoint(dayLabel: dayLabel, minutes: minutes)
-        }
-    }
 
     private var hasActiveExerciseBlock: Bool {
         if let activeBlock = focusBlockManager.getActiveBlock() {
@@ -1145,155 +1184,6 @@ struct DailyExerciseRecord {
     
     var lightMinutes: Int {
         return max(0, totalMinutes - vigorousMinutes - moderateMinutes)
-    }
-}
-
-// MARK: - Daily Intensity Point
-struct DailyIntensityPoint {
-    let dayLabel: String
-    let minutes: Int
-}
-
-// MARK: - Daily Intensity Bar Chart Card
-struct DailyIntensityBarChartCard: View {
-    let title: String
-    let subtitle: String
-    let targetMinutes: Int
-    let color: Color
-    let points: [DailyIntensityPoint]
-
-    private var currentTotal: Int {
-        points.reduce(0) { $0 + $1.minutes }
-    }
-
-    private var maxDailyMinutes: Int {
-        points.map(\.minutes).max() ?? 0
-    }
-
-    private var yAxisMax: Int {
-        let base = max(maxDailyMinutes, targetMinutes / 2, 1)
-        let step = max(10, Int(ceil(Double(base) / 4.0 / 5.0) * 5.0))
-        return step * 4
-    }
-
-    private var progressRatio: CGFloat {
-        CGFloat(min(Double(currentTotal) / Double(targetMinutes), 1.0))
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.headline)
-                        .foregroundColor(.primary)
-                    Text(subtitle)
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
-                }
-
-                Spacer()
-
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text("\(currentTotal)/\(targetMinutes) min")
-                        .font(.headline.weight(.semibold))
-                        .foregroundColor(currentTotal >= targetMinutes ? .green : .primary)
-                    Text("Target \(targetMinutes) min")
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
-                }
-            }
-
-            HStack(spacing: 8) {
-                VStack(alignment: .trailing, spacing: 0) {
-                    ForEach((0...4).reversed(), id: \.self) { tick in
-                        Text("\(tick * yAxisMax / 4)")
-                            .font(.caption2)
-                            .foregroundColor(.secondary)
-                            .frame(height: 24, alignment: .center)
-                    }
-                }
-                .frame(width: 28)
-
-                VStack(spacing: 4) {
-                    GeometryReader { geometry in
-                        let chartHeight = geometry.size.height
-
-                        ZStack(alignment: .bottomLeading) {
-                            RoundedRectangle(cornerRadius: 8)
-                                .fill(color.opacity(0.05))
-                            RoundedRectangle(cornerRadius: 8)
-                                .strokeBorder(Color.gray.opacity(0.18), lineWidth: 0.8)
-
-                            VStack(spacing: 0) {
-                                ForEach(0..<5) { _ in
-                                    Rectangle()
-                                        .fill(Color.gray.opacity(0.14))
-                                        .frame(height: 0.5)
-                                    Spacer()
-                                }
-                            }
-                            .padding(.vertical, 6)
-
-                            HStack(alignment: .bottom, spacing: 8) {
-                                ForEach(Array(points.enumerated()), id: \.offset) { _, point in
-                                    VStack(spacing: 2) {
-                                        if point.minutes > 0 {
-                                            Text("\(point.minutes)")
-                                                .font(.caption2)
-                                                .foregroundColor(.secondary)
-                                        } else {
-                                            Text(" ")
-                                                .font(.caption2)
-                                        }
-
-                                        ZStack(alignment: .bottom) {
-                                            RoundedRectangle(cornerRadius: 3)
-                                                .fill(Color.gray.opacity(0.14))
-                                                .frame(width: 18, height: chartHeight)
-                                            RoundedRectangle(cornerRadius: 3)
-                                                .fill(color)
-                                                .frame(width: 18, height: max(2, CGFloat(point.minutes) / CGFloat(max(yAxisMax, 1)) * chartHeight))
-                                        }
-                                    }
-                                    .frame(maxWidth: .infinity)
-                                }
-                            }
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 8)
-                        }
-                    }
-                    .frame(height: 96)
-
-                    HStack(spacing: 0) {
-                        ForEach(Array(points.enumerated()), id: \.offset) { _, point in
-                            Text(point.dayLabel)
-                                .font(.caption2.weight(.medium))
-                                .foregroundColor(.secondary)
-                                .frame(maxWidth: .infinity)
-                        }
-                    }
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 6) {
-                GeometryReader { geometry in
-                    ZStack(alignment: .leading) {
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(Color.gray.opacity(0.2))
-                            .frame(height: 8)
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(currentTotal >= targetMinutes ? Color.green : color)
-                            .frame(width: geometry.size.width * progressRatio, height: 8)
-                    }
-                }
-                .frame(height: 8)
-
-                Text(currentTotal >= targetMinutes ? "Weekly target met" : "\(max(targetMinutes - currentTotal, 0)) min left by Sunday")
-                    .font(.caption2)
-                    .foregroundColor(currentTotal >= targetMinutes ? .green : .secondary)
-            }
-        }
     }
 }
 

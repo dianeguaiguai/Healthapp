@@ -164,27 +164,27 @@ struct DailyDetailCard: View {
                     GridItem(.flexible()),
                     GridItem(.flexible())
                 ], spacing: 12) {
-                    // Water (ml or L) — live from HydrationManager for today
+                    // Water (ml or L) — from day record (HistoricalHealthDataManager, same source as WaterBottleFAB)
                     DailyMetricRow(
                         emoji: "💧",
                         title: "Water",
-                        value: formatWaterDisplay(),
+                        value: day.waterCount >= 1000 ? String(format: "%.1fL", Double(day.waterCount) / 1000.0) : "\(day.waterCount)ml",
                         color: .blue
                     )
 
-                    // Coffee (cups) — live from CoffeeManager for today
+                    // Coffee (cups) — from day record actions
                     DailyMetricRow(
                         emoji: "☕",
                         title: "Coffee",
-                        value: "\(todayCoffeeCount()) cups",
+                        value: "\(day.actions.filter { $0.type == .coffee }.count) cups",
                         color: .brown
                     )
 
-                    // Meals (count) — live from MealTrackingManager for today
+                    // Meals (count) — from day record
                     DailyMetricRow(
                         emoji: "🍽️",
                         title: "Meals",
-                        value: "\(todayMealCount()) meals",
+                        value: "\(day.mealCount) meals",
                         color: .orange
                     )
                     
@@ -285,35 +285,6 @@ struct DailyDetailCard: View {
         return metrics
     }
     
-    // MARK: - Live-data helpers for today (match Home tab direct-manager approach)
-
-    /// Water: reads HydrationManager directly for today (same source as Home WaterBottleFAB),
-    /// falls back to pre-computed DayData for historical days.
-    private func formatWaterDisplay() -> String {
-        let ml = Calendar.current.isDateInToday(day.date)
-            ? HydrationManager.shared.dailyTotal
-            : day.waterCount
-        return ml >= 1000 ? String(format: "%.1fL", Double(ml) / 1000.0) : "\(ml)ml"
-    }
-
-    /// Coffee: reads CoffeeManager directly for today (same source as Home CoffeeFAB),
-    /// falls back to pre-computed action count for historical days.
-    private func todayCoffeeCount() -> Int {
-        if Calendar.current.isDateInToday(day.date) {
-            return CoffeeManager.shared.todayCount
-        }
-        return day.actions.filter { $0.type == .coffee }.count
-    }
-
-    /// Meals: reads MealTrackingManager directly for today (same source as Home),
-    /// falls back to pre-computed DayData for historical days.
-    private func todayMealCount() -> Int {
-        if Calendar.current.isDateInToday(day.date) {
-            return MealTrackingManager.shared.todaysMeals.count
-        }
-        return day.mealCount
-    }
-
     // Format exercise duration (use available data sources)
     private func formatExerciseDuration() -> String {
         let calendar = Calendar.current

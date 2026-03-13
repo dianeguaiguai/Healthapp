@@ -6,27 +6,9 @@ struct SleepHourFAB: View {
     @ObservedObject var healthKitManager: HealthKitManager
     let onTap: () -> Void
     
-    /// Resolved quality string — reads from dailySleepData directly (same as Logbook)
-    /// when the pre-computed string is stale/unknown, then falls back to the scalar.
-    private var resolvedSleepQuality: String {
-        let existing = healthKitManager.sleepQuality
-        let isStale = existing.isEmpty || existing == "Unknown" || existing == "Loading..." || existing == "No data"
-        if isStale, let record = healthKitManager.dailySleepData.first(where: { Calendar.current.isDateInToday($0.date) }), record.duration > 0 {
-            let hours = record.duration / 3600.0
-            switch hours {
-            case 8...: return "Excellent"
-            case 7..<8: return "Good"
-            case 6..<7: return "Fair"
-            case 5..<6: return "Poor"
-            default: return "Very Poor"
-            }
-        }
-        return existing
-    }
-
     private var sleepColor: Color {
         // Extract base quality (remove "(estimated)" or "(manual)" suffix if present)
-        var quality = resolvedSleepQuality
+        var quality = healthKitManager.sleepQuality
         quality = quality.replacingOccurrences(of: " (estimated)", with: "")
         quality = quality.replacingOccurrences(of: " (manual)", with: "")
         
@@ -70,7 +52,7 @@ struct SleepHourFAB: View {
     }
     
     private var sleepQualityText: String {
-        var quality = resolvedSleepQuality
+        var quality = healthKitManager.sleepQuality
         if quality == "Unknown" || quality == "Loading..." || quality.isEmpty {
             return "No data"
         }

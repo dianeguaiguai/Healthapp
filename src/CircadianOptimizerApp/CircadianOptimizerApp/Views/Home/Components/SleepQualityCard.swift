@@ -117,7 +117,7 @@ struct SleepQualityCard: View {
                                     .foregroundColor(.secondary)
                             }
 
-                            Text(formatSleepHours(todaySleepDuration))
+                            Text(formatSleepHours(healthKitManager.lastNightSleep))
                                 .font(.title2)
                                 .fontWeight(.bold)
                                 .foregroundColor(.primary)
@@ -130,7 +130,7 @@ struct SleepQualityCard: View {
                         Spacer()
 
                         // Sleep debt indicator
-                        if todaySleepDebt > 0 {
+                        if healthKitManager.sleepDebt > 0 {
                             VStack(alignment: .trailing, spacing: 6) {
                                 HStack(spacing: 4) {
                                     Text("Deficit")
@@ -141,7 +141,7 @@ struct SleepQualityCard: View {
                                         .foregroundColor(.orange)
                                 }
 
-                                Text(formatSleepDebt(todaySleepDebt))
+                                Text(formatSleepDebt(healthKitManager.sleepDebt))
                                     .font(.title3)
                                     .fontWeight(.bold)
                                     .foregroundColor(.orange)
@@ -250,22 +250,6 @@ struct SleepQualityCard: View {
     }
 
     // MARK: - Helper Functions
-
-    /// Today's sleep duration — reads dailySleepData (same direct source as Logbook)
-    /// with lastNightSleep as fallback so we never regress.
-    private var todaySleepDuration: TimeInterval {
-        if let record = healthKitManager.dailySleepData.first(where: { Calendar.current.isDateInToday($0.date) }) {
-            return record.duration
-        }
-        return healthKitManager.lastNightSleep
-    }
-
-    /// Sleep debt derived from todaySleepDuration so it stays consistent with duration display.
-    private var todaySleepDebt: TimeInterval {
-        let duration = todaySleepDuration
-        guard duration > 0 else { return healthKitManager.sleepDebt }
-        return max(0, AppConstants.Sleep.targetHours - duration)
-    }
 
     private var qualityColor: Color {
         switch healthKitManager.sleepQuality {

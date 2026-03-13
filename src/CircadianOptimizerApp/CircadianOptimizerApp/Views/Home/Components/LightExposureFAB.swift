@@ -6,28 +6,16 @@ import SwiftUI
 /// Shows current week's light exposure status with quick access to dashboard
 struct LightExposureFAB: View {
     @ObservedObject private var insightsManager = LightExposureInsightsManager.shared
-    @ObservedObject private var lightStorage = LightExposureStorageManager.shared
     // Using TimeUpdateService to check for day changes
     @StateObject private var timeUpdateService = TimeUpdateService.shared
     @State private var lastCheckedDate: Date?
     let onTap: () -> Void
-
-    /// Today's morning light minutes — reads LightExposureStorageManager directly
-    /// (same source as Logbook), falling back to InsightsManager then weekly average.
-    private var todayLightMinutes: Double? {
-        if let record = lightStorage.cachedRecords.first(where: { Calendar.current.isDateInToday($0.date) }) {
-            return Double(record.exposure.morningLightMinutes)
-        }
-        if let todaysRecord = insightsManager.todaysRecord {
-            return Double(todaysRecord.exposure.morningLightMinutes)
-        }
-        return nil
-    }
-
+    
     private var currentStatus: LightExposureStatus {
+        // Use today's minutes if available, otherwise use weekly average
         let minutes: Double
-        if let direct = todayLightMinutes {
-            minutes = direct
+        if let todaysRecord = insightsManager.todaysRecord {
+            minutes = Double(todaysRecord.exposure.morningLightMinutes)
         } else if let summary = insightsManager.currentWeekSummary {
             minutes = summary.averageMorningMinutes
         } else {
@@ -68,10 +56,13 @@ struct LightExposureFAB: View {
     }
     
     private var labelText: String {
-        if let minutes = todayLightMinutes {
-            return "\(Int(minutes)) min"
+        // Show today's minutes if available, otherwise show weekly average
+        if let todaysRecord = insightsManager.todaysRecord {
+            let minutes = Int(todaysRecord.exposure.morningLightMinutes)
+            return "\(minutes) min"
         } else if let summary = insightsManager.currentWeekSummary {
-            return "\(Int(summary.averageMorningMinutes)) min"
+            let avgMinutes = Int(summary.averageMorningMinutes)
+            return "\(avgMinutes) min"
         } else {
             return "Light"
         }
