@@ -2174,39 +2174,6 @@ class HealthKitManager: ObservableObject {
     /// Recalculate weekly sleep statistics using both HealthKit and manual data
     /// This can be called independently when manual entries are added
     func recalculateWeeklySleepStatistics() {
-        // #region agent log
-        let logData: [String: Any] = [
-            "id": "log_\(Int(Date().timeIntervalSince1970 * 1000))_recalc_called",
-            "timestamp": Int(Date().timeIntervalSince1970 * 1000),
-            "location": "HealthKitManager.swift:2046",
-            "message": "recalculateWeeklySleepStatistics called",
-            "data": ["timestamp": Date().timeIntervalSince1970],
-            "sessionId": "debug-session",
-            "runId": "run1",
-            "hypothesisId": "H3"
-        ]
-        AppLogger.info("🔍 [DEBUG_H3] recalculateWeeklySleepStatistics called", category: .health)
-        if let jsonData = try? JSONSerialization.data(withJSONObject: logData),
-           let jsonString = String(data: jsonData, encoding: .utf8) {
-            let logPath = "/Users/andai/Documents/Healthapp/.cursor/debug.log"
-            let fileManager = FileManager.default
-            if !fileManager.fileExists(atPath: logPath) {
-                // Create directory if it doesn't exist
-                let logDir = (logPath as NSString).deletingLastPathComponent
-                try? fileManager.createDirectory(atPath: logDir, withIntermediateDirectories: true, attributes: nil)
-                // Create empty file
-                fileManager.createFile(atPath: logPath, contents: nil, attributes: nil)
-            }
-            if let fileHandle = FileHandle(forWritingAtPath: logPath) {
-                fileHandle.seekToEndOfFile()
-                fileHandle.write((jsonString + "\n").data(using: .utf8)!)
-                fileHandle.closeFile()
-            } else {
-                try? jsonString.write(toFile: logPath, atomically: false, encoding: .utf8)
-            }
-        }
-        // #endregion
-        
         AppLogger.info("[SLEEP_STATS] 🔄 Recalculating weekly sleep statistics (including manual entries)", category: .health)
         
         let calendar = Calendar.current
@@ -2480,49 +2447,7 @@ class HealthKitManager: ObservableObject {
         }
         
         AppLogger.info("[SLEEP_SYNC] ========================================", category: .health)
-        
-        // #region agent log
-        let finalLogData: [String: Any] = [
-            "id": "log_\(Int(Date().timeIntervalSince1970 * 1000))_final_dailyData",
-            "timestamp": Int(Date().timeIntervalSince1970 * 1000),
-            "location": "HealthKitManager.swift:2319",
-            "message": "Final dailySleepData state after recalculateWeeklySleepStatistics",
-            "data": [
-                "totalRecords": newDailySleepData.count,
-                "healthKitDays": healthKitDays,
-                "manualDays": manualDays,
-                "estimatedDays": estimatedDays,
-                "noDataDays": noDataDays,
-                "records": newDailySleepData.map { [
-                    "date": ISO8601DateFormatter().string(from: $0.date),
-                    "duration": $0.duration,
-                    "durationHours": $0.duration / 3600,
-                    "source": String(describing: $0.source)
-                ]}
-            ],
-            "sessionId": "debug-session",
-            "runId": "run1",
-            "hypothesisId": "H5"
-        ]
-        if let jsonData = try? JSONSerialization.data(withJSONObject: finalLogData),
-           let jsonString = String(data: jsonData, encoding: .utf8) {
-            let logPath = "/Users/andai/Documents/Healthapp/.cursor/debug.log"
-            let fileManager = FileManager.default
-            if !fileManager.fileExists(atPath: logPath) {
-                let logDir = (logPath as NSString).deletingLastPathComponent
-                try? fileManager.createDirectory(atPath: logDir, withIntermediateDirectories: true, attributes: nil)
-                fileManager.createFile(atPath: logPath, contents: nil, attributes: nil)
-            }
-            if let fileHandle = FileHandle(forWritingAtPath: logPath) {
-                fileHandle.seekToEndOfFile()
-                fileHandle.write((jsonString + "\n").data(using: .utf8)!)
-                fileHandle.closeFile()
-            } else {
-                try? jsonString.write(toFile: logPath, atomically: false, encoding: .utf8)
-            }
-        }
-        // #endregion
-        
+
         // Calculate weekly average from available data
         if !dailySleepDurations.isEmpty {
             let avgDuration = dailySleepDurations.reduce(0, +) / Double(dailySleepDurations.count)

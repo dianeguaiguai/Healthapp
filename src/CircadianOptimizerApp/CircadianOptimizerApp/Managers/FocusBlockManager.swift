@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import EventKit
+import Combine
 
 // MARK: - Focus Block Manager
 // Handles focus block management and CRUD operations
@@ -28,8 +29,9 @@ class FocusBlockManager: ObservableObject {
     private var recoveryManager: RecoveryManager?
 
     // Widget Integration
-    private var widgetUpdateTimer: Timer?
     private var lastActiveBlockId: UUID?
+    private var lastWidgetHash: Int = 0
+    private var cancellables = Set<AnyCancellable>()
 
     func setEnergyDataManager(_ manager: EnergyDataManager) {
         self.energyProfileManager = manager
@@ -60,6 +62,17 @@ class FocusBlockManager: ObservableObject {
         self.calendarManager = calendarManager
         self.healthKitManager = healthKitManager
         loadFocusBlocks()
+        setupWidgetMinuteRefresh()
+    }
+
+    private func setupWidgetMinuteRefresh() {
+        TimeUpdateService.shared.minutePublisher
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self, self.getActiveBlock() != nil else { return }
+                self.updateWidgetData()
+            }
+            .store(in: &cancellables)
     }
 
     func setCalendarManager(_ calendarManager: CalendarManager) {
@@ -1125,6 +1138,11 @@ class FocusBlockManager: ObservableObject {
             sparkPercentage = max(0, min(100, (sparkTrend + 1.0) / 2.0 * 100.0))
         }
 
+        // Skip write if widget data is identical to last write
+        let newHash = energyScore.hashValue ^ currentHour.hashValue ^ (activeBlock?.id.hashValue ?? 0) ^ Int(timingScore * 100) ^ Int(batteryDepletion) ^ Int(sparkPercentage)
+        guard newHash != lastWidgetHash else { return }
+        lastWidgetHash = newHash
+
         AppLogger.info("📡 [WIDGET_DATA] FocusBlockManager.updateWidgetData() — energyScore: \(String(format: "%.2f", energyScore)), timing: \(String(format: "%.2f", timingScore)), batteryDep: \(String(format: "%.0f", batteryDepletion))%, sparkPct: \(String(format: "%.0f", sparkPercentage))%, activeBlock: \(activeBlock?.title ?? "none"), hour: \(currentHour)", category: .energy)
 
         SharedWidgetDataManager.shared.updateWidgetWithFocusBlock(
@@ -1186,22 +1204,10 @@ class FocusBlockManager: ObservableObject {
         }
     }
 
-    /// Start periodic widget updates during active focus sessions
-    private func startWidgetUpdateTimer() {
-        stopWidgetUpdateTimer() // Clear existing timer
-
-        widgetUpdateTimer = Timer.scheduledTimer(withTimeInterval: 60.0, repeats: true) { _ in
-            DispatchQueue.main.async { [weak self] in
-                self?.updateWidgetData()
-            }
-        }
-    }
-
-    /// Stop periodic widget updates
-    private func stopWidgetUpdateTimer() {
-        widgetUpdateTimer?.invalidate()
-        widgetUpdateTimer = nil
-    }
+    // Widget updates are now driven by TimeUpdateService.minutePublisher (setupWidgetMinuteRefresh).
+    // These stubs retain call-site compatibility.
+    private func startWidgetUpdateTimer() {}
+    private func stopWidgetUpdateTimer() {}
 
     /// Public method to manually refresh widget data
     func refreshWidgetData() {

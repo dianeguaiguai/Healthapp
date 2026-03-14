@@ -291,34 +291,6 @@ class ManualSleepManager: ObservableObject {
     func getSleepEntry(for date: Date) -> ManualSleepEntry? {
         let calendar = Calendar.current
 
-        // #region agent log
-        let logData: [String: Any] = [
-            "id": "log_\(Int(Date().timeIntervalSince1970 * 1000))_getSleepEntry",
-            "timestamp": Int(Date().timeIntervalSince1970 * 1000),
-            "location": "ManualSleepManager.swift:167",
-            "message": "getSleepEntry called",
-            "data": [
-                "searchDate": ISO8601DateFormatter().string(from: date),
-                "totalEntries": sleepEntries.count,
-                "entryDates": sleepEntries.map { ISO8601DateFormatter().string(from: $0.date) },
-                "entryWakeTimes": sleepEntries.map { ISO8601DateFormatter().string(from: $0.wakeTime) }
-            ],
-            "sessionId": "debug-session",
-            "runId": "run1",
-            "hypothesisId": "H2"
-        ]
-        if let jsonData = try? JSONSerialization.data(withJSONObject: logData),
-           let jsonString = String(data: jsonData, encoding: .utf8) {
-            if let fileHandle = FileHandle(forWritingAtPath: "/Users/andai/Documents/Healthapp/.cursor/debug.log") {
-                fileHandle.seekToEndOfFile()
-                fileHandle.write((jsonString + "\n").data(using: .utf8)!)
-                fileHandle.closeFile()
-            } else {
-                try? jsonString.write(toFile: "/Users/andai/Documents/Healthapp/.cursor/debug.log", atomically: false, encoding: .utf8)
-            }
-        }
-        // #endregion
-
         // Manual entries are stored with the date the sleep started (bedtime date)
         // But we want to find entries by the wake-up date (standard sleep tracking convention)
         // Sleep that starts Friday night and ends Saturday morning belongs to Saturday
@@ -327,64 +299,10 @@ class ManualSleepManager: ObservableObject {
             // This correctly handles cases where wake time is in UTC but we're comparing to local dates
             let matchesWakeTime = calendar.isDate(entry.wakeTime, inSameDayAs: date)
 
-            // #region agent log
-            if matchesWakeTime {
-                let matchLog: [String: Any] = [
-                    "id": "log_\(Int(Date().timeIntervalSince1970 * 1000))_match_found",
-                    "timestamp": Int(Date().timeIntervalSince1970 * 1000),
-                    "location": "ManualSleepManager.swift:182",
-                    "message": "Manual entry match found",
-                    "data": [
-                        "searchDate": ISO8601DateFormatter().string(from: date),
-                        "entryDate": ISO8601DateFormatter().string(from: entry.date),
-                        "entryWakeTime": ISO8601DateFormatter().string(from: entry.wakeTime),
-                        "entryDuration": entry.sleepDuration
-                    ],
-                    "sessionId": "debug-session",
-                    "runId": "run1",
-                    "hypothesisId": "H2"
-                ]
-                if let jsonData = try? JSONSerialization.data(withJSONObject: matchLog),
-                   let jsonString = String(data: jsonData, encoding: .utf8) {
-                    if let fileHandle = FileHandle(forWritingAtPath: "/Users/andai/Documents/Healthapp/.cursor/debug.log") {
-                        fileHandle.seekToEndOfFile()
-                        fileHandle.write((jsonString + "\n").data(using: .utf8)!)
-                        fileHandle.closeFile()
-                    }
-                }
-            }
-            // #endregion
-
             // ONLY match by wake time (the day you wake up)
             // This ensures sleep that starts Friday night and ends Saturday morning is matched to Saturday, not Friday
             return matchesWakeTime
         }
-        
-        // #region agent log
-        if result == nil {
-            let noMatchLog: [String: Any] = [
-                "id": "log_\(Int(Date().timeIntervalSince1970 * 1000))_no_match",
-                "timestamp": Int(Date().timeIntervalSince1970 * 1000),
-                "location": "ManualSleepManager.swift:184",
-                "message": "No manual entry match found",
-                "data": [
-                    "searchDate": ISO8601DateFormatter().string(from: date),
-                    "totalEntries": sleepEntries.count
-                ],
-                "sessionId": "debug-session",
-                "runId": "run1",
-                "hypothesisId": "H2"
-            ]
-            if let jsonData = try? JSONSerialization.data(withJSONObject: noMatchLog),
-               let jsonString = String(data: jsonData, encoding: .utf8) {
-                if let fileHandle = FileHandle(forWritingAtPath: "/Users/andai/Documents/Healthapp/.cursor/debug.log") {
-                    fileHandle.seekToEndOfFile()
-                    fileHandle.write((jsonString + "\n").data(using: .utf8)!)
-                    fileHandle.closeFile()
-                }
-            }
-        }
-        // #endregion
         
         return result
     }
