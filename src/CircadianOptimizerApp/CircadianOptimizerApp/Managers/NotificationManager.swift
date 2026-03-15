@@ -919,33 +919,20 @@ class NotificationManager: NSObject, ObservableObject {
     /// - Parameter blockId: The ID of the focus block
     func cancelBlockCompletionNotification(for blockId: UUID) {
         let blockIdString = blockId.uuidString
-        
-        // Get all pending notifications and filter for this block
-        center.getPendingNotificationRequests { [weak self] requests in
-            guard let self = self else { return }
-            
-            var identifiersToCancel: [String] = []
-            
-            for request in requests {
-                let identifier = request.identifier
-                let userInfo = request.content.userInfo
-                
-                // Check if this notification is related to the block
-                if let notificationBlockId = userInfo["blockId"] as? String, notificationBlockId == blockIdString {
-                    identifiersToCancel.append(identifier)
-                } else if identifier.contains(blockIdString) {
-                    // Also catch notifications with block ID in identifier (progress nudges, reminders, etc.)
-                    identifiersToCancel.append(identifier)
-                }
-            }
-            
-            if !identifiersToCancel.isEmpty {
-                self.center.removePendingNotificationRequests(withIdentifiers: identifiersToCancel)
-                AppLogger.debug("Cancelled \(identifiersToCancel.count) notification(s) for block \(blockIdString): \(identifiersToCancel.joined(separator: ", "))", category: .focusBlock)
-            } else {
-                AppLogger.debug("No pending notifications found to cancel for block \(blockIdString)", category: .focusBlock)
-            }
-        }
+
+        // Cancel by known identifier patterns synchronously.
+        // IMPORTANT: Do NOT use getPendingNotificationRequests here — that is async and
+        // creates a race condition: sendFocusBlockStoppedNotification adds
+        // "focus_stopped_<id>" immediately after this call, and if the async callback
+        // fires after that addition it would cancel the just-scheduled stopped notification
+        // because its identifier also contains the block UUID string.
+        let identifiersToCancel = [
+            "focus_complete_\(blockIdString)",  // planned-end completion notification
+            "focus_start_\(blockIdString)",     // start notification (may still be pending)
+            "focus_block_\(blockIdString)"      // 10-minute pre-start reminder
+        ]
+        center.removePendingNotificationRequests(withIdentifiers: identifiersToCancel)
+        AppLogger.debug("Cancelled completion/start notifications for block \(blockIdString)", category: .focusBlock)
     }
     
     // MARK: - In-App Notifications
