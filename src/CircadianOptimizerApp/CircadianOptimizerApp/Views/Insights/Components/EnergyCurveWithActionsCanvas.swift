@@ -52,6 +52,11 @@ struct EnergyCurveWithActionsCanvas: View {
                     
                     // Activity icons overlaid on energy line (matching EnergyEvolutionChart)
                     activityIcons(width: geometry.size.width, height: 64)
+
+                    // Current time indicator — only shown for today's chart
+                    if predictedStartHour != nil {
+                        currentTimeIndicator(width: geometry.size.width)
+                    }
                 }
             }
             .frame(height: 64) // Matching EnergyEvolutionChart height
@@ -196,14 +201,50 @@ struct EnergyCurveWithActionsCanvas: View {
                 let normalizedPercentage = CGFloat(energyPoint.energy) / 100.0
                 let yPosition = height - (height * normalizedPercentage)
                 
-                // Draw icon directly (no circle background, matching EnergyEvolutionChart)
-                Text(action.icon)
-                    .font(.system(size: 16))
+                // Future focus actions (scheduled, not yet logged) — dashed outline, no fill
+                if action.type == .focus && action.timestamp > Date() {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 4)
+                            .stroke(Color.red.opacity(0.8),
+                                    style: StrokeStyle(lineWidth: 1.5, dash: [3, 2]))
+                            .frame(width: 22, height: 22)
+                        Text(action.icon)
+                            .font(.system(size: 10))
+                    }
                     .position(x: xPosition, y: yPosition)
+                } else {
+                    // Draw icon directly (no circle background, matching EnergyEvolutionChart)
+                    Text(action.icon)
+                        .font(.system(size: 16))
+                        .position(x: xPosition, y: yPosition)
+                }
             }
         }
     }
     
+    // MARK: - Current Time Indicator (Matching EnergyEvolutionChart)
+
+    private func currentTimeIndicator(width: CGFloat) -> some View {
+        let calendar = effectiveCalendar
+        let hour = calendar.component(.hour, from: Date())
+        let minute = calendar.component(.minute, from: Date())
+        let hourFraction = Double(hour) + Double(minute) / 60.0
+
+        return VStack(spacing: 0) {
+            Circle()
+                .fill(Color.white)
+                .frame(width: 10, height: 10)
+                .shadow(color: .black.opacity(0.3), radius: 3, x: 0, y: 2)
+                .overlay(Circle().stroke(Color.blue, lineWidth: 2))
+                .offset(y: -3)
+            Rectangle()
+                .fill(Color.white)
+                .frame(width: 3, height: 64)
+                .shadow(color: .black.opacity(0.3), radius: 2, x: 0, y: 0)
+        }
+        .offset(x: width * CGFloat(hourFraction) / 24 - 1.5, y: 0)
+    }
+
     // MARK: - Hour Labels (Matching EnergyEvolutionChart)
     
     private var hourLabels: some View {

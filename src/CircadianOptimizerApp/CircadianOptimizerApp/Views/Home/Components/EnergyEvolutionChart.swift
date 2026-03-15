@@ -337,16 +337,50 @@ struct EnergyEvolutionChart: View {
                 let minute = comps.minute ?? 0
                 let fractionOfDay = (Double(hour) + Double(minute) / 60.0) / 24.0
                 let xPosition = geometry.size.width * CGFloat(fractionOfDay)
-                
+
                 // Use hour component to find closest energy score for vertical placement
                 let energyScore = hour < hourlyScores.count ? hourlyScores[hour] : 0.0
                 let percentage = scoreToPercentage(energyScore)
                 let normalizedPercentage = CGFloat(percentage) / 120.0
                 let yPosition = height - (height * normalizedPercentage)
-                
+
                 Text(action.icon)
                     .font(.system(size: 16))
                     .position(x: xPosition, y: yPosition)
+            }
+
+            // Scheduled (future) focus blocks — dashed outline, no fill
+            if let fbm = focusBlockManager {
+                let today = calendar.startOfDay(for: Date())
+                let scheduledBlocks = fbm.focusBlocks.filter { block in
+                    calendar.isDate(block.startTime, inSameDayAs: today) &&
+                    block.status == .scheduled &&
+                    block.type != .exercise &&
+                    block.type != .recovery
+                }
+                ForEach(scheduledBlocks, id: \.id) { block in
+                    let comps = calendar.dateComponents([.hour, .minute], from: block.startTime)
+                    let hour = comps.hour ?? 0
+                    let minute = comps.minute ?? 0
+                    let fractionOfDay = (Double(hour) + Double(minute) / 60.0) / 24.0
+                    let xPosition = geometry.size.width * CGFloat(fractionOfDay)
+                    let energyScore = hour < hourlyScores.count ? hourlyScores[hour] : 0.0
+                    let percentage = scoreToPercentage(energyScore)
+                    let normalizedPercentage = CGFloat(percentage) / 120.0
+                    let yPosition = height - (height * normalizedPercentage)
+
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 4)
+                            .stroke(
+                                Color.red.opacity(0.8),
+                                style: StrokeStyle(lineWidth: 1.5, dash: [3, 2])
+                            )
+                            .frame(width: 22, height: 22)
+                        Text(ActionType.focus.emoji)
+                            .font(.system(size: 10))
+                    }
+                    .position(x: xPosition, y: yPosition)
+                }
             }
         }
     }

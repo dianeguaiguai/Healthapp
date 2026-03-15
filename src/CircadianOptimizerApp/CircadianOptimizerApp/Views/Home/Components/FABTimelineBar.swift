@@ -684,10 +684,37 @@ struct FABTimelineBar: View {
                     let minute = comps.minute ?? 0
                     let fractionOfDay = (Double(hour) + Double(minute) / 60.0) / 24.0
                     let xPosition = geometry.size.width * CGFloat(fractionOfDay)
-                    
+
                     Text(action.icon)
                         .font(.system(size: 18))
                         .position(x: xPosition, y: 16) // center of 32pt bar
+                }
+
+                // Scheduled (future) focus blocks — dashed outline, no fill
+                if type == .focus {
+                    let today = calendar.startOfDay(for: Date())
+                    let pending = scheduledFocusBlocks.filter { block in
+                        calendar.isDate(block.startTime, inSameDayAs: today) &&
+                        block.status == .scheduled &&
+                        block.type != .exercise &&
+                        block.type != .recovery
+                    }
+                    ForEach(pending, id: \.id) { block in
+                        let comps = calendar.dateComponents([.hour, .minute], from: block.startTime)
+                        let hour = comps.hour ?? 0
+                        let minute = comps.minute ?? 0
+                        let fractionOfDay = (Double(hour) + Double(minute) / 60.0) / 24.0
+                        let xPosition = geometry.size.width * CGFloat(fractionOfDay)
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 3)
+                                .stroke(Color.red.opacity(0.8),
+                                        style: StrokeStyle(lineWidth: 1.5, dash: [3, 2]))
+                                .frame(width: 20, height: 20)
+                            Text(ActionType.focus.emoji)
+                                .font(.system(size: 10))
+                        }
+                        .position(x: xPosition, y: 16)
+                    }
                 }
             }
         }
