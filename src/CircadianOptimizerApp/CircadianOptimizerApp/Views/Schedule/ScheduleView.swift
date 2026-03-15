@@ -31,13 +31,16 @@ struct ScheduleView: View {
     private enum ActiveScheduleSheet: Identifiable {
         case tomorrowPlanner
         case focusCreator(flow: SmartFocusBlockCreatorConfig.CreationFlow, token: UUID)
-        
+        case optimalSchedule(isTomorrow: Bool)
+
         var id: String {
             switch self {
             case .tomorrowPlanner:
                 return "tomorrowPlanner"
             case .focusCreator(let flow, let token):
                 return "focusCreator-\(flow)-\(token.uuidString)"
+            case .optimalSchedule(let isTomorrow):
+                return "optimalSchedule-\(isTomorrow)"
             }
         }
     }
@@ -75,13 +78,6 @@ struct ScheduleView: View {
                 .padding(.top, 20)
                 .padding(.bottom, 4)
                 .background(.ultraThinMaterial.opacity(0.3))
-
-                // Optimal Day Card (collapsible template reference)
-                if selectedDay == 0 {  // Only show on Today tab
-                    OptimalDayCard(focusBlockManager: focusBlockManager)
-                        .padding(.horizontal, 24)
-                        .padding(.bottom, 8)
-                }
 
                 // Dynamic Schedule Section (Today or Tomorrow based on selection)
                 VStack(alignment: .leading, spacing: 16) {
@@ -174,7 +170,28 @@ struct ScheduleView: View {
                     // Always show schedule (focus blocks + calendar events if available)
                     let schedule = selectedDay == 0 ? getUnifiedSchedule() : getTomorrowSchedule()
 
-                    // Start Focus Block Now Button (when no active block and viewing today)
+                    // Today: Show Optimal Schedule + Start Focus Block Now buttons (above schedule list)
+                    if selectedDay == 0 {
+                        Button(action: {
+                            presentScheduleSheet(.optimalSchedule(isTomorrow: false))
+                            HapticManager.shared.impact(style: .medium)
+                        }) {
+                            HStack {
+                                Image(systemName: "calendar.badge.clock")
+                                Text("Show Optimal Schedule")
+                            }
+                            .font(.subheadline)
+                            .fontWeight(.semibold)
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(Color.accentColor)
+                            .cornerRadius(10)
+                        }
+                        .padding(.horizontal, 24)
+                        .padding(.bottom, 4)
+                    }
+
                     if selectedDay == 0 && focusBlockManager.getActiveBlock() == nil {
                         Button(action: {
                             print("🔍 [ScheduleView] Start Focus Block Now clicked")
@@ -198,15 +215,15 @@ struct ScheduleView: View {
                         .padding(.bottom, 8)
                     }
 
-                    // ✅ BUG FIX: Show "Add More" button for tomorrow even when blocks exist
+                    // Tomorrow: Show Optimal Schedule button (above schedule list)
                     if selectedDay == 1 {
                         Button(action: {
-                            presentScheduleSheet(.tomorrowPlanner)
+                            presentScheduleSheet(.optimalSchedule(isTomorrow: true))
                             HapticManager.shared.impact(style: .medium)
                         }) {
                             HStack {
-                                Image(systemName: "sparkles")
-                                Text(schedule.isEmpty ? "Show Optimal Schedule" : "Add More Blocks")
+                                Image(systemName: "calendar.badge.clock")
+                                Text("Show Optimal Schedule")
                             }
                             .font(.subheadline)
                             .fontWeight(.semibold)
@@ -339,6 +356,26 @@ struct ScheduleView: View {
             )
             .environmentObject(focusBlockManager)
             .id(token)
+        case .optimalSchedule(let isTomorrow):
+            let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date()
+            NavigationView {
+                ScrollView {
+                    OptimalDayCard(
+                        targetDate: isTomorrow ? tomorrow : Date(),
+                        isInSheet: true,
+                        focusBlockManager: focusBlockManager
+                    )
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 16)
+                }
+                .navigationTitle(isTomorrow ? "Tomorrow's Plan" : "My Optimal Day")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        Button("Done") { self.activeSheet = nil }
+                    }
+                }
+            }
         }
     }
 

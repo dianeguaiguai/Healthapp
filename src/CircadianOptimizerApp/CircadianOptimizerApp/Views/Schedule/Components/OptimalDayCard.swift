@@ -9,10 +9,17 @@ import SwiftUI
 import EventKit
 
 struct OptimalDayCard: View {
+    var targetDate: Date = Date()
+    var isInSheet: Bool = false
+
     @ObservedObject var scheduleManager = OptimizedScheduleManager.shared
     @ObservedObject var focusBlockManager: FocusBlockManager
     @ObservedObject private var calendarManager = CalendarManager.shared
-    
+
+    private var isTomorrow: Bool {
+        Calendar.current.isDateInTomorrow(targetDate)
+    }
+
     @State private var showingApplyConfirmation = false
     @State private var snapshotPlanForSheet: TodayComposedPlan?
     @State private var editingActivity: ResolvedActivity?
@@ -25,24 +32,27 @@ struct OptimalDayCard: View {
     var body: some View {
         if scheduleManager.hasSchedule {
             VStack(spacing: 0) {
-                // Header (always visible)
-                headerView
-                
-                // Expandable content
-                if scheduleManager.isExpanded {
+                // Header (always visible, hidden when shown inside a sheet)
+                if !isInSheet {
+                    headerView
+                }
+
+                // Expandable content (always shown when in sheet)
+                if isInSheet || scheduleManager.isExpanded {
                     expandedContent
                         .transition(.opacity.combined(with: .move(edge: .top)))
                 }
             }
-            .background(Color.white)
-            .cornerRadius(16)
-            .shadow(color: Color.black.opacity(0.08), radius: 8, y: 2)
+            .background(isInSheet ? Color.clear : Color.white)
+            .cornerRadius(isInSheet ? 0 : 16)
+            .shadow(color: isInSheet ? .clear : Color.black.opacity(0.08), radius: 8, y: 2)
             .animation(.spring(response: 0.3, dampingFraction: 0.8), value: scheduleManager.isExpanded)
             .sheet(isPresented: $showingApplyConfirmation) {
                 if let plan = snapshotPlanForSheet {
                     ApplyTemplateSheet(
                         composedPlan: plan,
-                        focusBlockManager: focusBlockManager
+                        focusBlockManager: focusBlockManager,
+                        targetDate: targetDate
                     )
                 }
             }
@@ -88,7 +98,7 @@ struct OptimalDayCard: View {
                 
                 // Title and subtitle
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("My Optimal Day")
+                    Text(isTomorrow ? "Tomorrow's Optimal Day" : "My Optimal Day")
                         .font(.headline)
                         .foregroundColor(.primary)
                 }
@@ -127,11 +137,14 @@ struct OptimalDayCard: View {
     
     private var scheduleGrid: some View {
         VStack(alignment: .leading, spacing: 8) {
+            let events = isTomorrow ? calendarManager.fetchTomorrowEvents() : calendarManager.todayEvents
+            let nowForCompose = isTomorrow ? Calendar.current.startOfDay(for: targetDate) : Date()
             let plan = cachedPlan ?? todayPlanComposer.compose(
                 schedule: scheduleManager.optimizedSchedule,
-                todayEvents: calendarManager.todayEvents,
+                todayEvents: events,
                 focusBlocks: focusBlockManager.focusBlocks,
-                now: Date()
+                now: nowForCompose,
+                targetDate: targetDate
             )
             let activities = plan.resolvedActivities
             let timelineRows = mergedTimelineRows(from: plan)
@@ -421,21 +434,27 @@ struct OptimalDayCard: View {
     }
     
     private func refreshComposedPlan() {
+        let events = isTomorrow ? calendarManager.fetchTomorrowEvents() : calendarManager.todayEvents
+        let nowForCompose = isTomorrow ? Calendar.current.startOfDay(for: targetDate) : Date()
         cachedPlan = todayPlanComposer.compose(
             schedule: scheduleManager.optimizedSchedule,
-            todayEvents: calendarManager.todayEvents,
+            todayEvents: events,
             focusBlocks: focusBlockManager.focusBlocks,
-            now: Date()
+            now: nowForCompose,
+            targetDate: targetDate
         )
     }
 
     private var composedPlan: TodayComposedPlan {
         _ = planRefreshToken
+        let events = isTomorrow ? calendarManager.fetchTomorrowEvents() : calendarManager.todayEvents
+        let nowForCompose = isTomorrow ? Calendar.current.startOfDay(for: targetDate) : Date()
         return todayPlanComposer.compose(
             schedule: scheduleManager.optimizedSchedule,
-            todayEvents: calendarManager.todayEvents,
+            todayEvents: events,
             focusBlocks: focusBlockManager.focusBlocks,
-            now: Date()
+            now: nowForCompose,
+            targetDate: targetDate
         )
     }
     
@@ -451,7 +470,7 @@ struct OptimalDayCard: View {
             }) {
                 HStack(spacing: 6) {
                     Image(systemName: "calendar.badge.plus")
-                    Text("Apply to Today")
+                    Text(isTomorrow ? "Apply to Tomorrow" : "Apply to Today")
                 }
                 .font(.subheadline)
                 .fontWeight(.medium)
@@ -797,16 +816,17 @@ private struct TodayPlanComposer {
         schedule: SavedOptimizedSchedule?,
         todayEvents: [EKEvent],
         focusBlocks: [FocusBlock],
-        now: Date
+        now: Date,
+        targetDate: Date = Date()
     ) -> TodayComposedPlan {
         guard let schedule else {
             let cal = Calendar.current
-            let todayBlocks = focusBlocks.filter { cal.isDateInToday($0.startTime) }
+            let todayBlocks = focusBlocks.filter { cal.isDate($0.startTime, inSameDayAs: targetDate) }
             return TodayComposedPlan(resolvedActivities: [], calendarEvents: [], todayFocusBlocks: todayBlocks)
         }
 
         let calendar = Calendar.current
-        let todayFocusBlocks = focusBlocks.filter { calendar.isDateInToday($0.startTime) }
+        let todayFocusBlocks = focusBlocks.filter { calendar.isDate($0.startTime, inSameDayAs: targetDate) }
         let slotMinutes = 30
         let minutesPerDay = 24 * 60
         let slotsPerDay = minutesPerDay / slotMinutes
@@ -847,7 +867,7 @@ private struct TodayPlanComposer {
         }
 
         // Existing focus blocks lock the corresponding slots.
-        for block in focusBlocks where calendar.isDateInToday(block.startTime) {
+        for block in focusBlocks where calendar.isDate(block.startTime, inSameDayAs: targetDate) {
             let blockStartMinute = minuteOfDay(block.startTime, calendar: calendar)
             let durationMinutes = max(slotMinutes, Int(ceil(block.duration / 60)))
             lockRange(
@@ -1523,7 +1543,10 @@ struct SchedulableActivity: Identifiable {
 struct ApplyTemplateSheet: View {
     fileprivate let composedPlan: TodayComposedPlan
     @ObservedObject var focusBlockManager: FocusBlockManager
+    var targetDate: Date = Date()
     @Environment(\.dismiss) var dismiss
+
+    private var isTomorrow: Bool { Calendar.current.isDateInTomorrow(targetDate) }
 
     @State private var selectedActivities: Set<UUID> = []
     @State private var isApplying = false
@@ -1539,16 +1562,22 @@ struct ApplyTemplateSheet: View {
                         .font(.system(size: 40))
                         .foregroundColor(.blue)
                     
-                    Text("Apply Template to Today")
+                    Text(isTomorrow ? "Apply Template to Tomorrow" : "Apply Template to Today")
                         .font(.title2)
                         .fontWeight(.bold)
-                    
-                    let currentHour = Calendar.current.component(.hour, from: Date())
-                    let period = currentHour >= 12 ? "PM" : "AM"
-                    let displayHour = currentHour == 0 ? 12 : (currentHour > 12 ? currentHour - 12 : currentHour)
-                    Text("Showing available activities from \(displayHour) \(period) onwards")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
+
+                    if isTomorrow {
+                        Text("Showing all available activities for tomorrow")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                    } else {
+                        let currentHour = Calendar.current.component(.hour, from: Date())
+                        let period = currentHour >= 12 ? "PM" : "AM"
+                        let displayHour = currentHour == 0 ? 12 : (currentHour > 12 ? currentHour - 12 : currentHour)
+                        Text("Showing available activities from \(displayHour) \(period) onwards")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                    }
                 }
                 .padding(.top, 20)
                 .padding(.bottom, 24)
@@ -1630,9 +1659,14 @@ struct ApplyTemplateSheet: View {
     /// from the main view to ensure times are identical. Filters: past, fixed life commitments,
     /// no focusBlockType, already-covered by focus blocks.
     private func buildSchedulableActivities() -> [SchedulableActivity] {
-        let now = Date()
         let calendar = Calendar.current
-        let currentMinuteOfDay = (calendar.component(.hour, from: now) * 60) + calendar.component(.minute, from: now)
+        let currentMinuteOfDay: Int
+        if calendar.isDateInToday(targetDate) {
+            let now = Date()
+            currentMinuteOfDay = (calendar.component(.hour, from: now) * 60) + calendar.component(.minute, from: now)
+        } else {
+            currentMinuteOfDay = 0 // All slots are future for tomorrow+
+        }
 
         return composedPlan.resolvedActivities.compactMap { activity -> SchedulableActivity? in
             // Skip activities with no resolved time slot (truly unschedulable today)
@@ -1729,24 +1763,24 @@ struct ApplyTemplateSheet: View {
     
     private func applySelectedActivities() {
         isApplying = true
-        
+
         let activitiesToCreate = schedulableActivities.filter { selectedActivities.contains($0.id) }
-        let today = Date()
         let calendar = Calendar.current
-        
+        let now = Date()
+
         for activity in activitiesToCreate {
             guard let blockType = activity.focusBlockType else { continue }
             guard isValidFutureSlot(startMinute: activity.adjustedStartMinute, durationMinutes: activity.durationMinutes) else { continue }
             let signature = blockSignature(type: blockType, startMinute: activity.adjustedStartMinute, durationMinutes: activity.durationMinutes)
             guard !appliedSignatures.contains(signature) else { continue }
             guard !matchingBlockAlreadyExists(type: blockType, startMinute: activity.adjustedStartMinute, durationMinutes: activity.durationMinutes) else { continue }
-            
-            // Create start time for today using resolved minute precision
-            var components = calendar.dateComponents([.year, .month, .day], from: today)
+
+            // Create start time anchored to targetDate using resolved minute precision
+            var components = calendar.dateComponents([.year, .month, .day], from: targetDate)
             components.hour = activity.adjustedStartMinute / 60
             components.minute = activity.adjustedStartMinute % 60
-            
-            guard let startTime = calendar.date(from: components), startTime > today else { continue }
+
+            guard let startTime = calendar.date(from: components), startTime > now else { continue }
             
             // Duration in seconds
             let durationSeconds = TimeInterval(activity.durationMinutes * 60)
@@ -1779,9 +1813,14 @@ struct ApplyTemplateSheet: View {
     }
     
     private func isValidFutureSlot(startMinute: Int, durationMinutes: Int) -> Bool {
-        let now = Date()
         let calendar = Calendar.current
-        let currentMinuteOfDay = (calendar.component(.hour, from: now) * 60) + calendar.component(.minute, from: now)
+        let currentMinuteOfDay: Int
+        if calendar.isDateInToday(targetDate) {
+            let now = Date()
+            currentMinuteOfDay = (calendar.component(.hour, from: now) * 60) + calendar.component(.minute, from: now)
+        } else {
+            currentMinuteOfDay = 0
+        }
         guard startMinute >= currentMinuteOfDay else { return false }
         guard durationMinutes > 0 else { return false }
         guard startMinute + durationMinutes <= 24 * 60 else { return false }
@@ -1792,9 +1831,9 @@ struct ApplyTemplateSheet: View {
         let calendar = Calendar.current
         let candidateStart = startMinute
         let candidateEnd = startMinute + durationMinutes
-        
+
         for block in focusBlockManager.focusBlocks {
-            guard calendar.isDateInToday(block.startTime) else { continue }
+            guard calendar.isDate(block.startTime, inSameDayAs: targetDate) else { continue }
             let blockStart = (calendar.component(.hour, from: block.startTime) * 60) + calendar.component(.minute, from: block.startTime)
             let blockDuration = max(1, Int(ceil(block.duration / 60)))
             let blockEnd = blockStart + blockDuration
@@ -1808,7 +1847,7 @@ struct ApplyTemplateSheet: View {
     private func matchingBlockAlreadyExists(type: FocusBlockType, startMinute: Int, durationMinutes: Int) -> Bool {
         let calendar = Calendar.current
         for block in focusBlockManager.focusBlocks {
-            guard calendar.isDateInToday(block.startTime) else { continue }
+            guard calendar.isDate(block.startTime, inSameDayAs: targetDate) else { continue }
             guard block.type == type else { continue }
             let blockStart = (calendar.component(.hour, from: block.startTime) * 60) + calendar.component(.minute, from: block.startTime)
             let blockDuration = max(1, Int(ceil(block.duration / 60)))
