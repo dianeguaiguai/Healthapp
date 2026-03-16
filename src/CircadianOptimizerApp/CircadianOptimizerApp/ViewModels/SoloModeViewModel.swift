@@ -52,6 +52,15 @@ class SoloModeViewModel: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.loadCurrentWeekData() }
             .store(in: &cancellables)
+
+        // Refresh when user logs water/coffee/meals so logbook chart updates immediately
+        NotificationCenter.default.publisher(for: .healthActionsUpdated)
+            .debounce(for: .seconds(1), scheduler: DispatchQueue.main)
+            .sink { [weak self] _ in
+                AppLogger.debug("🟡 [LOGBOOK_DEBUG] healthActionsUpdated received → loadCurrentWeekData()", category: .energy)
+                self?.loadCurrentWeekData()
+            }
+            .store(in: &cancellables)
     }
     
     // MARK: - Week Data
@@ -73,6 +82,7 @@ class SoloModeViewModel: ObservableObject {
     /// Load current week data
     /// ✅ FIX: Show last 7 days with today always as the last day
     func loadCurrentWeekData() {
+        AppLogger.debug("🟡 [LOGBOOK_DEBUG] loadCurrentWeekData() triggered — weekData will refresh", category: .energy)
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: Date())
         // Last 7 days: today is always the last day

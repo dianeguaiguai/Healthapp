@@ -414,6 +414,7 @@ class SoloModeDataService {
     private func getHealthActions(for date: Date) async -> [HealthAction] {
         let dayStart = calendar.startOfDay(for: date)
         let isToday = calendar.isDate(date, inSameDayAs: Date())
+        AppLogger.debug("🟠 [LOGBOOK_DEBUG] getHealthActions called isToday=\(isToday)", category: .energy)
 
         // Create date key for debug logging
         let dateFormatter = DateFormatter()
@@ -445,10 +446,12 @@ class SoloModeDataService {
                 // This preserves CloudKit data (water, recovery, focus) while allowing new entries from managers
                 AppLogger.debug("🔍 [SoloModeDataService] Today has CloudKit data - merging with manager data", category: .energy)
                 let mergedActions = await mergeCloudKitWithManagerActions(cloudKitActions: storedActions, for: date)
+                AppLogger.debug("🟠 [LOGBOOK_DEBUG] getHealthActions returning \(mergedActions.count) merged actions for today", category: .energy)
                 return mergedActions.sorted { $0.time < $1.time }
             } else {
                 // Historical: use CloudKit data directly
                 AppLogger.debug("🔍 [SoloModeDataService] Using stored CloudKit actions (complete set)", category: .energy)
+                AppLogger.debug("🟠 [LOGBOOK_DEBUG] getHealthActions returning \(storedActions.count) stored actions for historical date", category: .energy)
                 return storedActions.sorted { $0.time < $1.time }
             }
         } else {

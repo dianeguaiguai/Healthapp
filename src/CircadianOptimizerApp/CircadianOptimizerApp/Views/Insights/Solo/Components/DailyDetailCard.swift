@@ -154,82 +154,8 @@ struct DailyDetailCard: View {
                 )
             }
             
-            // Daily metrics (matching This Week's Insights format)
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Today's Summary")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(.primary)
-                
-                LazyVGrid(columns: [
-                    GridItem(.flexible()),
-                    GridItem(.flexible())
-                ], spacing: 12) {
-                    // Water (ml or L) — from day record (HistoricalHealthDataManager, same source as WaterBottleFAB)
-                    DailyMetricRow(
-                        emoji: "💧",
-                        title: "Water",
-                        value: day.waterCount >= 1000 ? String(format: "%.1fL", Double(day.waterCount) / 1000.0) : "\(day.waterCount)ml",
-                        color: .blue
-                    )
-
-                    // Coffee (cups) — from day record actions
-                    DailyMetricRow(
-                        emoji: "☕",
-                        title: "Coffee",
-                        value: "\(day.actions.filter { $0.type == .coffee }.count) cups",
-                        color: .brown
-                    )
-
-                    // Meals (count) — from day record
-                    DailyMetricRow(
-                        emoji: "🍽️",
-                        title: "Meals",
-                        value: "\(day.mealCount) meals",
-                        color: .orange
-                    )
-                    
-                    // Exercise (hours/minutes)
-                    DailyMetricRow(
-                        emoji: "💪",
-                        title: "Exercise",
-                        value: formatExerciseDuration(),
-                        color: .purple
-                    )
-                    
-                    // Sleep (hours/minutes)
-                    DailyMetricRow(
-                        emoji: "😴",
-                        title: "Sleep",
-                        value: formatSleepDuration(),
-                        color: .indigo
-                    )
-                    
-                    // Light (minutes)
-                    DailyMetricRow(
-                        emoji: "☀️",
-                        title: "Light",
-                        value: formatLightDuration(),
-                        color: .orange
-                    )
-                    
-                    // Recovery (hours/minutes)
-                    DailyMetricRow(
-                        emoji: "☘️",
-                        title: "Recovery",
-                        value: formatRecoveryDuration(),
-                        color: .green
-                    )
-                    
-                    // Focus (hours/minutes)
-                    DailyMetricRow(
-                        emoji: "🎯",
-                        title: "Focus",
-                        value: formatFocusDuration(),
-                        color: .red
-                    )
-                }
-            }
-            .padding(.top, 8)
+            dailySummaryGrid
+                .padding(.top, 8)
         }
         .padding(16)
         .background(
@@ -240,10 +166,42 @@ struct DailyDetailCard: View {
                         .strokeBorder(Color.purple.opacity(0.3), lineWidth: 2)
                 )
         )
+        .onAppear {
+            let coffeeCount = day.actions.filter { $0.type == .coffee }.count
+            AppLogger.debug("🟢 [LOGBOOK_DEBUG] DailyDetailCard appeared: actions=\(day.actions.count) water=\(day.waterCount)ml meals=\(day.mealCount) coffee=\(coffeeCount)", category: .energy)
+        }
+        .onChange(of: day.actions.count) { oldCount, newCount in
+            AppLogger.debug("🟢 [LOGBOOK_DEBUG] DailyDetailCard day.actions changed: \(oldCount) → \(newCount)", category: .energy)
+        }
+        .onChange(of: day.waterCount) { oldVal, newVal in
+            AppLogger.debug("🟢 [LOGBOOK_DEBUG] DailyDetailCard day.waterCount changed: \(oldVal) → \(newVal)ml", category: .energy)
+        }
     }
     
+    // MARK: - Subviews
+
+    private var dailySummaryGrid: some View {
+        let coffeeCount = day.actions.filter { $0.type == .coffee }.count
+        let waterValue = day.waterCount >= 1000 ? String(format: "%.1fL", Double(day.waterCount) / 1000.0) : "\(day.waterCount)ml"
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("Today's Summary")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(.primary)
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                DailyMetricRow(emoji: "💧", title: "Water", value: waterValue, color: .blue)
+                DailyMetricRow(emoji: "☕", title: "Coffee", value: "\(coffeeCount) cups", color: .brown)
+                DailyMetricRow(emoji: "🍽️", title: "Meals", value: "\(day.mealCount) meals", color: .orange)
+                DailyMetricRow(emoji: "💪", title: "Exercise", value: formatExerciseDuration(), color: .purple)
+                DailyMetricRow(emoji: "😴", title: "Sleep", value: formatSleepDuration(), color: .indigo)
+                DailyMetricRow(emoji: "☀️", title: "Light", value: formatLightDuration(), color: .orange)
+                DailyMetricRow(emoji: "☘️", title: "Recovery", value: formatRecoveryDuration(), color: .green)
+                DailyMetricRow(emoji: "🎯", title: "Focus", value: formatFocusDuration(), color: .red)
+            }
+        }
+    }
+
     // MARK: - Helper Methods
-    
+
     /// Calculate daily energy metrics from day's energy data
     private func calculateMetrics() -> DailyEnergyMetrics? {
         guard !day.energyData.isEmpty else { 

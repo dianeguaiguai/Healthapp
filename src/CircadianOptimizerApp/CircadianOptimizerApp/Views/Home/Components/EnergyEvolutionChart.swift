@@ -99,6 +99,9 @@ struct EnergyEvolutionChart: View {
             AppLogger.debug("✈️ [JET_LAG] EnergyEvolutionChart: Energy calculation refresh requested", category: .energy)
             scheduleReload()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .healthActionsUpdated)) { _ in
+            loadActions()
+        }
         .onChange(of: isTabVisible) { _, newValue in
             AppLogger.debug("[TAB_TRANSITION] EnergyEvolutionChart.isTabVisible → \(newValue) | pendingReload=\(pendingReload) hourlyScores.count=\(hourlyScores.count)", category: .performance)
             if newValue && pendingReload {

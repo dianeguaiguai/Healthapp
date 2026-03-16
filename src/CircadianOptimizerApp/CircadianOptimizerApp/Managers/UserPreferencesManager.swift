@@ -1142,4 +1142,5 @@ extension Notification.Name {
     static let challengeUpdated = Notification.Name("challengeUpdated")
     static let familyDataSyncNeeded = Notification.Name("familyDataSyncNeeded")
     static let familyDataSyncCompleted = Notification.Name("familyDataSyncCompleted")
+    static let healthActionsUpdated = Notification.Name("healthActionsUpdated")
 }

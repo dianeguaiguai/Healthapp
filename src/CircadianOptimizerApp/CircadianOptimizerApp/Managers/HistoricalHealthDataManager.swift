@@ -106,6 +106,19 @@ class HistoricalHealthDataManager {
                     AppLogger.error("Failed to sync health action to CloudKit: \(error)", category: .energy)
                 }
             }
+
+            // DEBUG: confirm action was stored — did anything trigger a UI refresh?
+            let totalForDate = self.actions[dateKey]?.count ?? 0
+            AppLogger.debug("🔴 [LOGBOOK_DEBUG] storeAction: type=\(action.type.rawValue) dateKey=\(dateKey) totalStoredToday=\(totalForDate) — waiting to see if SoloModeViewModel picks this up", category: .energy)
+
+            // Notify UI for user-logged actions (water/coffee/meals) — skip sleep/focus/recovery
+            // to avoid triggering 70+ reloads during CloudKit background sync
+            let userInitiatedTypes: Set<HealthActionType> = [.water, .coffee, .meals]
+            if userInitiatedTypes.contains(action.type) {
+                DispatchQueue.main.async {
+                    NotificationCenter.default.post(name: .healthActionsUpdated, object: action.date)
+                }
+            }
         }
     }
     
