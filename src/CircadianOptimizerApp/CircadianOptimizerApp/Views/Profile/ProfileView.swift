@@ -3,15 +3,12 @@ import SwiftUI
 import CoreLocation
 import EventKit
 import HealthKit
-import UserNotifications
 
 struct ProfileView: View {
     let focusBlockManager: FocusBlockManager
     let energyScoringEngine: EnergyScoringEngine
     let energyProfileManager: EnergyDataManager
     @ObservedObject var healthKitManager: HealthKitManager
-    @ObservedObject var streakManager = StreakManager.shared
-    @ObservedObject var notificationManager = NotificationManager.shared
     @ObservedObject var permissionManager = PermissionManager.shared
     @State private var showingAccountDetail = false
     @State private var showingSettings = false

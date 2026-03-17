@@ -20,12 +20,12 @@ struct OptimalDayCard: View {
         Calendar.current.isDateInTomorrow(targetDate)
     }
 
-    @State private var showingApplyConfirmation = false
     @State private var snapshotPlanForSheet: TodayComposedPlan?
     @State private var editingActivity: ResolvedActivity?
     @State private var editingCalendarEvent: CalendarEventEnvelope?
     @State private var planRefreshToken: Int = 0
     @State private var cachedPlan: TodayComposedPlan?
+    @State private var refreshDebounceTask: DispatchWorkItem?
     
     private let todayPlanComposer = TodayPlanComposer()
     
@@ -47,14 +47,12 @@ struct OptimalDayCard: View {
             .cornerRadius(isInSheet ? 0 : 16)
             .shadow(color: isInSheet ? .clear : Color.black.opacity(0.08), radius: 8, y: 2)
             .animation(.spring(response: 0.3, dampingFraction: 0.8), value: scheduleManager.isExpanded)
-            .sheet(isPresented: $showingApplyConfirmation) {
-                if let plan = snapshotPlanForSheet {
-                    ApplyTemplateSheet(
-                        composedPlan: plan,
-                        focusBlockManager: focusBlockManager,
-                        targetDate: targetDate
-                    )
-                }
+            .sheet(item: $snapshotPlanForSheet) { plan in
+                ApplyTemplateSheet(
+                    composedPlan: plan,
+                    focusBlockManager: focusBlockManager,
+                    targetDate: targetDate
+                )
             }
             .sheet(item: $editingActivity, onDismiss: {
                 planRefreshToken += 1
@@ -71,9 +69,9 @@ struct OptimalDayCard: View {
             }
             .onAppear { refreshComposedPlan() }
             .onChange(of: planRefreshToken) { refreshComposedPlan() }
-            .onReceive(calendarManager.$todayEvents) { _ in refreshComposedPlan() }
-            .onReceive(focusBlockManager.$focusBlocks) { _ in refreshComposedPlan() }
-            .onReceive(scheduleManager.$optimizedSchedule) { _ in refreshComposedPlan() }
+            .onReceive(calendarManager.$todayEvents) { _ in scheduleRefresh() }
+            .onReceive(focusBlockManager.$focusBlocks) { _ in scheduleRefresh() }
+            .onReceive(scheduleManager.$optimizedSchedule) { _ in scheduleRefresh() }
         }
     }
     
@@ -377,7 +375,7 @@ struct OptimalDayCard: View {
     }
 
     private func editableActivityRow(_ activity: ResolvedActivity) -> some View {
-        let isRemovable = activity.status == .locked || activity.status == .conflict
+        let isRemovable = activity.status == .locked || activity.status == .conflict || activity.status == .moved
         let onRemove: (() -> Void)? = isRemovable ? { skipActivityToday(activity) } : nil
 
         return Button(action: {
@@ -433,6 +431,13 @@ struct OptimalDayCard: View {
         return "\(format(startHour, startMinute))-\(format(endHour, endMinute))"
     }
     
+    private func scheduleRefresh() {
+        refreshDebounceTask?.cancel()
+        let task = DispatchWorkItem { refreshComposedPlan() }
+        refreshDebounceTask = task
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: task)
+    }
+
     private func refreshComposedPlan() {
         let events = isTomorrow ? calendarManager.fetchTomorrowEvents() : calendarManager.todayEvents
         let nowForCompose = isTomorrow ? Calendar.current.startOfDay(for: targetDate) : Date()
@@ -464,8 +469,8 @@ struct OptimalDayCard: View {
         HStack(spacing: 12) {
             // Apply to Today button
             Button(action: {
-                snapshotPlanForSheet = composedPlan
-                showingApplyConfirmation = true
+                let snapshot = cachedPlan ?? composedPlan
+                snapshotPlanForSheet = snapshot
                 HapticManager.shared.impact(style: .medium)
             }) {
                 HStack(spacing: 6) {
@@ -549,7 +554,8 @@ private struct ResolvedActivity: Identifiable {
     }
 }
 
-fileprivate struct TodayComposedPlan {
+fileprivate struct TodayComposedPlan: Identifiable {
+    let id = UUID()
     let resolvedActivities: [ResolvedActivity]
     let calendarEvents: [CalendarEventEnvelope]
     let todayFocusBlocks: [FocusBlock]
@@ -1520,14 +1526,15 @@ private struct CalendarEventOverrideSheet: View {
 struct SchedulableActivity: Identifiable {
     let id: UUID
     let templateActivity: SavedOptimizedActivity
+    let resolvedType: OnboardingActivityType?
     let adjustedStartMinute: Int  // The actual minute offset it will be scheduled at today
     let durationMinutes: Int
     let isTimeShifted: Bool     // Whether it was moved from its template time
-    
-    var displayName: String { templateActivity.displayName }
-    var icon: String { templateActivity.icon }
-    var color: Color { templateActivity.color }
-    var focusBlockType: FocusBlockType? { templateActivity.focusBlockType }
+
+    var displayName: String { resolvedType?.displayName ?? templateActivity.displayName }
+    var icon: String { resolvedType?.icon ?? templateActivity.icon }
+    var color: Color { resolvedType?.color ?? templateActivity.color }
+    var focusBlockType: FocusBlockType? { resolvedType?.toFocusBlockType() ?? templateActivity.focusBlockType }
     
     var formattedTimeRange: String {
         let endMinute = (adjustedStartMinute + durationMinutes) % (24 * 60)
@@ -1668,28 +1675,26 @@ struct ApplyTemplateSheet: View {
             currentMinuteOfDay = 0 // All slots are future for tomorrow+
         }
 
-        return composedPlan.resolvedActivities.compactMap { activity -> SchedulableActivity? in
-            // Skip activities with no resolved time slot (truly unschedulable today)
+        let result = composedPlan.resolvedActivities.compactMap { activity -> SchedulableActivity? in
             guard activity.status != .unscheduled else { return nil }
-            // Only activities that can become focus blocks
             guard activity.focusBlockType != nil else { return nil }
-            // Skip fixed life commitments (family, lunch, commute, childcare)
-            guard let actType = activity.templateActivity.type, !actType.isFixed else { return nil }
-            // Need a resolved start time
+            let effectiveType = activity.resolvedType ?? activity.templateActivity.type
+            guard let actType = effectiveType, !actType.isFixed else { return nil }
             guard let startMinute = activity.resolvedStartMinute else { return nil }
-            // Must be in the future
             guard startMinute >= currentMinuteOfDay else { return nil }
-            // Skip if a focus block already covers this slot
             guard !overlapsExistingFocusBlocks(startMinute: startMinute, durationMinutes: activity.durationMinutes) else { return nil }
 
             return SchedulableActivity(
                 id: activity.id,
                 templateActivity: activity.templateActivity,
+                resolvedType: activity.resolvedType,
                 adjustedStartMinute: startMinute,
                 durationMinutes: activity.durationMinutes,
                 isTimeShifted: activity.status == .moved
             )
         }.sorted { $0.adjustedStartMinute < $1.adjustedStartMinute }
+
+        return result
     }
     
     // MARK: - UI Components
@@ -1772,8 +1777,14 @@ struct ApplyTemplateSheet: View {
             guard let blockType = activity.focusBlockType else { continue }
             guard isValidFutureSlot(startMinute: activity.adjustedStartMinute, durationMinutes: activity.durationMinutes) else { continue }
             let signature = blockSignature(type: blockType, startMinute: activity.adjustedStartMinute, durationMinutes: activity.durationMinutes)
-            guard !appliedSignatures.contains(signature) else { continue }
-            guard !matchingBlockAlreadyExists(type: blockType, startMinute: activity.adjustedStartMinute, durationMinutes: activity.durationMinutes) else { continue }
+            guard !appliedSignatures.contains(signature) else {
+                AppLogger.debug("  SKIP \(activity.displayName): duplicate signature '\(signature)'", category: .schedule)
+                continue
+            }
+            guard !matchingBlockAlreadyExists(type: blockType, startMinute: activity.adjustedStartMinute, durationMinutes: activity.durationMinutes) else {
+                AppLogger.debug("  SKIP \(activity.displayName): matchingBlockAlreadyExists at startMin=\(activity.adjustedStartMinute)", category: .schedule)
+                continue
+            }
 
             // Create start time anchored to targetDate using resolved minute precision
             var components = calendar.dateComponents([.year, .month, .day], from: targetDate)

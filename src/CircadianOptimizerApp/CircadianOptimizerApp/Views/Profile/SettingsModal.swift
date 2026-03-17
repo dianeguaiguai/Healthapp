@@ -11,7 +11,6 @@ struct SettingsModal: View {
     let energyScoringEngine: EnergyScoringEngine
     let energyProfileManager: EnergyDataManager
 
-    @ObservedObject var notificationManager = NotificationManager.shared
     @ObservedObject var permissionManager = PermissionManagerV2.shared
     @AppStorage("isDarkMode") private var isDarkMode = false
     @AppStorage("energyDisplayMode") private var energyDisplayMode = true
@@ -19,7 +18,6 @@ struct SettingsModal: View {
     @State private var showingEnergyDebug = false
     @State private var showingHealthKitInfo = false
     @State private var healthKitInfoMode: HealthKitSheetMode = .sleep
-    @State private var showingNotificationSettings = false
     @State private var showingIntermittentFastingSettings = false
     @State private var showingCycleSettings = false
     @State private var showingDebugMenu = false
@@ -74,58 +72,6 @@ struct SettingsModal: View {
                                             Image(systemName: "chevron.right")
                                                 .foregroundColor(.secondary)
                                                 .font(.caption)
-                                        }
-                                    }
-                                }
-                            )
-
-                            // Smart Notifications
-                            SettingsRow(
-                                icon: "bell.fill",
-                                title: "Smart Notifications",
-                                subtitle: permissionManager.getNotificationStatusDescription(),
-                                action: {
-                                    HStack {
-                                        // Status indicator
-                                        if permissionManager.notificationState == .granted {
-                                            // Green circle with checkmark (granted)
-                                            Image(systemName: "checkmark")
-                                                .font(.caption2)
-                                                .fontWeight(.bold)
-                                                .foregroundColor(.white)
-                                                .frame(width: 24, height: 24)
-                                                .background(Color.green)
-                                                .clipShape(Circle())
-
-                                            // Chevron button (when granted)
-                                            Button(action: {
-                                                showingNotificationSettings = true
-                                                HapticManager.shared.impact(style: .light)
-                                            }) {
-                                                Image(systemName: "chevron.right")
-                                                    .foregroundColor(.secondary)
-                                                    .font(.caption)
-                                            }
-                                        } else {
-                                            // Gray circle (not granted)
-                                            Image(systemName: "checkmark")
-                                                .font(.caption2)
-                                                .fontWeight(.bold)
-                                                .foregroundColor(.white)
-                                                .frame(width: 24, height: 24)
-                                                .background(Color.gray)
-                                                .clipShape(Circle())
-
-                                            // Chevron button (when not granted)
-                                            Button(action: {
-                                                AppLogger.info("[PROFILE_SETTINGS] Notification settings requested - redirecting to iOS Settings", category: .permissions)
-                                                permissionManager.openSettings()
-                                                HapticManager.shared.impact(style: .light)
-                                            }) {
-                                                Image(systemName: "chevron.right")
-                                                    .foregroundColor(.secondary)
-                                                    .font(.caption)
-                                            }
                                         }
                                     }
                                 }
@@ -344,9 +290,6 @@ struct SettingsModal: View {
                 }
             }) {
                 HealthKitInfoSheet(healthKitManager: healthKitManager, mode: healthKitInfoMode)
-            }
-            .sheet(isPresented: $showingNotificationSettings) {
-                NotificationSettingsSheet(notificationManager: notificationManager)
             }
             .sheet(isPresented: $showingIntermittentFastingSettings) {
                 IntermittentFastingSettingsView()
