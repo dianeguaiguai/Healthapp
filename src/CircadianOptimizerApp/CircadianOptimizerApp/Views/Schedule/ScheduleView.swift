@@ -563,7 +563,21 @@ struct ScheduleView: View {
             ))
         }
 
-        // TODO: Add tomorrow's calendar events when we have access to future calendar data
+        // Add tomorrow's calendar events (exclude all-day and focus blocks created by our app)
+        let tomorrowEvents = calendarManager.fetchTomorrowEvents().filter { event in
+            !event.isAllDay && !(event.title?.hasPrefix("🎯") == true)
+        }
+        for event in tomorrowEvents {
+            items.append(ScheduleItem(
+                id: event.eventIdentifier ?? UUID().uuidString,
+                title: event.title ?? "Event",
+                startTime: event.startDate,
+                endTime: event.endDate,
+                type: .calendarEvent,
+                icon: "calendar",
+                isActive: false
+            ))
+        }
 
         // Sort by start time
         return items.sorted { $0.startTime < $1.startTime }

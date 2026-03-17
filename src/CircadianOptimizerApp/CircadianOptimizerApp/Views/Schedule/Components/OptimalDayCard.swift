@@ -59,7 +59,8 @@ struct OptimalDayCard: View {
             }) { activity in
                 InlineActivityEditorSheet(
                     activity: activity,
-                    scheduleManager: scheduleManager
+                    scheduleManager: scheduleManager,
+                    targetDate: targetDate
                 )
             }
             .sheet(item: $editingCalendarEvent, onDismiss: {
@@ -389,7 +390,7 @@ struct OptimalDayCard: View {
 
     private func skipActivityToday(_ activity: ResolvedActivity) {
         let registry = TodaySkipRegistry()
-        registry.skip(activity.id, date: Date())
+        registry.skip(activity.id, date: targetDate)
         HapticManager.shared.impact(style: .medium)
         planRefreshToken += 1
     }
@@ -1878,15 +1879,17 @@ struct ApplyTemplateSheet: View {
 
 private struct InlineActivityEditorSheet: View {
     private let activity: ResolvedActivity
+    private let targetDate: Date
     @ObservedObject var scheduleManager: OptimizedScheduleManager
     @Environment(\.dismiss) private var dismiss
-    
+
     @State private var selectedType: OnboardingActivityType = .admin
     @State private var startMinute: Int = 9 * 60
     @State private var durationMinutes: Int = 60
-    
-    init(activity: ResolvedActivity, scheduleManager: OptimizedScheduleManager) {
+
+    init(activity: ResolvedActivity, scheduleManager: OptimizedScheduleManager, targetDate: Date = Date()) {
         self.activity = activity
+        self.targetDate = targetDate
         self._scheduleManager = ObservedObject(wrappedValue: scheduleManager)
     }
     
@@ -1995,7 +1998,7 @@ private struct InlineActivityEditorSheet: View {
         let overrideRegistry = TodayActivityOverrideRegistry()
         overrideRegistry.setOverride(
             activityId: activity.templateActivity.id,
-            date: Date(),
+            date: targetDate,
             override: TodayActivityOverride(
                 typeRawValue: selectedType.rawValue,
                 startMinute: startMinute,
