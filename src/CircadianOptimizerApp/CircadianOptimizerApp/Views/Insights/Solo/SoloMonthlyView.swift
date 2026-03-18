@@ -6,8 +6,11 @@ struct SoloMonthlyView: View {
     @ObservedObject var viewModel: SoloModeViewModel
     @State private var selectedDay: DayData?
     @State private var showAIChat = false
-    @State private var derivedMonthData: MonthData?
-    
+
+    private var derivedMonthData: MonthData? {
+        viewModel.monthlyData.map { MonthData.from(monthlyData: $0) }
+    }
+
     var body: some View {
         let data = derivedMonthData
         ScrollView {
@@ -34,25 +37,8 @@ struct SoloMonthlyView: View {
             AIChatView()
         }
         .onAppear {
-            if derivedMonthData == nil {
-                if let monthlyData = viewModel.monthlyData {
-                    derivedMonthData = MonthData.from(monthlyData: monthlyData)
-                } else {
-                    viewModel.loadCurrentMonthData()
-                }
-            }
-        }
-        .onChange(of: viewModel.monthlyData?.month) { _ in
-            if let monthlyData = viewModel.monthlyData {
-                derivedMonthData = MonthData.from(monthlyData: monthlyData)
-            } else {
-                derivedMonthData = nil
-            }
-        }
-        .onChange(of: viewModel.monthlyDataRefreshTrigger) { _ in
-            // ✅ FIX: Refresh derived data when monthlyData is updated (even if month hasn't changed)
-            if let monthlyData = viewModel.monthlyData {
-                derivedMonthData = MonthData.from(monthlyData: monthlyData)
+            if viewModel.monthlyData == nil {
+                viewModel.loadCurrentMonthData()
             }
         }
     }

@@ -67,11 +67,8 @@ struct SoloModeContainer: View {
                     if viewModel.weekData == nil {
                         viewModel.loadCurrentWeekData()
                     }
-                } else {
-                    if viewModel.monthlyData == nil {
-                        viewModel.loadCurrentMonthData()
-                    }
                 }
+                // Monthly: let SoloMonthlyView.onAppear handle its own loading
             }
         }
     }

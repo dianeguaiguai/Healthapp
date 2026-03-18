@@ -11,7 +11,6 @@ class SoloModeViewModel: ObservableObject {
     @Published var monthlyData: MonthlyData?
     @Published var isLoading: Bool = false
     @Published var errorMessage: String?
-    @Published var monthlyDataRefreshTrigger: UUID = UUID() // Trigger to force view refresh
     
     // MARK: - Dependencies
     private let dataService = SoloModeDataService.shared
@@ -57,8 +56,17 @@ class SoloModeViewModel: ObservableObject {
         NotificationCenter.default.publisher(for: .healthActionsUpdated)
             .debounce(for: .seconds(1), scheduler: DispatchQueue.main)
             .sink { [weak self] _ in
+                guard let self else { return }
                 AppLogger.debug("🟡 [LOGBOOK_DEBUG] healthActionsUpdated received → loadCurrentWeekData()", category: .energy)
-                self?.loadCurrentWeekData()
+                self.loadCurrentWeekData()
+                // Mirror weekly behavior: also refresh monthly if currently loaded
+                if self.monthlyData != nil {
+                    if let currentMonth = self.monthlyData?.month {
+                        let key = self.monthKey(for: currentMonth)
+                        self.invalidateMonthlyCache(monthKey: key)
+                    }
+                    self.loadCurrentMonthData()
+                }
             }
             .store(in: &cancellables)
     }
@@ -128,7 +136,6 @@ class SoloModeViewModel: ObservableObject {
                 await MainActor.run {
                     self.monthlyData = cached.data
                     self.isLoading = false
-                    self.monthlyDataRefreshTrigger = UUID()
                     AppLogger.info("📊 [MONTHLY_CACHE] Loaded cached data for \(monthKey) (instant)", category: .energy)
                 }
                 
@@ -182,9 +189,7 @@ class SoloModeViewModel: ObservableObject {
             await MainActor.run {
                 self.monthlyData = monthlyData
                 self.isLoading = false
-                // ✅ FIX: Trigger view refresh when data is loaded
-                self.monthlyDataRefreshTrigger = UUID()
-                
+
                 // Store in cache
                 self.monthlyDataCache[monthKey] = (
                     data: monthlyData,
@@ -408,9 +413,7 @@ class SoloModeViewModel: ObservableObject {
                 
                 await MainActor.run {
                     self.monthlyData = refreshedData
-                    // ✅ FIX: Trigger view refresh by updating refresh trigger
-                    self.monthlyDataRefreshTrigger = UUID()
-                    
+
                     // Update cache with fresh data
                     self.monthlyDataCache[monthKey] = (
                         data: refreshedData,
