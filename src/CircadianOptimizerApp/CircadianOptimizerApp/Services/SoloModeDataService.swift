@@ -971,7 +971,7 @@ class SoloModeDataService {
         let monthlyAverage = weeks.isEmpty ? 0.0 : weeks.map { $0.weekAverage }.reduce(0, +) / Double(weeks.count)
         let totalActions = weeks.flatMap { $0.days }.map { $0.totalActions }.reduce(0, +)
         let bestWeek = weeks.max(by: { $0.weekAverage < $1.weekAverage })
-        
+
         return MonthlyData(
             month: monthStart,
             weeks: weeks,

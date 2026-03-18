@@ -182,7 +182,7 @@ class SoloModeViewModel: ObservableObject {
             // ✅ FIX: Load data immediately - it should be in local storage after first sync
             // Data is persisted in HistoricalEnergyScoreManager, so it should be available
             let monthlyData = await self.dataService.getMonthlyData(month: month)
-            
+
             // Get latest score timestamp for cache invalidation tracking
             let latestScoreTimestamp = HistoricalEnergyScoreManager.shared.getLatestScoreTimestamp()
             

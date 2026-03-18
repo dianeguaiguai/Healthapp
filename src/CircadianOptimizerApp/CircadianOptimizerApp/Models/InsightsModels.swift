@@ -384,8 +384,9 @@ struct MonthData {
         }
         
         // Create a dictionary of day data by date
-        let dayDataByDate = Dictionary(uniqueKeysWithValues: monthlyData.weeks.flatMap { $0.days }.map { (calendar.startOfDay(for: $0.date), $0) })
-        
+        let allDaysFlat = monthlyData.weeks.flatMap { $0.days }
+        let dayDataByDate = Dictionary(uniqueKeysWithValues: allDaysFlat.map { (calendar.startOfDay(for: $0.date), $0) })
+
         // Add days for the month
         for day in range {
             guard let date = calendar.date(byAdding: .day, value: day - 1, to: firstDay) else { continue }
@@ -393,32 +394,13 @@ struct MonthData {
             let dayData = dayDataByDate[dayStart]
             
             let isToday = calendar.isDate(date, inSameDayAs: today)
-            
-            // ✅ FIX: Only show days with actual stored scores in iCloud, not recalculated fallback values
-            // Check if this date has stored scores before including it
-            let hasStoredScores = !HistoricalEnergyScoreManager.shared.getScores(for: dayStart).isEmpty
-            
-            #if DEBUG
-            if !hasStoredScores && dayStart <= today {
-                let dateFormatter = DateFormatter()
-                dateFormatter.dateFormat = "yyyy-MM-dd"
-                dateFormatter.timeZone = TimeZone.current
-                let dateKey = dateFormatter.string(from: dayStart)
-                // Only log for dates that should have data (past dates, not future)
-                AppLogger.debug("📊 [MONTHLY] No stored scores for \(dateKey) (day \(day))", category: .energy)
-            }
-            #endif
-            
-            // ✅ FIX: Show all days with data, regardless of onboarding date
-            // User wants to see all health score metrics since app's first installation
-            // The onboarding filter was preventing historical data from showing
+
+            // Trust dayDataByDate — it was already validated by getWeekData at load time.
+            // Do NOT re-check HistoricalEnergyScoreManager here: cleanup may have run since
+            // the data was loaded (time-of-check vs time-of-use race).
             let finalDayData: DayData?
-            if !hasStoredScores {
-                // No stored scores in iCloud - don't show this day (it would be fake fallback data)
-                finalDayData = nil
-            } else if let onboardingStart = onboardingStart, dayStart < onboardingStart {
-                // Date is before onboarding, but we still want to show data if it exists
-                // Only filter out if there's no actual data
+            if let onboardingStart = onboardingStart, dayStart < onboardingStart {
+                // Only show pre-onboarding days if they have actual energy data
                 if let dayData = dayData, !dayData.energyData.isEmpty {
                     finalDayData = dayData
                 } else {
@@ -427,7 +409,7 @@ struct MonthData {
             } else {
                 finalDayData = dayData
             }
-            
+
             calendarDays.append(CalendarDay(dayNumber: day, dayData: finalDayData, isToday: isToday))
         }
         
