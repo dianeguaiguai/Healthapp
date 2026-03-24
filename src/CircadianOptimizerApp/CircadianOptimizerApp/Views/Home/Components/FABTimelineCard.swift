@@ -31,6 +31,7 @@ struct FABTimelineCard: View {
     @State private var cachedWaterProgress: Double = 0.0
     @State private var lastMonitoringState: Bool = false
     @State private var mealTrackingKey: String = "" // Track meals for onChange
+    @State private var focusBlockRefreshToken = 0
     
     var body: some View {
         HStack(spacing: 12) {
@@ -265,9 +266,8 @@ struct FABTimelineCard: View {
             // Force view update when exercise duration changes
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("FocusBlocksChanged"))) { _ in
-            // ✅ Refresh focus block FAB when blocks change
-            if type == .focus {
-                // Trigger view update
+            if type == .focus || type == .recovery {
+                focusBlockRefreshToken += 1
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .energyStateUpdated)) { _ in

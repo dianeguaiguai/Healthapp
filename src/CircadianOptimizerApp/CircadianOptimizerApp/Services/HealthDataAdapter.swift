@@ -7,7 +7,7 @@ class HealthDataAdapter {
     static let shared = HealthDataAdapter()
     
     private init() {}
-    
+
     /// Generate HealthData from all managers for today
     /// - Parameter filterSleepForChart: If true, only shows today's sleep hours (0:00-24:00) for chart visualization.
     ///                                  If false, shows full last night sleep (e.g., 11 PM yesterday to 7 AM today) for FAB timeline.
@@ -49,7 +49,7 @@ class HealthDataAdapter {
         // ✅ FIX: Use getActions() to access metadata
         let cloudKitActions = historicalManager.getActions(for: today)
         let waterActions = cloudKitActions.filter { $0.type == .water }
-        
+
         // ✅ FIX: Read actual amount from metadata instead of estimating
         for action in waterActions {
             let hour = action.hour // HistoricalHealthAction uses hour, not time
@@ -64,20 +64,20 @@ class HealthDataAdapter {
                 }
             }
         }
-        
+
         // ✅ FIX: Only add manager data that doesn't already exist in CloudKit
         // Check each manager log against CloudKit actions by timestamp (within 1 minute tolerance)
         let todayLogs = hydrationManager.hydrationLogs.filter { log in
             calendar.isDate(log.timestamp, inSameDayAs: today)
         }
-        
+
         var newManagerTotal = 0
         for log in todayLogs {
             // Check if this log already exists in CloudKit (within 1 minute tolerance)
             let logExistsInCloudKit = waterActions.contains { cloudKitAction in
                 abs(cloudKitAction.timestamp.timeIntervalSince(log.timestamp)) < 60.0 // 1 minute tolerance
             }
-            
+
             if !logExistsInCloudKit {
                 // This is a new log not yet in CloudKit - add it
                 let hour = calendar.component(.hour, from: log.timestamp)
@@ -85,7 +85,7 @@ class HealthDataAdapter {
                 newManagerTotal += log.amount
             }
         }
-        
+
         // Log merge result
         let cloudKitTotal = waterActions.reduce(0) { total, action in
             if let metadata = action.metadata,
@@ -116,7 +116,7 @@ class HealthDataAdapter {
         let historicalManager = HistoricalHealthDataManager.shared
         let cloudKitActions = historicalManager.getHealthActions(for: today)
         let mealActions = cloudKitActions.filter { $0.type == .meals }
-        
+
         // Add CloudKit meal actions to hourly array
         for action in mealActions {
             let hour = Int(action.time)
@@ -124,20 +124,20 @@ class HealthDataAdapter {
                 hourlyData[hour] += 1
             }
         }
-        
+
         // ✅ FIX: Only add manager data that doesn't already exist in CloudKit
         // Check each manager meal against CloudKit actions by timestamp (within 1 minute tolerance)
         let todayMeals = mealTrackingManager.todaysMeals.filter { meal in
             calendar.isDate(meal.timestamp, inSameDayAs: today)
         }
-        
+
         var newManagerCount = 0
         for meal in todayMeals {
             // Check if this meal already exists in CloudKit (within 1 minute tolerance)
             let mealExistsInCloudKit = mealActions.contains { cloudKitAction in
                 abs(cloudKitAction.timestamp.timeIntervalSince(meal.timestamp)) < 60.0 // 1 minute tolerance
             }
-            
+
             if !mealExistsInCloudKit {
                 // This is a new meal not yet in CloudKit - add it
                 let hour = calendar.component(.hour, from: meal.timestamp)
@@ -145,7 +145,7 @@ class HealthDataAdapter {
                 newManagerCount += 1
             }
         }
-        
+
         // Log merge result
         let cloudKitCount = mealActions.count
         if cloudKitCount > 0 || newManagerCount > 0 {
@@ -168,7 +168,7 @@ class HealthDataAdapter {
         let historicalManager = HistoricalHealthDataManager.shared
         let cloudKitActions = historicalManager.getHealthActions(for: today)
         let coffeeActions = cloudKitActions.filter { $0.type == .coffee }
-        
+
         // Add CloudKit coffee actions to hourly array
         for action in coffeeActions {
             let hour = Int(action.time)
@@ -176,18 +176,18 @@ class HealthDataAdapter {
                 hourlyData[hour] += 1
             }
         }
-        
+
         // ✅ FIX: Only add manager data that doesn't already exist in CloudKit
         // Check each manager coffee log against CloudKit actions by timestamp (within 1 minute tolerance)
         let todayLogs = coffeeManager.getCoffeeLogs(for: today)
-        
+
         var newManagerCount = 0
         for log in todayLogs {
             // Check if this coffee log already exists in CloudKit (within 1 minute tolerance)
             let logExistsInCloudKit = coffeeActions.contains { cloudKitAction in
                 abs(cloudKitAction.timestamp.timeIntervalSince(log.timestamp)) < 60.0 // 1 minute tolerance
             }
-            
+
             if !logExistsInCloudKit {
                 // This is a new coffee log not yet in CloudKit - add it
                 let hour = calendar.component(.hour, from: log.timestamp)
@@ -195,7 +195,7 @@ class HealthDataAdapter {
                 newManagerCount += 1
             }
         }
-        
+
         // Log merge result
         let cloudKitCount = coffeeActions.count
         if cloudKitCount > 0 || newManagerCount > 0 {

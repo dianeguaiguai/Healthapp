@@ -11,6 +11,7 @@ struct FABSectionView: View {
     private let healthDataRefreshInterval: TimeInterval = 300 // 5 minutes
     @Environment(\.isTabVisible) private var isTabVisible
     @State private var pendingHealthUpdate = false
+    @State private var pendingHealthUpdateToken: UUID? = nil
 
     let onFABClick: (ActionType) -> Void
     var onMealLogTapped: (() -> Void)? = nil
@@ -126,19 +127,23 @@ struct FABSectionView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("RecoverySessionStarted"))) { _ in
             guard isTabVisible else { pendingHealthUpdate = true; return }
-            updateHealthData()
-            lastHealthDataRefresh = Date()
+            scheduleHealthUpdate()
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("RecoverySessionCompleted"))) { _ in
             guard isTabVisible else { pendingHealthUpdate = true; return }
-            updateHealthData()
-            lastHealthDataRefresh = Date()
+            scheduleHealthUpdate()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("FocusBlocksChanged"))) { _ in
+            guard isTabVisible else { pendingHealthUpdate = true; return }
+            scheduleHealthUpdate()
         }
         .onReceive(NotificationCenter.default.publisher(for: .energyStateUpdated)) { _ in
             guard isTabVisible else { pendingHealthUpdate = true; return }
-            // Refresh when energy state changes (meal logged, coffee, exercise, etc.)
-            updateHealthData()
-            lastHealthDataRefresh = Date()
+            scheduleHealthUpdate()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .healthActionsUpdated)) { _ in
+            guard isTabVisible else { pendingHealthUpdate = true; return }
+            scheduleHealthUpdate()
         }
         .onChange(of: isTabVisible) { _, newValue in
             AppLogger.debug("[TAB_TRANSITION] FABSectionView.isTabVisible → \(newValue) | pendingHealthUpdate=\(pendingHealthUpdate)", category: .performance)
@@ -154,6 +159,16 @@ struct FABSectionView: View {
         let formatter = DateFormatter()
         formatter.timeStyle = .short
         return formatter.string(from: currentTime)
+    }
+
+    private func scheduleHealthUpdate() {
+        let token = UUID()
+        pendingHealthUpdateToken = token
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            guard pendingHealthUpdateToken == token else { return }
+            updateHealthData()
+            lastHealthDataRefresh = Date()
+        }
     }
 
     private func updateHealthData() {

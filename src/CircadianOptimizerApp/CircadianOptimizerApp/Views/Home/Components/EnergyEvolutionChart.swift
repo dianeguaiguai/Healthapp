@@ -21,7 +21,7 @@ struct EnergyEvolutionChart: View {
     @State private var loadTaskInProgress = false
     @Environment(\.isTabVisible) private var isTabVisible
     @State private var pendingReload = false
-    
+
     // Y-axis range: 0% - 120% (7.2 anchor: 100% = Realistic Perfect Day, 100-120% = elite zone)
     private let minPercentage: Int = 0
     private let maxPercentage: Int = 120
@@ -85,6 +85,9 @@ struct EnergyEvolutionChart: View {
             scheduleReload()
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("RecoverySessionCompleted"))) { _ in
+            scheduleReload()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("FocusBlocksChanged"))) { _ in
             scheduleReload()
         }
         .onReceive(NotificationCenter.default.publisher(for: .timezoneDidChange)) { notification in

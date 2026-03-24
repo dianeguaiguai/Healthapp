@@ -153,7 +153,7 @@ class SoloModeDataService {
             let historicalManager = HistoricalHealthDataManager.shared
             let cloudKitActions = historicalManager.getActions(for: dayStart)
             let cloudKitWaterActions = cloudKitActions.filter { $0.type == .water }
-            
+
             // ✅ FIX: Read actual amount from CloudKit metadata
             var cloudKitWater = 0
             for action in cloudKitWaterActions {
@@ -166,25 +166,25 @@ class SoloModeDataService {
                     cloudKitWater += 250
                 }
             }
-            
+
             // Check manager for logs that don't exist in CloudKit actions (timestamp matching)
             let hydrationLogs = HydrationManager.shared.hydrationLogs.filter { log in
                 log.timestamp >= dayStart && log.timestamp < dayEnd
             }
-            
+
             var newManagerWater = 0
             for log in hydrationLogs {
                 // Check if this log already exists in CloudKit actions (within 1 minute tolerance)
                 let logExistsInCloudKit = cloudKitWaterActions.contains { cloudKitAction in
                     abs(cloudKitAction.timestamp.timeIntervalSince(log.timestamp)) < 60.0 // 1 minute tolerance
                 }
-                
+
                 if !logExistsInCloudKit {
                     // This is a new log not yet in CloudKit - add its actual amount
                     newManagerWater += log.amount
                 }
             }
-            
+
             waterCount = cloudKitWater + newManagerWater
             AppLogger.debug("🔍 [SoloModeDataService] Merged water for today: \(cloudKitWater)ml CloudKit + \(newManagerWater)ml manager (new) = \(waterCount)ml total", category: .energy)
         }
@@ -201,7 +201,7 @@ class SoloModeDataService {
             // But we need to check timestamp-level to avoid double-counting
             let mealActions = actions.filter { $0.type == .meals }
             let cloudKitMeals = mealActions.count
-            
+
             // Check manager for meals that don't exist in CloudKit actions (timestamp matching)
             do {
                 let meals = try await MealDataService.shared.getMeals(for: date)
@@ -211,13 +211,13 @@ class SoloModeDataService {
                     let mealExistsInCloudKit = mealActions.contains { action in
                         abs(action.timestamp.timeIntervalSince(meal.timestamp)) < 60.0 // 1 minute tolerance
                     }
-                    
+
                     if !mealExistsInCloudKit {
                         // This is a new meal not yet in CloudKit
                         newManagerMeals += 1
                     }
                 }
-                
+
                 mealCount = cloudKitMeals + newManagerMeals
                 AppLogger.debug("🔍 [SoloModeDataService] Merged meals for today: \(cloudKitMeals) CloudKit + \(newManagerMeals) manager (new) = \(mealCount) total", category: .energy)
             } catch {

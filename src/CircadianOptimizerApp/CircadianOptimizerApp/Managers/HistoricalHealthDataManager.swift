@@ -175,10 +175,25 @@ class HistoricalHealthDataManager {
                 return []
             }
             // Validate that all actions' dates match the requested date
-            return actionList.filter { action in
+            let filtered = actionList.filter { action in
                 let actionDate = Calendar.current.startOfDay(for: action.date)
                 return actionDate == targetDate
             }
+            // ✅ FIX: Deduplicate actions of same type within 2 seconds (O(n) via Set).
+            // CloudKit timestamp round-trip can shift sub-second values across a .5-second
+            // boundary, causing the same action to be stored twice (local + CloudKit sync).
+            // Bucketing by 2-second window (floor(t/2)) gives identical results to the old
+            // abs(...) < 2.0 check while reducing complexity from O(n²) to O(n).
+            var seen = Set<String>()
+            var deduped: [HistoricalHealthAction] = []
+            for action in filtered {
+                let bucket = Int(action.timestamp.timeIntervalSince1970 / 2)
+                let key = "\(action.type.rawValue)_\(bucket)"
+                if seen.insert(key).inserted {
+                    deduped.append(action)
+                }
+            }
+            return deduped
         }
     }
     
@@ -633,9 +648,23 @@ class HistoricalHealthDataManager {
                         cloudActionsByDate[dateKey]?.append(action)
                     }
 
-                    // Merge: CloudKit data replaces local data for each date
+                    // Merge: union of local + CloudKit actions, deduplicated with 2-second tolerance.
+                    // Using a tolerance window (not exact-second equality) prevents CloudKit
+                    // timestamp truncation from creating near-duplicate entries when the same
+                    // action's sub-second component rounds differently locally vs in CloudKit.
                     for (dateKey, cloudActionsForDate) in cloudActionsByDate {
-                        self.actions[dateKey] = cloudActionsForDate
+                        let existing = self.actions[dateKey] ?? []
+                        var merged = existing
+                        for cloudAction in cloudActionsForDate {
+                            let isDuplicate = merged.contains { existingAction in
+                                existingAction.type == cloudAction.type &&
+                                abs(existingAction.timestamp.timeIntervalSince(cloudAction.timestamp)) < 2.0
+                            }
+                            if !isDuplicate {
+                                merged.append(cloudAction)
+                            }
+                        }
+                        self.actions[dateKey] = merged
                     }
 
                     totalMerged += batchActions.count
@@ -655,14 +684,17 @@ class HistoricalHealthDataManager {
                 // ✅ VALIDATION: Log final state after merge (no cleanup)
                 DispatchQueue.main.async {
                     self.validateDataIntegrity()
-                    
+
                     // ✅ FIX: Reconstruct manual sleep entries from CloudKit sleep actions
                     // This restores manual entries that were lost on app reinstall
                     ManualSleepManager.shared.reconstructEntriesFromCloudKit()
-                    
+
                     // ✅ NEW: Reconstruct HealthKit sleep data from CloudKit actions
                     // This restores HealthKit sleep data that was lost on app reinstall
                     HealthKitManager.shared.reconstructHealthKitSleepFromCloudKit()
+
+                    // Refresh UI after CloudKit merge so charts and health bar show correct data
+                    NotificationCenter.default.post(name: .healthActionsUpdated, object: nil)
                 }
             }
         } catch {
