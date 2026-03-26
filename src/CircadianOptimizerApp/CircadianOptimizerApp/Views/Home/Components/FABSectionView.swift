@@ -146,7 +146,6 @@ struct FABSectionView: View {
             scheduleHealthUpdate()
         }
         .onChange(of: isTabVisible) { _, newValue in
-            AppLogger.debug("[TAB_TRANSITION] FABSectionView.isTabVisible → \(newValue) | pendingHealthUpdate=\(pendingHealthUpdate)", category: .performance)
             if newValue && pendingHealthUpdate {
                 pendingHealthUpdate = false
                 updateHealthData()
@@ -172,6 +171,7 @@ struct FABSectionView: View {
     }
 
     private func updateHealthData() {
+        AppLogger.debug("[SYNC_DIAG] FABSectionView.updateHealthData() called", category: .energy)
         healthData = HealthDataAdapter.shared.generateTodayHealthData(
             recoveryTrackingService: recoveryTrackingService,
             focusBlockManager: focusBlockManager

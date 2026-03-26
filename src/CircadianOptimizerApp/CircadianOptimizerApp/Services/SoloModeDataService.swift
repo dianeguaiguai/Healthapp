@@ -66,7 +66,7 @@ class SoloModeDataService {
                     dateFormatter.dateFormat = "yyyy-MM-dd"
                     dateFormatter.timeZone = TimeZone.current
                     let dateKey = dateFormatter.string(from: dayStart)
-                    AppLogger.debug("⚠️ [WEEKLY] Filtering out \(dateKey) from monthly view - no stored scores in iCloud", category: .energy)
+                    AppLogger.debug("[SYNC_DIAG] getWeekData: filtered out \(dateKey) (monthly) — no stored scores", category: .energy)
                 }
             } else {
                 // For weekly view: only include if it has stored scores AND (real data or today)
@@ -75,12 +75,6 @@ class SoloModeDataService {
                 
                 if hasStoredScores && (hasRealEnergyData || isToday) {
                     days.append(dayData)
-                } else if !hasStoredScores {
-                    let dateFormatter = DateFormatter()
-                    dateFormatter.dateFormat = "yyyy-MM-dd"
-                    dateFormatter.timeZone = TimeZone.current
-                    let dateKey = dateFormatter.string(from: dayStart)
-                    AppLogger.debug("⚠️ [WEEKLY] Filtering out \(dateKey) from weekly view - no stored scores in iCloud", category: .energy)
                 }
             }
         }
@@ -202,28 +196,24 @@ class SoloModeDataService {
             let mealActions = actions.filter { $0.type == .meals }
             let cloudKitMeals = mealActions.count
 
-            // Check manager for meals that don't exist in CloudKit actions (timestamp matching)
-            do {
-                let meals = try await MealDataService.shared.getMeals(for: date)
-                var newManagerMeals = 0
-                for meal in meals {
-                    // Check if this meal already exists in CloudKit actions (within 1 minute tolerance)
-                    let mealExistsInCloudKit = mealActions.contains { action in
-                        abs(action.timestamp.timeIntervalSince(meal.timestamp)) < 60.0 // 1 minute tolerance
-                    }
-
-                    if !mealExistsInCloudKit {
-                        // This is a new meal not yet in CloudKit
-                        newManagerMeals += 1
-                    }
+            // Use MealTrackingManager (same source as home tab's HealthDataAdapter)
+            // to ensure consistent meal counts across tabs
+            let todayMeals = await MainActor.run {
+                MealTrackingManager.shared.todaysMeals.filter { meal in
+                    calendar.isDate(meal.timestamp, inSameDayAs: date)
                 }
-
-                mealCount = cloudKitMeals + newManagerMeals
-                AppLogger.debug("🔍 [SoloModeDataService] Merged meals for today: \(cloudKitMeals) CloudKit + \(newManagerMeals) manager (new) = \(mealCount) total", category: .energy)
-            } catch {
-                mealCount = cloudKitMeals
-                AppLogger.debug("🔍 [SoloModeDataService] MealDataService failed, using CloudKit only = \(mealCount)", category: .energy)
             }
+            var newManagerMeals = 0
+            for meal in todayMeals {
+                let mealExistsInCloudKit = mealActions.contains { action in
+                    abs(action.timestamp.timeIntervalSince(meal.timestamp)) < 60.0
+                }
+                if !mealExistsInCloudKit {
+                    newManagerMeals += 1
+                }
+            }
+
+            mealCount = cloudKitMeals + newManagerMeals
         }
 
         // Exercise: Use CloudKit actions if available, fallback to ExerciseTrackingManager for today
@@ -414,62 +404,25 @@ class SoloModeDataService {
     private func getHealthActions(for date: Date) async -> [HealthAction] {
         let dayStart = calendar.startOfDay(for: date)
         let isToday = calendar.isDate(date, inSameDayAs: Date())
-        AppLogger.debug("🟠 [LOGBOOK_DEBUG] getHealthActions called isToday=\(isToday)", category: .energy)
 
-        // Create date key for debug logging
-        let dateFormatter = DateFormatter()
-        dateFormatter.dateFormat = "yyyy-MM-dd"
-        dateFormatter.timeZone = TimeZone.current
-        let dateKey = dateFormatter.string(from: dayStart)
-
-        // ✅ FIX: Check CloudKit stored actions for BOTH today and historical dates
-        // This ensures we preserve water, recovery, focus blocks that were stored in CloudKit
         let storedActions = HistoricalHealthDataManager.shared.getHealthActions(for: date)
         
         if !storedActions.isEmpty {
-            // ✅ Enhanced debug logging to track action diversity
-            let actionTypes = Set(storedActions.map { $0.type.rawValue }).sorted()
-            let typeCounts = Dictionary(grouping: storedActions, by: { $0.type.rawValue }).mapValues { $0.count }
-            AppLogger.debug("🔍 [SoloModeDataService] Found \(storedActions.count) stored CloudKit actions for \(dateKey) (isToday: \(isToday))", category: .energy)
-            AppLogger.debug("🔍 [SoloModeDataService] - Types: \(actionTypes.joined(separator: ", "))", category: .energy)
-            AppLogger.debug("🔍 [SoloModeDataService] - Counts: \(typeCounts)", category: .energy)
-
-            // ✅ Check for missing common action types
-            let expectedTypes: Set<String> = ["water", "meals", "coffee", "sleep"]
-            let missingTypes = expectedTypes.subtracting(Set(actionTypes))
-            if !missingTypes.isEmpty {
-                AppLogger.warning("🔍 [SoloModeDataService] Missing expected action types for \(dateKey): \(missingTypes.sorted())", category: .energy)
-            }
-
             if isToday {
-                // ✅ FIX: For today, merge CloudKit data with manager data
-                // This preserves CloudKit data (water, recovery, focus) while allowing new entries from managers
-                AppLogger.debug("🔍 [SoloModeDataService] Today has CloudKit data - merging with manager data", category: .energy)
                 let mergedActions = await mergeCloudKitWithManagerActions(cloudKitActions: storedActions, for: date)
-                AppLogger.debug("🟠 [LOGBOOK_DEBUG] getHealthActions returning \(mergedActions.count) merged actions for today", category: .energy)
                 return mergedActions.sorted { $0.time < $1.time }
             } else {
-                // Historical: use CloudKit data directly
-                AppLogger.debug("🔍 [SoloModeDataService] Using stored CloudKit actions (complete set)", category: .energy)
-                AppLogger.debug("🟠 [LOGBOOK_DEBUG] getHealthActions returning \(storedActions.count) stored actions for historical date", category: .energy)
                 return storedActions.sorted { $0.time < $1.time }
             }
-        } else {
-            AppLogger.debug("🔍 [SoloModeDataService] No stored CloudKit actions found for \(dateKey), will use managers", category: .energy)
         }
         
         var actions: [HealthAction] = []
         
-        // Use HealthDataAdapter to get all health data (matching EnergyEvolutionChart)
         let healthData: HealthData
         if isToday {
-            // For today, use HealthDataAdapter with focus and recovery managers
-            // Create new instances (they're not singletons)
-            let recoveryTrackingService = RecoveryTrackingService()
-            let focusBlockManager = FocusBlockManager()
             healthData = HealthDataAdapter.shared.generateTodayHealthData(
-                recoveryTrackingService: recoveryTrackingService,
-                focusBlockManager: focusBlockManager,
+                recoveryTrackingService: nil,
+                focusBlockManager: nil,
                 filterSleepForChart: true
             )
         } else {
@@ -554,16 +507,15 @@ class SoloModeDataService {
         // Get actions from managers (current state)
         var managerActions: [HealthAction] = []
         
-        // Use HealthDataAdapter to get all health data
-        let recoveryTrackingService = RecoveryTrackingService()
-        let focusBlockManager = FocusBlockManager()
+        // Recovery/focus data is already in CloudKit (storeAction stores them immediately),
+        // so we only need HealthDataAdapter for water/meals/coffee/exercise/sleep/light.
+        // Passing nil avoids creating throwaway service instances that could hold stale state.
         let healthData = HealthDataAdapter.shared.generateTodayHealthData(
-            recoveryTrackingService: recoveryTrackingService,
-            focusBlockManager: focusBlockManager,
+            recoveryTrackingService: nil,
+            focusBlockManager: nil,
             filterSleepForChart: true
         )
         
-        // Convert hourly arrays to HealthAction objects
         for hour in 0..<24 {
             if healthData.water[hour] > 0 {
                 managerActions.append(HealthAction(type: .water, time: Double(hour) + 0.5, timestamp: calendar.date(bySettingHour: hour, minute: 30, second: 0, of: dayStart) ?? dayStart))
@@ -583,12 +535,6 @@ class SoloModeDataService {
             }
             if shouldShowLightAtHour(hour: hour, date: date, healthData: healthData) {
                 managerActions.append(HealthAction(type: .light, time: Double(hour) + 0.5, timestamp: calendar.date(bySettingHour: hour, minute: 30, second: 0, of: dayStart) ?? dayStart))
-            }
-            if shouldShowRecoveryAtHour(hour: hour, date: date, healthData: healthData) {
-                managerActions.append(HealthAction(type: .recovery, time: Double(hour) + 0.5, timestamp: calendar.date(bySettingHour: hour, minute: 30, second: 0, of: dayStart) ?? dayStart))
-            }
-            if healthData.focus[hour] > 0 {
-                managerActions.append(HealthAction(type: .focus, time: Double(hour) + 0.5, timestamp: calendar.date(bySettingHour: hour, minute: 30, second: 0, of: dayStart) ?? dayStart))
             }
         }
         

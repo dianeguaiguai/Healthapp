@@ -175,43 +175,42 @@ class FocusBlockManager: ObservableObject {
         }
     }
     
-    /// Update CloudKit for blocks that completed naturally (reached their end time without being manually stopped)
-    /// This ensures CloudKit has the actual duration instead of just the planned duration
+    /// Update CloudKit for blocks that completed naturally (reached their end time without being manually stopped).
+    /// Only stores if no matching action already exists, preventing redundant writes and notification storms
+    /// when throwaway FocusBlockManager instances are created (e.g., in DailyDetailCard).
     private func updateCompletedBlocksInCloudKit() {
         let now = Date()
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: now)
-        
-        // Check all blocks that have completed but haven't been updated in CloudKit
+        let historicalManager = HistoricalHealthDataManager.shared
+
         for block in focusBlocks {
-            // Block is completed (past its end time) but has no actualDuration (completed naturally)
-            // Only check blocks from today or recent days (within last 7 days)
             let blockDay = calendar.startOfDay(for: block.startTime)
             let daysSinceBlock = calendar.dateComponents([.day], from: blockDay, to: today).day ?? 0
-            
-            if daysSinceBlock <= 7 &&
-               now > block.endTime && 
-               block.actualDuration == nil {
-                
-                // Calculate actual duration (from start to end time)
-                let actualDuration = block.endTime.timeIntervalSince(block.startTime)
-                let actualDurationMinutes = Int(actualDuration / 60)
-                
-                // Update CloudKit with actual duration
-                if block.type == .recovery {
-                    HistoricalHealthDataManager.shared.storeRecoveryAction(
-                        date: block.startTime,
-                        duration: actualDurationMinutes
-                    )
-                    AppLogger.debug("[FocusBlockManager] ✅ Updated naturally completed recovery block in CloudKit: \(actualDurationMinutes)min", category: .focusBlock)
-                } else if block.type != .exercise {
-                    HistoricalHealthDataManager.shared.storeFocusAction(
-                        date: block.startTime,
-                        duration: actualDurationMinutes
-                    )
-                    AppLogger.debug("[FocusBlockManager] ✅ Updated naturally completed focus block in CloudKit: \(actualDurationMinutes)min", category: .focusBlock)
-                }
+
+            guard daysSinceBlock <= 7,
+                  now > block.endTime,
+                  block.actualDuration == nil else { continue }
+
+            let actionType: HealthActionType = block.type == .recovery ? .recovery : .focus
+            guard block.type != .exercise else { continue }
+
+            let existing = historicalManager.getActions(for: block.startTime)
+            let alreadyStored = existing.contains { action in
+                action.type == actionType &&
+                abs(action.timestamp.timeIntervalSince(block.startTime)) < 60.0
             }
+            guard !alreadyStored else { continue }
+
+            let actualDuration = block.endTime.timeIntervalSince(block.startTime)
+            let actualDurationMinutes = Int(actualDuration / 60)
+
+            if block.type == .recovery {
+                historicalManager.storeRecoveryAction(date: block.startTime, duration: actualDurationMinutes)
+            } else {
+                historicalManager.storeFocusAction(date: block.startTime, duration: actualDurationMinutes)
+            }
+            AppLogger.debug("[FocusBlockManager] Stored naturally completed \(actionType) block: \(actualDurationMinutes)min", category: .focusBlock)
         }
     }
 

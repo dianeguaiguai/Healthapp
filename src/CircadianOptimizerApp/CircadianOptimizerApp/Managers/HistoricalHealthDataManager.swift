@@ -49,21 +49,7 @@ class HistoricalHealthDataManager {
     private var actions: [String: [HistoricalHealthAction]] = [:] // [dateKey: [actions]]
     private let queue = DispatchQueue(label: "com.circadianoptimizer.historicalHealthData", attributes: .concurrent)
     private let cloudKitService = CloudKitService.shared
-
-    // ✅ Cleanup suppression flag to prevent data loss during recovery operations
-    private var cleanupSuppressed = false
-
-    /// Temporarily suppress cleanup during data recovery operations
-    private func suppressCleanup() {
-        cleanupSuppressed = true
-        AppLogger.info("🔍 [HISTORICAL] Health actions cleanup suppressed during data recovery", category: .energy)
-    }
-
-    /// Re-enable cleanup after data recovery operations complete
-    private func resumeCleanup() {
-        cleanupSuppressed = false
-        AppLogger.info("🔍 [HISTORICAL] Health actions cleanup resumed after data recovery", category: .energy)
-    }
+    private var lastCleanupDate: Date = .distantPast
 
     private init() {
         loadActions()
@@ -89,16 +75,9 @@ class HistoricalHealthDataManager {
             self.actions[dateKey]?.append(action)
 
             // Keep only last 90 days (longer than energy scores for AI insights)
-            if !self.cleanupSuppressed {
-                self.cleanupOldActions()
-            } else {
-                AppLogger.debug("🔍 [HISTORICAL] Skipping cleanup for storeAction - suppressed during recovery", category: .energy)
-            }
-
-            // Save to persistence
+            self.cleanupOldActions()
             self.saveActions()
             
-            // Sync to CloudKit in background
             Task {
                 do {
                     try await self.cloudKitService.saveHistoricalHealthAction(action)
@@ -107,13 +86,9 @@ class HistoricalHealthDataManager {
                 }
             }
 
-            // DEBUG: confirm action was stored — did anything trigger a UI refresh?
-            let totalForDate = self.actions[dateKey]?.count ?? 0
-            AppLogger.debug("🔴 [LOGBOOK_DEBUG] storeAction: type=\(action.type.rawValue) dateKey=\(dateKey) totalStoredToday=\(totalForDate) — waiting to see if SoloModeViewModel picks this up", category: .energy)
-
-            // Notify UI for user-logged actions (water/coffee/meals) — skip sleep/focus/recovery
-            // to avoid triggering 70+ reloads during CloudKit background sync
-            let userInitiatedTypes: Set<HealthActionType> = [.water, .coffee, .meals]
+            // Notify UI for user-logged actions — skip sleep/light/exercise which
+            // arrive in bulk during CloudKit background sync
+            let userInitiatedTypes: Set<HealthActionType> = [.water, .coffee, .meals, .recovery, .focus]
             if userInitiatedTypes.contains(action.type) {
                 DispatchQueue.main.async {
                     NotificationCenter.default.post(name: .healthActionsUpdated, object: action.date)
@@ -137,14 +112,7 @@ class HistoricalHealthDataManager {
             // Replace all actions for this date
             self.actions[dateKey] = actions
 
-            // Keep only last 90 days
-            if !self.cleanupSuppressed {
-                self.cleanupOldActions()
-            } else {
-                AppLogger.debug("🔍 [HISTORICAL] Skipping cleanup for storeActions - suppressed during recovery", category: .energy)
-            }
-
-            // Save to persistence
+            self.cleanupOldActions()
             self.saveActions()
             
             // Sync to CloudKit in background (batch upload)
@@ -508,17 +476,19 @@ class HistoricalHealthDataManager {
     // MARK: - Private Methods
     
     private func cleanupOldActions() {
-        let cutoffDate = Calendar.current.date(byAdding: .day, value: -90, to: Date()) ?? Date()
+        let now = Date()
+        guard now.timeIntervalSince(lastCleanupDate) > 3600 else { return }
+        lastCleanupDate = now
+
+        let cutoffDate = Calendar.current.date(byAdding: .day, value: -365, to: now) ?? now
         let cutoffKey = _healthActionDateFormatter.string(from: cutoffDate)
 
-        let beforeCount = actions.count
-        let affectedKeys = actions.keys.filter { $0 < cutoffKey }
-        AppLogger.debug("🔍 [HISTORICAL] Health Actions Cleanup: cutoff=\(cutoffKey), removing \(affectedKeys.count) old keys: \(affectedKeys.sorted())", category: .energy)
-
+        let removedKeys = actions.keys.filter { $0 < cutoffKey }.sorted()
         actions = actions.filter { key, _ in key >= cutoffKey }
 
-        let afterCount = actions.count
-        AppLogger.debug("🔍 [HISTORICAL] Health Actions Cleanup: \(beforeCount) -> \(afterCount) keys remaining", category: .energy)
+        if !removedKeys.isEmpty {
+            AppLogger.debug("[SYNC_DIAG] cleanupOldActions evicted \(removedKeys.count) keys | remaining=\(actions.count)", category: .energy)
+        }
     }
     
     private func loadActions() {
@@ -552,7 +522,6 @@ class HistoricalHealthDataManager {
                 
                 DispatchQueue.main.async {
                     UserDefaults.standard.set(data, forKey: self.actionsStorageKey)
-                    AppLogger.debug("💾 Saved historical health actions", category: .energy)
                 }
             } catch {
                 AppLogger.error("Failed to save historical health actions: \(error)", category: .energy)
@@ -575,9 +544,6 @@ class HistoricalHealthDataManager {
     
     /// Sync with CloudKit: download from iCloud and merge with local data
     private func syncWithCloudKit() async {
-        // ✅ Suppress cleanup during entire sync operation to preserve historical data
-        suppressCleanup()
-        // Check if CloudKit is available
         do {
             let accountStatus = try await cloudKitService.checkAccountStatus()
             guard accountStatus == .available else {
@@ -598,11 +564,7 @@ class HistoricalHealthDataManager {
             UserDefaults.standard.set(true, forKey: cloudKitSyncKey)
         }
         
-        // Download from CloudKit and merge
         await downloadFromCloudKit()
-
-        // ✅ Resume cleanup after sync operation completes
-        resumeCleanup()
     }
     
     /// Upload existing local data to CloudKit (one-time migration)
@@ -675,26 +637,13 @@ class HistoricalHealthDataManager {
                 }
             }
 
-            // Run post-sync work on main queue after all batches complete
             queue.async(flags: .barrier) {
-                // ✅ SKIP CLEANUP during CloudKit sync to preserve ALL historical data
-                AppLogger.info("🔍 [HISTORICAL] Skipping cleanup during CloudKit sync to preserve all historical data", category: .energy)
-                AppLogger.info("✅ Merged \(totalMerged) health actions from iCloud", category: .energy)
+                AppLogger.info("[SYNC_DIAG] CloudKit health action download complete: merged \(totalMerged) actions, \(self.actions.count) total keys", category: .energy)
 
-                // ✅ VALIDATION: Log final state after merge (no cleanup)
                 DispatchQueue.main.async {
                     self.validateDataIntegrity()
-
-                    // ✅ FIX: Reconstruct manual sleep entries from CloudKit sleep actions
-                    // This restores manual entries that were lost on app reinstall
                     ManualSleepManager.shared.reconstructEntriesFromCloudKit()
-
-                    // ✅ NEW: Reconstruct HealthKit sleep data from CloudKit actions
-                    // This restores HealthKit sleep data that was lost on app reinstall
                     HealthKitManager.shared.reconstructHealthKitSleepFromCloudKit()
-
-                    // Refresh UI after CloudKit merge so charts and health bar show correct data
-                    NotificationCenter.default.post(name: .healthActionsUpdated, object: nil)
                 }
             }
         } catch {
@@ -726,49 +675,11 @@ class HistoricalHealthDataManager {
         AppLogger.info("✅ [HISTORICAL] Force re-sync of health actions completed", category: .energy)
     }
 
-    /// Validate data integrity and log current state (for debugging)
     func validateDataIntegrity() {
         queue.sync {
             let totalActions = actions.values.reduce(0) { $0 + $1.count }
-            let dateKeys = Array(actions.keys).sorted()
-            let today = Date()
-            let formatter = DateFormatter()
-            formatter.dateFormat = "yyyy-MM-dd"
-            formatter.timeZone = TimeZone.current
-            let todayKey = formatter.string(from: today)
-
-            AppLogger.info("🔍 [VALIDATION] Historical Health Actions State:", category: .energy)
-            AppLogger.info("🔍 [VALIDATION] - Total dates: \(actions.count)", category: .energy)
-            AppLogger.info("🔍 [VALIDATION] - Total actions: \(totalActions)", category: .energy)
-            AppLogger.info("🔍 [VALIDATION] - Today's key: \(todayKey)", category: .energy)
-            AppLogger.info("🔍 [VALIDATION] - Available date keys: \(dateKeys)", category: .energy)
-            AppLogger.info("🔍 [VALIDATION] - Has today's data: \(actions[todayKey] != nil)", category: .energy)
-
-            if let todaysActions = actions[todayKey] {
-                AppLogger.info("🔍 [VALIDATION] - Today's action count: \(todaysActions.count)", category: .energy)
-            }
-
-            // Log action types for each date to verify diversity
-            for dateKey in dateKeys.prefix(5) { // Show first 5 dates
-                if let dayActions = actions[dateKey] {
-                    let actionTypes = Set(dayActions.map { $0.type.rawValue })
-                    let typeCounts = Dictionary(grouping: dayActions, by: { $0.type.rawValue }).mapValues { $0.count }
-                    AppLogger.info("🔍 [VALIDATION] - \(dateKey): \(dayActions.count) actions", category: .energy)
-                    AppLogger.info("🔍 [VALIDATION]   - Types present: \(actionTypes.sorted())", category: .energy)
-                    AppLogger.info("🔍 [VALIDATION]   - Type counts: \(typeCounts)", category: .energy)
-                }
-            }
-
-            // ✅ NEW: Check for missing action types across all dates
-            let allActionTypes: Set<String> = ["water", "meals", "coffee", "exercise", "sleep", "light", "recovery", "focus", "movement"]
-            let presentTypes = Set(actions.values.flatMap { $0 }.map { $0.type.rawValue })
-            let missingTypes = allActionTypes.subtracting(presentTypes)
-
-            if !missingTypes.isEmpty {
-                AppLogger.warning("🔍 [VALIDATION] Missing action types in historical data: \(missingTypes.sorted())", category: .energy)
-            } else {
-                AppLogger.info("🔍 [VALIDATION] All action types present in historical data ✅", category: .energy)
-            }
+            let todayKey = _healthActionDateFormatter.string(from: Date())
+            AppLogger.info("[SYNC_DIAG] HHDM state: \(actions.count) keys, \(totalActions) actions, today(\(todayKey))=\(actions[todayKey]?.count ?? 0)", category: .energy)
         }
     }
 }

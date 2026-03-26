@@ -18,6 +18,7 @@ struct EnergyEvolutionChart: View {
     @State private var lastReloadedHour: Int = -1
     private let freshnessWindow: TimeInterval = 30 // seconds to skip redundant reloads
     @State private var pendingReloadToken: UUID?
+    @State private var pendingActionsToken: UUID?
     @State private var loadTaskInProgress = false
     @Environment(\.isTabVisible) private var isTabVisible
     @State private var pendingReload = false
@@ -49,8 +50,7 @@ struct EnergyEvolutionChart: View {
             .padding(12)
             .background(cardBackground)
         .onAppear {
-            AppLogger.debug("[TAB_TRANSITION] EnergyEvolutionChart.onAppear — hourlyScores.count=\(hourlyScores.count) lastReloadedHour=\(lastReloadedHour) pendingReload=\(pendingReload)", category: .performance)
-            reloadIfNeeded(force: hourlyScores.isEmpty) // force only on first load
+            reloadIfNeeded(force: hourlyScores.isEmpty)
         }
         .onReceive(NotificationCenter.default.publisher(for: .energyStateUpdated)) { _ in
             scheduleReload() // data changed → debounced force refresh
@@ -103,10 +103,15 @@ struct EnergyEvolutionChart: View {
             scheduleReload()
         }
         .onReceive(NotificationCenter.default.publisher(for: .healthActionsUpdated)) { _ in
-            loadActions()
+            let token = UUID()
+            pendingActionsToken = token
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                guard pendingActionsToken == token else { return }
+                AppLogger.debug("[SYNC_DIAG] EnergyEvolutionChart: .healthActionsUpdated → loadActions()", category: .energy)
+                loadActions()
+            }
         }
         .onChange(of: isTabVisible) { _, newValue in
-            AppLogger.debug("[TAB_TRANSITION] EnergyEvolutionChart.isTabVisible → \(newValue) | pendingReload=\(pendingReload) hourlyScores.count=\(hourlyScores.count)", category: .performance)
             if newValue && pendingReload {
                 pendingReload = false
                 reloadIfNeeded(force: true)
@@ -665,7 +670,6 @@ struct EnergyEvolutionChart: View {
                 self.hourlyScores = partial
                 self.hourlyDataSources = sources
                 self.isLoading = false
-                AppLogger.debug("[TAB_TRANSITION] ⚡ async pre-fill done: \(quickHistorical.count) historical hours", category: .performance)
             }
             // ─────────────────────────────────────────────────────────────────────────
 
@@ -811,7 +815,6 @@ struct EnergyEvolutionChart: View {
         let delay: TimeInterval = age < freshnessWindow
             ? (freshnessWindow - age + 0.1)   // deferred: fire just after window expires
             : 0.3                             // immediate: normal debounce
-        AppLogger.debug("[TAB_TRANSITION] EnergyEvolutionChart.scheduleReload() → delay=\(String(format: "%.1f", delay))s (age=\(Int(age))s)", category: .performance)
         let token = UUID()
         pendingReloadToken = token
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
@@ -822,43 +825,20 @@ struct EnergyEvolutionChart: View {
 
     // MARK: - Reload gating
     private func reloadIfNeeded(force: Bool = false) {
-        // ✅ TIMEZONE FIX: Explicitly use current timezone for hour extraction
         let calendar = Calendar.current
-        let timezone = TimeZone.current
         let now = Date()
         let hour = calendar.component(.hour, from: now)
 
-        #if DEBUG
-        if force {
-            AppLogger.debug("🌍 [TIMEZONE] reloadIfNeeded (force) - Timezone: \(timezone.identifier), Current hour: \(hour)", category: .energy)
-        }
-        #endif
-
         if !force {
             let isSameHour = hour == lastReloadedHour
-            if isSameHour {
-                AppLogger.debug("[TAB_TRANSITION] EnergyEvolutionChart → SKIP (same hour, \(Int(now.timeIntervalSince(lastReloadedAt)))s old)", category: .performance)
-                return
-            }
-            AppLogger.debug("[TAB_TRANSITION] EnergyEvolutionChart → RELOAD (hour changed, \(Int(now.timeIntervalSince(lastReloadedAt)))s old)", category: .performance)
-        } else {
-            AppLogger.debug("[TAB_TRANSITION] EnergyEvolutionChart → RELOAD forced (force=true, lastHour=\(lastReloadedHour)→\(hour))", category: .performance)
+            if isSameHour { return }
         }
 
-        // ✅ PERFORMANCE FIX: Only update what's necessary
-        // Update health data and actions less frequently to reduce background work
-        let syncStart = Date()
         updateHealthData()
         loadActions()
-        AppLogger.debug("[TAB_TRANSITION] updateHealthData+loadActions = \(String(format: "%.1f", Date().timeIntervalSince(syncStart)*1000))ms on main thread", category: .performance)
 
-        // Only reload hourly scores if hour changed or forced
         if force || hour != lastReloadedHour {
-            guard !loadTaskInProgress else {
-                AppLogger.debug("[TAB_TRANSITION] EnergyEvolutionChart → SKIP (task in progress)", category: .performance)
-                return
-            }
-            AppLogger.debug("[TAB_TRANSITION] → spawning loadHourlyScores() Task (force=\(force) hourChanged=\(hour != lastReloadedHour))", category: .performance)
+            guard !loadTaskInProgress else { return }
             loadTaskInProgress = true
             loadHourlyScores()
         }

@@ -125,7 +125,6 @@ struct HabitatHeroCard: View {
                 isAnimating = true
                 let currentHour = Calendar.current.component(.hour, from: Date())
                 let willRefresh = currentHour != lastUpdateHour || pendingEnergyRefresh
-                AppLogger.debug("[TAB_TRANSITION] HabitatHeroCard.isTabVisible → true | lastHour=\(lastUpdateHour) currentHour=\(currentHour) pendingEnergyRefresh=\(pendingEnergyRefresh) → willRefresh=\(willRefresh)", category: .performance)
                 if willRefresh {
                     pendingEnergyRefresh = false
                     Task { await refreshData() }
@@ -574,18 +573,12 @@ struct HabitatHeroCard: View {
     
     /// ✅ PERFORMANCE OPTIMIZED: Rate-limited refresh with centralized state management
     private func refreshData() async {
-        let refreshStart = Date()
-        AppLogger.debug("[TAB_TRANSITION] HabitatHeroCard.refreshData() START", category: .performance)
-        // ✅ FIX: Prevent concurrent refresh calls (return-value pattern actually stops the function)
         let canProceed = await MainActor.run { () -> Bool in
             guard !localRefreshInProgress else { return false }
             localRefreshInProgress = true
             return true
         }
-        guard canProceed else {
-            AppLogger.debug("[TAB_TRANSITION] HabitatHeroCard.refreshData() SKIPPED (already in progress)", category: .performance)
-            return
-        }
+        guard canProceed else { return }
         
         defer {
             Task { @MainActor in
@@ -621,16 +614,11 @@ struct HabitatHeroCard: View {
                 AppLogger.info("✅ [ENERGY_CACHE] [HabitatHeroCard] Energy score refreshed → Score: \(String(format: "%.2f", appState.energyState.currentEnergyScore)) (\(self.energyPercentage)%)", category: .energy)
             }
 
-            let preWidget = Date()
-            // Update widget (also rate limited)
             await performanceService.updateWidgetData()
-            AppLogger.debug("[TAB_TRANSITION] updateWidgetData() = \(String(format: "%.0f", Date().timeIntervalSince(preWidget)*1000))ms", category: .performance)
 
         } catch {
-            // Rate limiting or other error - centralized state provides fallback
-            AppLogger.debug("⏳ HabitatHero refresh rate limited or failed: \(error)", category: .energy)
+            AppLogger.debug("HabitatHero refresh rate limited or failed: \(error)", category: .energy)
         }
-        AppLogger.debug("[TAB_TRANSITION] HabitatHeroCard.refreshData() END — total \(String(format: "%.0f", Date().timeIntervalSince(refreshStart)*1000))ms", category: .performance)
     }
     
     // MARK: - Helpers

@@ -189,7 +189,7 @@ struct EnergyCurveWithActionsCanvas: View {
     
     private func activityIcons(width: CGFloat, height: CGFloat) -> some View {
         GeometryReader { geometry in
-            ForEach(actions, id: \.id) { action in
+            ForEach(actions.filter { $0.type != .recovery }, id: \.id) { action in
                 // ✅ FIX: Use action.time directly (it's already in hours with 0.5 offset)
                 // Don't convert to Int, as this causes misalignment for historical dates
                 let xPosition = geometry.size.width * action.time / 24.0

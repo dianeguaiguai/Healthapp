@@ -166,16 +166,7 @@ struct DailyDetailCard: View {
                         .strokeBorder(Color.purple.opacity(0.3), lineWidth: 2)
                 )
         )
-        .onAppear {
-            let coffeeCount = day.actions.filter { $0.type == .coffee }.count
-            AppLogger.debug("🟢 [LOGBOOK_DEBUG] DailyDetailCard appeared: actions=\(day.actions.count) water=\(day.waterCount)ml meals=\(day.mealCount) coffee=\(coffeeCount)", category: .energy)
-        }
-        .onChange(of: day.actions.count) { oldCount, newCount in
-            AppLogger.debug("🟢 [LOGBOOK_DEBUG] DailyDetailCard day.actions changed: \(oldCount) → \(newCount)", category: .energy)
-        }
-        .onChange(of: day.waterCount) { oldVal, newVal in
-            AppLogger.debug("🟢 [LOGBOOK_DEBUG] DailyDetailCard day.waterCount changed: \(oldVal) → \(newVal)ml", category: .energy)
-        }
+        
     }
     
     // MARK: - Subviews

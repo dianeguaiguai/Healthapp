@@ -37,6 +37,7 @@ struct SoloMonthlyView: View {
             AIChatView()
         }
         .onAppear {
+            AppLogger.debug("[SYNC_DIAG] SoloMonthlyView.onAppear: monthlyData=\(viewModel.monthlyData != nil ? "\(viewModel.monthlyData!.weeks.flatMap { $0.days }.count) days" : "nil")", category: .energy)
             if viewModel.monthlyData == nil {
                 viewModel.loadCurrentMonthData()
             }

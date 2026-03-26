@@ -16,7 +16,7 @@ class SoloModeViewModel: ObservableObject {
     private let dataService = SoloModeDataService.shared
     private var cancellables = Set<AnyCancellable>()
     private var lastMonthlySync: Date?
-    private var hasCheckedReinstall = false // Track if we've already checked for reinstall
+    private var isSyncing = false
     
     // MARK: - Monthly Data Cache
     /// Cache for monthly data: [monthKey: (data, lastUpdated, lastScoreTimestamp)]
@@ -57,15 +57,12 @@ class SoloModeViewModel: ObservableObject {
             .debounce(for: .seconds(1), scheduler: DispatchQueue.main)
             .sink { [weak self] _ in
                 guard let self else { return }
-                AppLogger.debug("🟡 [LOGBOOK_DEBUG] healthActionsUpdated received → loadCurrentWeekData()", category: .energy)
+                AppLogger.debug("[SYNC_DIAG] SoloModeVM: .healthActionsUpdated → refreshing week + monthly(loaded=\(self.monthlyData != nil))", category: .energy)
                 self.loadCurrentWeekData()
-                // Mirror weekly behavior: also refresh monthly if currently loaded
-                if self.monthlyData != nil {
-                    if let currentMonth = self.monthlyData?.month {
-                        let key = self.monthKey(for: currentMonth)
-                        self.invalidateMonthlyCache(monthKey: key)
-                    }
-                    self.loadCurrentMonthData()
+                if let displayedMonth = self.monthlyData?.month {
+                    let key = self.monthKey(for: displayedMonth)
+                    self.invalidateMonthlyCache(monthKey: key)
+                    self.loadMonthlyData(month: displayedMonth)
                 }
             }
             .store(in: &cancellables)
@@ -90,7 +87,6 @@ class SoloModeViewModel: ObservableObject {
     /// Load current week data
     /// ✅ FIX: Show last 7 days with today always as the last day
     func loadCurrentWeekData() {
-        AppLogger.debug("🟡 [LOGBOOK_DEBUG] loadCurrentWeekData() triggered — weekData will refresh", category: .energy)
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: Date())
         // Last 7 days: today is always the last day
@@ -124,19 +120,15 @@ class SoloModeViewModel: ObservableObject {
         errorMessage = nil
         
         Task {
-            // Generate month key for caching
             let monthKey = await MainActor.run { self.monthKey(for: month) }
-            
-            // Check cache first (unless force refresh)
+
             let shouldRefresh = await MainActor.run { self.shouldRefreshMonthlyData(monthKey: monthKey, forceRefresh: forceRefresh) }
             
             let cached = await MainActor.run { self.monthlyDataCache[monthKey] }
             if !shouldRefresh, let cached = cached {
-                // Use cached data - instant load
                 await MainActor.run {
                     self.monthlyData = cached.data
                     self.isLoading = false
-                    AppLogger.info("📊 [MONTHLY_CACHE] Loaded cached data for \(monthKey) (instant)", category: .energy)
                 }
                 
                 // Still check for sync in background (but don't block)
@@ -149,31 +141,10 @@ class SoloModeViewModel: ObservableObject {
                 return
             }
             
-            // Cache invalid or doesn't exist - need to load fresh data
-            AppLogger.info("📊 [MONTHLY_CACHE] Loading fresh data for \(monthKey)", category: .energy)
+            AppLogger.debug("[SYNC_DIAG] loadMonthlyData(\(monthKey)): cache miss, loading fresh", category: .energy)
             
-            // ✅ FIX: Only check for reinstall once, not on every month switch
-            // After initial sync, data should be in local storage and available immediately
             let shouldSync = await self.shouldSyncMonthlyData(forceSync: forceSync)
-            let needsReinstallCheck = await MainActor.run { !self.hasCheckedReinstall }
-            
-            if needsReinstallCheck {
-                // First time: check for reinstall scenario
-                await MainActor.run { self.hasCheckedReinstall = true }
-                let isLikelyReinstall = await self.isLikelyReinstall()
-                if isLikelyReinstall && shouldSync {
-                    // Reinstall detected: wait for sync to complete before loading data
-                    AppLogger.info("📥 [MONTHLY] Reinstall detected - waiting for CloudKit sync to complete...", category: .energy)
-                    await self.performMonthlySync()
-                    AppLogger.info("✅ [MONTHLY] CloudKit sync completed - loading monthly data", category: .energy)
-                } else if shouldSync {
-                    // Normal case: sync in background, don't block UI
-                    Task.detached { [weak self] in
-                        await self?.performMonthlySync()
-                    }
-                }
-            } else if shouldSync {
-                // Subsequent loads: sync in background only if needed (30 min cache)
+            if shouldSync {
                 Task.detached { [weak self] in
                     await self?.performMonthlySync()
                 }
@@ -187,16 +158,17 @@ class SoloModeViewModel: ObservableObject {
             let latestScoreTimestamp = HistoricalEnergyScoreManager.shared.getLatestScoreTimestamp()
             
             await MainActor.run {
+                let prevDayCount = self.monthlyData?.weeks.flatMap { $0.days }.count ?? 0
+                let newDayCount = monthlyData.weeks.flatMap { $0.days }.count
                 self.monthlyData = monthlyData
                 self.isLoading = false
 
-                // Store in cache
                 self.monthlyDataCache[monthKey] = (
                     data: monthlyData,
                     lastUpdated: Date(),
                     lastScoreTimestamp: latestScoreTimestamp
                 )
-                AppLogger.info("📊 [MONTHLY_CACHE] Cached data for \(monthKey) with \(monthlyData.weeks.flatMap { $0.days }.count) days", category: .energy)
+                AppLogger.debug("[SYNC_DIAG] loadMonthlyData(\(monthKey)): set monthlyData prev=\(prevDayCount) → new=\(newDayCount) days", category: .energy)
             }
         }
     }
@@ -276,13 +248,10 @@ class SoloModeViewModel: ObservableObject {
         if weekData != nil {
             loadCurrentWeekData()
         }
-        if monthlyData != nil {
-            // Force refresh by invalidating cache
-            if let currentMonth = monthlyData?.month {
-                let key = monthKey(for: currentMonth)
-                invalidateMonthlyCache(monthKey: key)
-            }
-            loadCurrentMonthData()
+        if let displayedMonth = monthlyData?.month {
+            let key = monthKey(for: displayedMonth)
+            invalidateMonthlyCache(monthKey: key)
+            loadMonthlyData(month: displayedMonth)
         }
     }
     
@@ -336,26 +305,20 @@ class SoloModeViewModel: ObservableObject {
         }
         
         if cacheAge > cacheThreshold {
-            AppLogger.debug("📊 [MONTHLY_CACHE] Cache stale for \(monthKey): age=\(Int(cacheAge))s, threshold=\(Int(cacheThreshold))s", category: .energy)
             return true
         }
         
-        // Check if new scores have been added since cache was created
         if let lastScoreTimestamp = HistoricalEnergyScoreManager.shared.getLatestScoreTimestamp() {
             if let cachedTimestamp = cached.lastScoreTimestamp {
                 if lastScoreTimestamp > cachedTimestamp {
-                    AppLogger.debug("📊 [MONTHLY_CACHE] New scores detected for \(monthKey): cached=\(cachedTimestamp), latest=\(lastScoreTimestamp)", category: .energy)
+                    AppLogger.debug("[SYNC_DIAG] shouldRefresh(\(monthKey))=true: score timestamp advanced \(cachedTimestamp) → \(lastScoreTimestamp)", category: .energy)
                     return true
                 }
             } else {
-                // Cache doesn't have timestamp, but we have scores now - refresh
-                AppLogger.debug("📊 [MONTHLY_CACHE] Scores now available for \(monthKey) (was nil)", category: .energy)
                 return true
             }
         }
         
-        // Cache is valid
-        AppLogger.debug("📊 [MONTHLY_CACHE] Using cached data for \(monthKey)", category: .energy)
         return false
     }
     
@@ -363,28 +326,34 @@ class SoloModeViewModel: ObservableObject {
     func invalidateMonthlyCache(monthKey: String? = nil) {
         if let key = monthKey {
             monthlyDataCache.removeValue(forKey: key)
-            AppLogger.debug("📊 [MONTHLY_CACHE] Invalidated cache for \(key)", category: .energy)
         } else {
             monthlyDataCache.removeAll()
-            AppLogger.debug("📊 [MONTHLY_CACHE] Invalidated all cache", category: .energy)
         }
     }
     
     // MARK: - Private Helpers
     
     private func performMonthlySync() async {
-        // Merge sync to avoid blocking UI; errors are logged by services
-        AppLogger.info("📥 [MONTHLY] Starting CloudKit sync...", category: .energy)
+        let shouldProceed = await MainActor.run { () -> Bool in
+            guard !self.isSyncing else { return false }
+            self.isSyncing = true
+            self.lastMonthlySync = Date()
+            return true
+        }
+        guard shouldProceed else {
+            AppLogger.debug("[SYNC_DIAG] performMonthlySync: SKIPPED (already syncing)", category: .energy)
+            return
+        }
+        defer {
+            Task { @MainActor in self.isSyncing = false }
+        }
+        AppLogger.debug("[SYNC_DIAG] performMonthlySync: START", category: .energy)
         await HistoricalEnergyScoreManager.shared.manualSyncWithCloudKit()
         await HistoricalHealthDataManager.shared.manualSyncWithCloudKit()
         HistoricalEnergyScoreManager.shared.validateDataIntegrity()
         HistoricalHealthDataManager.shared.validateDataIntegrity()
         
         await MainActor.run {
-            self.lastMonthlySync = Date()
-            
-            // ✅ FIX: Invalidate cache for affected months after sync
-            // Invalidate current month and previous month (most likely to have new data)
             let calendar = Calendar.current
             let today = Date()
             let currentMonthKey = self.monthKey(for: today)
@@ -395,32 +364,28 @@ class SoloModeViewModel: ObservableObject {
                 self.invalidateMonthlyCache(monthKey: previousMonthKey)
             }
             
-            // ✅ FIX: Always refresh monthly data after sync completes to show newly synced data
-            // Reload the currently viewed month (or current month if none is loaded)
             let monthToReload: Date
             if let currentMonth = self.monthlyData?.month {
                 monthToReload = currentMonth
-                AppLogger.info("📥 [MONTHLY] Sync completed - refreshing currently viewed month: \(monthToReload)", category: .energy)
             } else {
                 monthToReload = calendar.date(from: calendar.dateComponents([.year, .month], from: today)) ?? today
-                AppLogger.info("📥 [MONTHLY] Sync completed - refreshing current month: \(monthToReload)", category: .energy)
             }
             
             Task {
+                let prevDayCount = self.monthlyData?.weeks.flatMap { $0.days }.count ?? 0
                 let refreshedData = await self.dataService.getMonthlyData(month: monthToReload)
                 let latestScoreTimestamp = HistoricalEnergyScoreManager.shared.getLatestScoreTimestamp()
                 let monthKey = self.monthKey(for: monthToReload)
-                
+                let newDayCount = refreshedData.weeks.flatMap { $0.days }.count
+
                 await MainActor.run {
                     self.monthlyData = refreshedData
-
-                    // Update cache with fresh data
                     self.monthlyDataCache[monthKey] = (
                         data: refreshedData,
                         lastUpdated: Date(),
                         lastScoreTimestamp: latestScoreTimestamp
                     )
-                    AppLogger.info("✅ [MONTHLY] Monthly data refreshed after sync - \(refreshedData.weeks.flatMap { $0.days }.count) days with data", category: .energy)
+                    AppLogger.debug("[SYNC_DIAG] performMonthlySync: END — monthlyData prev=\(prevDayCount) → new=\(newDayCount) days", category: .energy)
                 }
             }
         }
@@ -434,42 +399,5 @@ class SoloModeViewModel: ObservableObject {
         }
     }
     
-    /// Detect if this is likely a reinstall scenario
-    /// Returns true if local data is very limited (suggesting we're waiting for CloudKit sync)
-    private func isLikelyReinstall() async -> Bool {
-        // Check if CloudKit is available
-        let cloudKitService = CloudKitService.shared
-        do {
-            let accountStatus = try await cloudKitService.checkAccountStatus()
-            guard accountStatus == .available else {
-                // CloudKit not available, can't be reinstall
-                return false
-            }
-        } catch {
-            // Can't check CloudKit status, assume not reinstall
-            return false
-        }
-        
-        // Check if local data is very limited (only 1-2 days)
-        let calendar = Calendar.current
-        let today = calendar.startOfDay(for: Date())
-        let yesterday = calendar.date(byAdding: .day, value: -1, to: today) ?? today
-        let twoDaysAgo = calendar.date(byAdding: .day, value: -2, to: today) ?? today
-        
-        // Count local scores across recent days
-        let todayScores = HistoricalEnergyScoreManager.shared.getScores(for: today)
-        let yesterdayScores = HistoricalEnergyScoreManager.shared.getScores(for: yesterday)
-        let twoDaysAgoScores = HistoricalEnergyScoreManager.shared.getScores(for: twoDaysAgo)
-        let totalRecentScores = todayScores.count + yesterdayScores.count + twoDaysAgoScores.count
-        
-        // If we have very little local data (< 3 days worth) and CloudKit is available,
-        // this is likely a reinstall where we need to wait for sync
-        if totalRecentScores < 72 { // Less than 3 full days of data (24 hours * 3 days)
-            AppLogger.info("📥 [MONTHLY] Likely reinstall detected: CloudKit available but only \(totalRecentScores) local scores found (across 3 days)", category: .energy)
-            return true
-        }
-        
-        return false
-    }
 }
 
