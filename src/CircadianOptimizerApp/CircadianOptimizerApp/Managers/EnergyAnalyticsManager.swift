@@ -105,8 +105,7 @@ class EnergyAnalyticsManager: ObservableObject {
         for hour in 0..<maxHour {
             let score = scores[hour]
             
-            // Convert score (0-6) to percentage (0-100%)
-            let percentage = (score / 6.0) * 100.0
+            let percentage = Double(EnergyScoringEngine.convertEnergyScoreToPercentage(score))
             
             // Check if hour is during work hours (for Work Energy)
             // ✅ FIX: Only check work hours if they're valid

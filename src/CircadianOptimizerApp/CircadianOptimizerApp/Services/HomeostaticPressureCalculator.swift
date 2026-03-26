@@ -101,9 +101,20 @@ class HomeostaticPressureCalculator {
         let rateConstant = 0.055
         let acutePressure = sWake + (1.0 - sWake) * (1.0 - exp(-rateConstant * max(0, hoursAwake)))
 
-        // 3. Chronic Multiplier (Enhanced Sensitivity)
-        // Sleep debt upregulates adenosine receptors, increasing sensitivity.
-        let debtFactor = 1.0 + (max(0, sleepDebt) * 0.08)
+        // 3. Chronic Multiplier — progressive curve.
+        // Sleep debt upregulates adenosine A1 receptors (Elmenhorst et al. 2007),
+        // with sensitivity increasing non-linearly as deficit accumulates.
+        let debtFactor: Double
+        let clampedDebt = max(0, sleepDebt)
+        if clampedDebt <= 1.0 {
+            debtFactor = 1.0 + clampedDebt * 0.10
+        } else if clampedDebt <= 3.0 {
+            let base = 1.0 + 1.0 * 0.10
+            debtFactor = base + (clampedDebt - 1.0) * 0.13
+        } else {
+            let base = 1.0 + 1.0 * 0.10 + 2.0 * 0.13
+            debtFactor = base + (clampedDebt - 3.0) * 0.18
+        }
 
         return acutePressure * debtFactor
     }

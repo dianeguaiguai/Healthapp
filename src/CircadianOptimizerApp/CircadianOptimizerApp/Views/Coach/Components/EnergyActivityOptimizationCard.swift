@@ -550,9 +550,8 @@ struct HourRow: View {
             #endif
         }
 
-        // Convert energy score (0-6) to opacity (0.2-1.0) for better contrast
-        let normalizedScore = max(0, min(6, finalScore)) // Clamp to 0-6 range
-        return 0.2 + (normalizedScore / 6.0) * 0.8
+        let progress = EnergyScoringEngine.convertEnergyScoreToProgress(finalScore)
+        return 0.2 + progress * 0.8
     }
 
     private func hasVariedEnergyData() -> Bool {
@@ -633,9 +632,7 @@ struct HourRow: View {
             finalScore = getFallbackEnergyScore(for: hour)
         }
 
-        // Convert energy score (0-6) to bar width (20-200 points)
-        let normalizedScore = max(0, min(6, finalScore)) // Clamp to 0-6 range
-        let widthPercentage = normalizedScore / 6.0
+        let widthPercentage = EnergyScoringEngine.convertEnergyScoreToProgress(finalScore)
         return CGFloat(20 + (widthPercentage * 180)) // Min 20pt, max 200pt
     }
 

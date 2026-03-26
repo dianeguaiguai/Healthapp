@@ -400,13 +400,11 @@ class EnergyScientificLogic {
         #endif
         
         // --- 4. THE EQUATION ---
-        // ✅ CALIBRATION v2: Reduced pressure scaling from 3.0 → 1.8
-        // Previously, 1.0 pressure (max after ~18h awake) cost 3.0 score points — half the 6.0 range.
-        // At 8h awake with mild debt, pressure ~0.38 cost 1.15 points (38% of drive=3.0).
-        // New scaling: 1.0 pressure costs 1.8 points, and 0.38 pressure costs 0.68 points.
-        // This aligns with Borbély model where Process C (circadian) counteracts Process S (pressure)
-        // during the biological day, so pressure shouldn't overwhelm drive until late evening.
-        let pressureScaling = 1.8
+        // Pressure scaling: 1.0 pressure costs 2.0 score points out of 6.0 range.
+        // At 8h awake with mild debt, pressure ~0.38 costs 0.76 points.
+        // Increased from 1.8 to widen the gap between rested and fatigued states,
+        // while still respecting Borbély's two-process model balance.
+        let pressureScaling = 2.0
         var physicalEnergy = drive - (netPressure * pressureScaling)
         
         #if DEBUG

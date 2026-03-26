@@ -24,9 +24,10 @@ struct OnboardingHomePreviewView: View {
     // Mock pillar percentages for preview (will be replaced with real data after onboarding)
     private var mockPillarPercentages: PillarPercentages {
         // Calculate based on energy score for realistic preview
-        let timingPercentage = min(100, max(0, (energyScore / 6.0) * 100))
+        let pct = Double(EnergyScoringEngine.convertEnergyScoreToPercentage(energyScore))
+        let timingPercentage = pct
         let batteryDepletion = max(0, min(100, (4.0 - energyScore) / 4.0 * 100))
-        let sparkPercentage = max(5, min(100, (energyScore / 6.0) * 80))
+        let sparkPercentage = max(5, min(100, pct * 0.8))
         
         return PillarPercentages(
             timingPercentage: timingPercentage,
@@ -393,9 +394,8 @@ struct SkyHabitatCard: View {
     let selectedAction: String?
     let pillarScoresView: AnyView
     
-    // Convert 0-6 scale to 0-100% for display
     private var energyPercentage: Int {
-        Int((energyScore / 6.0) * 100)
+        EnergyScoringEngine.convertEnergyScoreToPercentage(energyScore)
     }
     
     var body: some View {

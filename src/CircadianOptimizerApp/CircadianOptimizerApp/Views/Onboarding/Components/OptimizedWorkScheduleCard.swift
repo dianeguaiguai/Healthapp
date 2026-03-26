@@ -26,7 +26,7 @@ struct OptimizedWorkScheduleCard: View {
                 
                 // Work Energy Percentage
                 VStack(alignment: .trailing, spacing: 2) {
-                    Text("\(Int(schedule.workEnergy * 100 / 6.0))%")
+                    Text("\(EnergyScoringEngine.convertEnergyScoreToPercentage(schedule.workEnergy))%")
                         .font(.title2)
                         .fontWeight(.bold)
                         .foregroundColor(.purple)

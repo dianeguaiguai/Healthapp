@@ -23,8 +23,9 @@ class DopamineMultiplierCalculator {
         self.focusBlockManager = manager
     }
     
-    /// Calculate the Dopamine Multiplier (1.0 = Baseline)
+    /// Calculate the Dopamine Multiplier (0.93–1.5 range)
     /// Factors: Exercise (runner's high), Focus block completion, Caffeine neural drive
+    /// Monotony trough: drifts to 0.93 when no stimulating activity for 4+ hours
     func calculateMultiplier(
         context: EnergyCalculationContext,
         userProfile: DopamineSensitivityProfile? = nil
@@ -34,22 +35,35 @@ class DopamineMultiplierCalculator {
         let profile = userProfile ?? DopamineSensitivityProfile.default
         
         // --- 1. EXERCISE (Non-Linear Stacking) ---
-        // FIX: Prevent infinite stacking. Use MAX intensity + small bonus for volume.
         let exerciseBoost = calculateExerciseBoost(context: context, profile: profile)
         multiplier += exerciseBoost
         
         // --- 2. WINNER EFFECT (Focus - Boosted) ---
-        // FIX: Increased duration (30m -> 90m) and intensity for Deep Work
         let focusBoost = calculateFocusBoost(context: context, profile: profile)
         multiplier += focusBoost
         
         // --- 3. RECOVERY (Psychological - Boosted) ---
-        // FIX: Increased per-session value (0.05 -> 0.08)
         let recoveryBoost = calculateRecoveryBoost(context: context, targetTime: targetTime)
         multiplier += recoveryBoost
         
         // --- 4. CAFFEINE & NOVELTY ---
-        multiplier += calculateCaffeineAndNovelty(context: context, profile: profile)
+        let caffeineNoveltyBoost = calculateCaffeineAndNovelty(context: context, profile: profile)
+        multiplier += caffeineNoveltyBoost
+        
+        // --- 5. MONOTONY TROUGH ---
+        // Niv et al. 2007: Tonic dopamine decays in the absence of reward-predicting stimuli.
+        // If no activity provides meaningful stimulation, dopamine drifts below baseline.
+        // Floor of 0.93 (7% penalty) reflects reduced tonic dopamine during unstimulated periods.
+        let totalBoost = exerciseBoost + focusBoost + recoveryBoost + caffeineNoveltyBoost
+        if totalBoost < 0.01 {
+            let monotonyFloor = 0.93
+            multiplier = monotonyFloor
+            #if DEBUG
+            if EnergyLogConfig.shared.logFullInputData {
+                AppLogger.info("🔬 [DOPAMINE] 😶 MONOTONY: No stimulation → tonic dopamine drift to \(String(format: "%.2f", monotonyFloor))", category: .energy)
+            }
+            #endif
+        }
 
         // Hard cap at 1.5x (50% boost) to prevent physics-breaking scores
         return min(1.5, multiplier)

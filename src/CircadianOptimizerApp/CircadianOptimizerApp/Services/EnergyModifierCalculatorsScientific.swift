@@ -136,7 +136,7 @@ class EnergyModifierCalculatorsScientific {
     
     // --- METABOLISM: THE FUEL & TAX ---
     /// Calculates metabolic fuel availability and digestion tax
-    /// Returns (fuel: 0.7-1.0, tax: 0.0-0.25)
+    /// Returns (fuel: 0.7-1.05, tax: 0.0-0.25)
     static func calculateMetabolicState(context: EnergyCalculationContext) -> (fuel: Double, tax: Double) {
         let meals: [EnhancedMealEntry]
         if let tempMeals = context.temporaryData?.meals {
@@ -168,16 +168,16 @@ class EnergyModifierCalculatorsScientific {
         #endif
         
         guard let lastMeal = relevantMeals.max(by: { $0.timestamp < $1.timestamp }) else {
-            // No meals logged - treat as neutral (don't penalize users for not logging)
-            // ✅ CALIBRATION FIX: Previously returned 0.85, punishing users who don't log meals.
-            // Industry apps (WHOOP, Oura, Garmin) never penalize for missing manual logs.
-            // Only apply mild penalty (0.95) as a gentle nudge, not a 15-30% score reduction.
+            // No meals logged — assume average nutritional state, not near-optimal.
+            // Unknown nutrition ≠ great nutrition. 10% uncertainty penalty is mild
+            // but creates visible differentiation when user logs a good meal.
+            // Gailliot et al. 2007: glucose depletion → 15-25% cognitive decline.
             #if DEBUG
             if EnergyLogConfig.shared.logFullInputData {
-                AppLogger.info("🔬 [SCIENTIFIC]   - No meals found → Near-neutral (fuel=0.95, tax=0.0)", category: .energy)
+                AppLogger.info("🔬 [SCIENTIFIC]   - No meals found → Average assumption (fuel=0.90, tax=0.0)", category: .energy)
             }
             #endif
-            return (0.95, 0.0)
+            return (0.90, 0.0)
         }
         
         let hoursSince = targetTime.timeIntervalSince(lastMeal.timestamp) / 3600.0
@@ -197,9 +197,9 @@ class EnergyModifierCalculatorsScientific {
         // Most people eat regularly; a logged meal >6h ago shouldn't tank the score.
         var fuel = 1.0
         if hoursSince > 10.0 {
-            fuel = 0.88 // Extended fasting - mild reduction (was 0.70)
+            fuel = 0.80 // Extended fasting — hepatic glycogen depleted, ~20% fuel reduction
         } else if hoursSince > 6.0 {
-            fuel = 0.93 // Getting hungry - very mild reduction (was 0.85)
+            fuel = 0.88 // Getting hungry — postprandial glucose exhausted, mild reduction
         }
 
         if lastMeal.macroFocus != nil {
@@ -218,11 +218,11 @@ class EnergyModifierCalculatorsScientific {
             case .processed:
                 qualityMultiplier = 0.95
             case .ultraProcessed:
-                qualityMultiplier = 0.85 // 15% less efficient fuel (increased from 0.90)
+                qualityMultiplier = 0.82 // 18% less efficient fuel — high GI spike + crash
             }
             fuel *= qualityMultiplier
         }
-        fuel = min(1.0, fuel) // Cap at 1.0
+        fuel = min(1.05, fuel) // Allow small bonus for optimal nutrition (whole foods + good timing)
 
         // 2. Digestion Tax (The Dip)
         var tax = 0.0
@@ -444,7 +444,7 @@ class EnergyModifierCalculatorsScientific {
     }
 
     // --- HYDRATION: THE EFFICIENCY ---
-    /// Calculates hydration efficiency multiplier (0.85-1.0)
+    /// Calculates hydration efficiency multiplier (0.82-1.0)
     static func calculateHydrationEfficiency(context: EnergyCalculationContext) -> Double {
         let allLogs: [HydrationLog]
         if let tempLogs = context.temporaryData?.hydrationLogs {
@@ -470,24 +470,24 @@ class EnergyModifierCalculatorsScientific {
         }
         #endif
         
-        // ✅ CALIBRATION FIX: If no hydration logs at all, treat as neutral (don't penalize).
-        // Only apply hydration penalty when user actively logs water and it's low.
-        // Industry apps never penalize for missing manual logs.
+        // No hydration logs — assume average hydration, not perfect.
+        // Ganio et al. 2011: 1-2% dehydration → measurable cognitive decline.
+        // 4% uncertainty penalty is mild but creates visible reward for logging.
         guard recentVolume > 0 else {
             #if DEBUG
             if EnergyLogConfig.shared.logFullInputData {
-                AppLogger.info("🔬 [SCIENTIFIC]   - No hydration logs → Neutral efficiency (1.000)", category: .energy)
+                AppLogger.info("🔬 [SCIENTIFIC]   - No hydration logs → Average assumption (0.960)", category: .energy)
             }
             #endif
-            return 1.0
+            return 0.96
         }
         
         // Target 500ml per 4 hours (pro-rated from 2000ml/day over 16 waking hours)
         let status = min(1.0, Double(recentVolume) / 500.0)
 
-        // Map 0-1 status to 0.85-1.0 efficiency
-        // 15% max penalty makes the difference between 1000ml and 2000ml daily visible
-        let efficiency = 0.85 + (0.15 * status)
+        // Map 0-1 status to 0.82-1.0 efficiency
+        // 18% max penalty widens the gap between hydrated and dehydrated states
+        let efficiency = 0.82 + (0.18 * status)
         
         #if DEBUG
         if EnergyLogConfig.shared.logFullInputData {

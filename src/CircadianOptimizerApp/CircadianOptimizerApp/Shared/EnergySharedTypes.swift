@@ -267,9 +267,9 @@ func isPastBedtime(time: Date, targetSleepTime: Date) -> Bool {
     return time > targetBedtime
 }
 
-/// Convert 0-6 scale to percentage
+/// Convert 0-6 scale to percentage using the waking-range normalization
 func energyToPercentage(_ score: Double) -> Int {
-    return Int((clamp(score, min: 0.0, max: 6.0) / 6.0) * 100)
+    return EnergyScoringEngine.convertEnergyScoreToPercentage(score)
 }
 
 // MARK: - Additional Missing Types

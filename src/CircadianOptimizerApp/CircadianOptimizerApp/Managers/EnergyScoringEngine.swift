@@ -1140,11 +1140,15 @@ class EnergyScoringEngine: ObservableObject {
     }
 
     /// Convert energy score (0-6) to percentage (0-100%)
-    /// Uses linear conversion for consistency and clarity: score / 6.0 * 100
-    /// ✅ FIX: Handle negative scores by returning 0%
+    /// Normalizes against the realistic waking range [0.5, 6.0] so that
+    /// the low end of daytime scores doesn't waste percentage space.
+    /// A raw score of 0.5 → 0%, 6.0 → 100%.
     static func convertEnergyScoreToPercentage(_ score: Double) -> Int {
         guard score.isFinite, score >= 0.0 else { return 0 }
-        return Int(min(100.0, (score / 6.0) * 100.0))
+        let minWaking = 0.5
+        let maxWaking = 6.0
+        let normalized = (score - minWaking) / (maxWaking - minWaking) * 100.0
+        return Int(max(0, min(100.0, normalized)))
     }
 
     /// Convert energy score to chart display percentage using the configurable anchor.
@@ -1158,9 +1162,9 @@ class EnergyScoringEngine: ObservableObject {
     }
 
     /// Convert energy score (0-6) to progress value (0.0-1.0) for UI components
-    /// Uses linear conversion for consistency and clarity: score / 6.0
+    /// Consistent with convertEnergyScoreToPercentage: maps waking range [0.5, 6.0] to [0, 1].
     static func convertEnergyScoreToProgress(_ score: Double) -> Double {
-        return score / 6.0
+        return max(0, min(1.0, (score - 0.5) / 5.5))
     }
 
     /// Get thermal color for Smart energy mode (based on score)

@@ -214,7 +214,7 @@ class CognitiveLoadManager: ObservableObject {
         
         // Adjust for circadian alignment if available
         if let alignment = circadianAlignmentManager?.currentAlignment {
-            let alignmentFactor = alignment.alignmentScore / 6.0  // Normalize to 0-1
+            let alignmentFactor = EnergyScoringEngine.convertEnergyScoreToProgress(alignment.alignmentScore)
             capacity = capacity * (0.7 + alignmentFactor * 0.3)  // 10-30% adjustment
         }
         

@@ -946,11 +946,11 @@ class WorkEnergyOptimizer {
             workEnergySum += result.score
             workHourCount += 1
             
-            AppLogger.info("🎯 [WORK_ENERGY_OPTIMIZER]   Work hour \(hour):00: \(String(format: "%.2f", result.score)) (\(Int(result.score * 100 / 6.0))%)", category: .energy)
+            AppLogger.info("🎯 [WORK_ENERGY_OPTIMIZER]   Work hour \(hour):00: \(String(format: "%.2f", result.score)) (\(EnergyScoringEngine.convertEnergyScoreToPercentage(result.score))%)", category: .energy)
         }
         
         let workEnergy = workHourCount > 0 ? workEnergySum / Double(workHourCount) : 0.0
-        let workEnergyPercentage = Int(workEnergy * 100 / 6.0)
+        let workEnergyPercentage = EnergyScoringEngine.convertEnergyScoreToPercentage(workEnergy)
         AppLogger.info("🎯 [WORK_ENERGY_OPTIMIZER]   ✅ Work energy: \(String(format: "%.2f", workEnergy)) (\(workEnergyPercentage)%) (average of \(workHourCount) hours)", category: .energy)
         
         return workEnergy

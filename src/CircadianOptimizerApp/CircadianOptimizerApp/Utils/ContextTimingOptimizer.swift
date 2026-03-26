@@ -247,7 +247,7 @@ class ContextTimingOptimizer {
         )
 
         // Calculate final optimization score
-        let baseScore = contextResult.adjustedScore / 6.0 // Normalize to 0-1
+        let baseScore = EnergyScoringEngine.convertEnergyScoreToProgress(contextResult.adjustedScore)
         let compatibilityScore = contextCompatibility
         let conflictPenalty = conflicts.reduce(0.0) { $0 + $1.severityWeight }
 

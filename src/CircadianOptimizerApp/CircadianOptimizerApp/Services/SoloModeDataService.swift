@@ -231,16 +231,19 @@ class SoloModeDataService {
             AppLogger.debug("🔍 [SoloModeDataService] Using ExerciseTrackingManager = \(workoutCount)", category: .energy)
         }
         
-        // Calculate avgEnergy using weightedEnergyEfficiency (AUC for active hours)
+        // Calculate avgEnergy: average hourly percentage across active hours (6AM–10PM),
+        // normalized so that a "perfect day" (optimal sleep, meals, hydration, exercise) = 100%.
+        // perfectDayAvgRaw = 3.90 (from simulation: average raw score across 6AM–10PM on a best-case day).
         let avgEnergy = energyData.isEmpty ? 0.0 : {
-            let activeHours = Array(6..<22) // 6 AM to 10 PM
+            let activeHours = Array(6..<22)
             let activeEnergies = energyData.filter { activeHours.contains($0.hour) }.map { $0.energy }
-            if !activeEnergies.isEmpty {
-                let activeTotal = activeEnergies.reduce(0, +)
-                let maxPossibleActiveCapacity = 100.0 * Double(activeHours.count)
-                return (activeTotal / maxPossibleActiveCapacity) * 100.0
-            }
-            return 0.0
+            guard !activeEnergies.isEmpty else { return 0.0 }
+            let avgPct = activeEnergies.reduce(0, +) / Double(activeEnergies.count)
+            let perfectDayAvgRaw = 3.90
+            let minWaking = 0.5
+            let maxWaking = 6.0
+            let perfectDayAvgPct = (perfectDayAvgRaw - minWaking) / (maxWaking - minWaking) * 100.0
+            return min(100.0, (avgPct / perfectDayAvgPct) * 100.0)
         }()
         
         let totalActions = actions.count
@@ -275,10 +278,8 @@ class SoloModeDataService {
         // ✅ FIX: Normalize date to start of day for consistent date matching
         let normalizedDate = calendar.startOfDay(for: date)
         
-        // Helper to convert energy score (0-6) to percentage (0-100%)
-        // Uses the same linear conversion as EnergyEvolutionChart
         func scoreToPercentage(_ score: Double) -> Double {
-            return (score / 6.0) * 100.0
+            return Double(EnergyScoringEngine.convertEnergyScoreToPercentage(score))
         }
         
         let today = calendar.startOfDay(for: Date())

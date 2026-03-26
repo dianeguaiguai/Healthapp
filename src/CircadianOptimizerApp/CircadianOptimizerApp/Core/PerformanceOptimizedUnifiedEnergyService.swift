@@ -396,7 +396,7 @@ extension PerformanceOptimizedUnifiedEnergyService {
 
     func getCurrentEnergyPercentage() async -> Int {
         let score = await getCurrentEnergyScore()
-        return Int((score / 6.0) * 100)
+        return EnergyScoringEngine.convertEnergyScoreToPercentage(score)
     }
 
     func invalidateCache() {

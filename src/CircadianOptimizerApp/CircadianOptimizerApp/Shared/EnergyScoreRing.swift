@@ -49,18 +49,12 @@ struct EnergyScoreRing: View {
                 AppLogger.info("🚀 [ENERGY_RING] Superhuman score: \(String(format: "%.3f", score)) - showing rocket symbol", category: .energy)
             }
             #endif
-            // ✅ FIX: Use linear conversion for consistency with convertEnergyScoreToPercentage
-            let progress = min(1.0, score / 6.0) // Linear: score / 6.0, capped at 1.0
-            return ("🚀", nil, Color.blue.opacity(0.9), progress)
+            let pct = Double(EnergyScoringEngine.convertEnergyScoreToPercentage(score))
+            return ("🚀", nil, Color.blue.opacity(0.9), min(1.0, pct / 100.0))
         } else {
-            // Normal range 0.0-5.0: show as percentage
-            // ✅ FIX: Use standard 0-6 range for consistency with other components
-            // Clamp score to 0 minimum to handle edge cases
             let clampedScore = max(0.0, score)
-            let percentage = max(0, min(100, (clampedScore / 6.0) * 100)) // Map 0-6 to 0-100%
-            // Progress: use 0.0 minimum (not 0.1) to accurately show low energy
-            // Only use 0.1 minimum for very low positive scores (0-0.5) for visual clarity
-            let progress = clampedScore < 0.5 ? max(0.05, clampedScore / 6.0) : min(1.0, clampedScore / 6.0)
+            let percentage = Double(EnergyScoringEngine.convertEnergyScoreToPercentage(clampedScore))
+            let progress = clampedScore < 0.5 ? max(0.05, percentage / 100.0) : min(1.0, percentage / 100.0)
             let color: Color = {
                 switch clampedScore {
                 case 4.0...: return .green

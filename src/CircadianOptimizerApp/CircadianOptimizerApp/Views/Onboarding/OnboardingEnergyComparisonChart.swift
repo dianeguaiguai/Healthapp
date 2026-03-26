@@ -681,10 +681,9 @@ struct OnboardingEnergyComparisonChart: View {
             workAverage = workScores.reduce(0, +) / Double(workScores.count)
         }
         
-        // Calculate Peak Hours: Count hours with energy > 50%
         var peakHours: Double = 0.0
         for score in scores {
-            let percentage = (score / 6.0) * 100.0
+            let percentage = Double(EnergyScoringEngine.convertEnergyScoreToPercentage(score))
             if percentage > 50.0 {
                 peakHours += 1.0
             }

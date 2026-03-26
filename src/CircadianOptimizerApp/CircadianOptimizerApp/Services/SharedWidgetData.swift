@@ -176,7 +176,7 @@ class SharedWidgetDataManager {
         sparkTrend: Double = 0.0,
         sparkPercentage: Double = 50.0
     ) {
-        let energyPercentage = Int(min(100, max(0, (energyScore / 6.0) * 100)))
+        let energyPercentage = EnergyScoringEngine.convertEnergyScoreToPercentage(energyScore)
         let energyColor = mapEnergyToColor(energyScore)
         
         AppLogger.info("📡 [WIDGET_WRITE] updateWidgetWithFocusBlock — score: \(String(format: "%.2f", energyScore)) → percentage: \(energyPercentage)%, color: \(energyColor), batteryDep: \(String(format: "%.0f", batteryDepletion))%, sparkPct: \(String(format: "%.0f", sparkPercentage))%, focusBlock: \(focusBlock?.title ?? "none")", category: .energy)

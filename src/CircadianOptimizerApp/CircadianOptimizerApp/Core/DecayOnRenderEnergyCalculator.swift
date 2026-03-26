@@ -63,9 +63,8 @@ class DecayOnRenderEnergyCalculator: ObservableObject {
             return max(0.0, min(6.0, withComponents)) // Clamp to valid range
         }
 
-        /// Current score as percentage (0-100)
         var currentPercentage: Int {
-            return Int((currentScore / 6.0) * 100)
+            return EnergyScoringEngine.convertEnergyScoreToPercentage(currentScore)
         }
 
         // Apply circadian rhythm decay (energy naturally fluctuates)

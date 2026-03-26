@@ -23,7 +23,8 @@ class KawaiiWidgetDataProvider {
         let currentHour = Calendar.current.component(.hour, from: Date())
 
         // Calculate derived metrics for kawaii display
-        let energyPercentage = Int(min(100, max(0, (energyScore / 6.0) * 100)))
+        let minWaking = 0.5, maxWaking = 6.0
+        let energyPercentage = Int(max(0, min(100, (energyScore - minWaking) / (maxWaking - minWaking) * 100)))
         let mascotExpression = determineMascotExpression(
             energyScore: energyScore,
             isInFocus: isInFocusBlock

@@ -1660,11 +1660,9 @@ private struct RecommendationCard: View {
                         }
                     }()
                     
-                    // ✅ FIX: Use the same percentage calculation as Energy Ring for consistency
-                    // Energy Ring formula: (score / 6.0) * 100, converted to 0-1 range for progress
                     let energyProgress: Double = {
-                        let score = max(0.0, energyScore) // Clamp to positive values
-                        return min(1.0, score / 6.0) // Linear 0-6 → 0-1 range
+                        let pct = Double(EnergyScoringEngine.convertEnergyScoreToPercentage(energyScore))
+                        return min(1.0, pct / 100.0)
                     }()
                     
                     EnergyScoreRing(
@@ -2055,11 +2053,9 @@ private struct PerformancePreview: View {
                 // This ensures the energy ring in step 4 matches the energy ring in HomeView
                 let generalEnergyScore = energyScore
                 
-                // ✅ FIX: Use the same percentage calculation as Energy Ring for consistency
-                // Energy Ring formula: (score / 6.0) * 100, converted to 0-1 range for progress
                 let energyProgress: Double = {
-                    let score = max(0.0, generalEnergyScore) // Clamp to positive values
-                    return min(1.0, score / 6.0) // Linear 0-6 → 0-1 range
+                    let pct = Double(EnergyScoringEngine.convertEnergyScoreToPercentage(generalEnergyScore))
+                    return min(1.0, pct / 100.0)
                 }()
                 
                 EnergyScoreRing(

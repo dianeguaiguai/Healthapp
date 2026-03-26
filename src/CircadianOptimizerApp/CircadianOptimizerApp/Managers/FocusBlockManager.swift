@@ -1431,7 +1431,7 @@ struct HourEnergyDebugCard: View {
                 GeometryReader { geometry in
                     RoundedRectangle(cornerRadius: 4)
                         .fill(energyColor(score))
-                        .frame(width: geometry.size.width * CGFloat(score / 6.0))
+                        .frame(width: geometry.size.width * CGFloat(Double(EnergyScoringEngine.convertEnergyScoreToPercentage(score)) / 100.0))
                 }
                 .frame(height: 20)
             }
