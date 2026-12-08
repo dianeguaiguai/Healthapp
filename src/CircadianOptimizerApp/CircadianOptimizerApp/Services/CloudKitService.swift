@@ -13,17 +13,23 @@ class CloudKitService {
     
     // Record Types
     enum RecordType: String {
-        case familyMember = "FamilyMember"
+        // Public database (discovery only — non-sensitive)
         case familyInvite = "FamilyInvite"
-        case familyChallenge = "FamilyChallenge"
-        case nudge = "Nudge"
+
+        // Private database (current user's own data)
         case historicalEnergyScore = "HistoricalEnergyScore"
         case historicalHealthAction = "HistoricalHealthAction"
         case userPreferences = "UserPreferences"
-        case familyMemberSync = "FamilyMemberSync"
-        case familyJoin = "FamilyJoin"
-        case publicNudge = "PublicNudge"
-        case publicChallenge = "PublicChallenge"
+
+        // Shared family zone (CKShare-protected, stored in owner's private database)
+        case sharedFamilyMember = "SharedFamilyMember"
+        case sharedChallenge = "SharedChallenge"
+        case sharedNudge = "SharedNudge"
+
+        // Legacy record types — kept only as raw string literals in
+        // purgeAllPublicDatabaseRecords() for cleanup of pre-CKShare data:
+        //   "FamilyMember", "FamilyChallenge", "Nudge",
+        //   "FamilyMemberSync", "FamilyJoin", "PublicNudge", "PublicChallenge"
     }
     
     private init() {
@@ -47,129 +53,10 @@ class CloudKitService {
     }
     
     // MARK: - Family Members
-    
-    /// Save or update a family member to CloudKit (fetch-first upsert)
-    func saveFamilyMember(_ member: FamilyMemberActivity) async throws {
-        let recordID = CKRecord.ID(recordName: member.id)
-        
-        // Fetch existing record first to avoid "record to insert already exists"
-        let record: CKRecord
-        if let existing = try? await privateDatabase.record(for: recordID) {
-            record = existing
-        } else {
-            record = CKRecord(recordType: RecordType.familyMember.rawValue, recordID: recordID)
-        }
-        
-        // Apply all member fields to the record
-        record["name"] = member.name
-        record["avatar"] = member.avatar
-        record["email"] = member.email
-        record["relationship"] = member.relationship
-        record["isCurrentUser"] = member.isCurrentUser
-        record["colorName"] = member.colorName
-        record["timeZoneIdentifier"] = member.timeZoneIdentifier
-        record["totalActivities"] = member.totalActivities
-        record["waterCount"] = member.waterCount
-        record["mealCount"] = member.mealCount
-        record["workoutCount"] = member.workoutCount
-        record["exerciseMinutes"] = member.exerciseMinutes
-        record["sleepHours"] = member.sleepHours
-        record["lightMinutes"] = member.lightMinutes
-        record["movementMinutes"] = member.movementMinutes
-        record["focusMinutes"] = member.focusMinutes
-        record["recoveryMinutes"] = member.recoveryMinutes
-        record["coffeeCount"] = member.coffeeCount
-        record["wakeTime"] = member.wakeTime
-        record["sleepTime"] = member.sleepTime
-        record["lastUpdated"] = Date()
-        
-        if let energyData = try? JSONEncoder().encode(member.energyCurve), !member.energyCurve.isEmpty {
-            record["energyCurve"] = energyData
-        }
-        if let activitiesData = try? JSONEncoder().encode(member.activities), !member.activities.isEmpty {
-            record["activities"] = activitiesData
-        }
-        if let nudge = member.needsNudge, let nudgeData = try? JSONEncoder().encode(nudge) {
-            record["needsNudge"] = nudgeData
-        } else {
-            record["needsNudge"] = nil
-        }
-        if let challengesData = try? JSONEncoder().encode(member.ownedChallenges) {
-            record["ownedChallenges"] = challengesData
-        }
-        record["participatingChallengeIds"] = member.participatingChallengeIds
-        
-        do {
-            try await privateDatabase.save(record)
-        } catch let error as CKError where error.code == .serverRecordChanged {
-            // Rare race condition — refetch and retry once
-            guard let freshRecord = try? await privateDatabase.record(for: recordID) else { throw error }
-            freshRecord["name"] = member.name
-            freshRecord["avatar"] = member.avatar
-            freshRecord["email"] = member.email
-            freshRecord["relationship"] = member.relationship
-            freshRecord["isCurrentUser"] = member.isCurrentUser
-            freshRecord["totalActivities"] = member.totalActivities
-            freshRecord["waterCount"] = member.waterCount
-            freshRecord["mealCount"] = member.mealCount
-            freshRecord["workoutCount"] = member.workoutCount
-            freshRecord["exerciseMinutes"] = member.exerciseMinutes
-            freshRecord["sleepHours"] = member.sleepHours
-            freshRecord["lastUpdated"] = Date()
-            try await privateDatabase.save(freshRecord)
-        }
-    }
-    
-    /// Fetch all family members from CloudKit (including shared records)
-    func fetchFamilyMembers() async throws -> [FamilyMemberActivity] {
-        var members: [FamilyMemberActivity] = []
-        
-        // 1. Fetch from private database (records owned by current user)
-        let privateQuery = CKQuery(
-            recordType: RecordType.familyMember.rawValue,
-            predicate: NSPredicate(value: true)
-        )
-        let privateResults = try await privateDatabase.records(matching: privateQuery)
-        let privateMembers = try privateResults.matchResults.compactMap {
-            try $0.1.get().toFamilyMember()
-        }
-        members.append(contentsOf: privateMembers)
-        
-        // 2. Fetch from shared database (records shared with current user)
-        let sharedQuery = CKQuery(
-            recordType: RecordType.familyMember.rawValue,
-            predicate: NSPredicate(value: true)
-        )
-        do {
-            let sharedResults = try await sharedDatabase.records(matching: sharedQuery)
-            let sharedMembers = try sharedResults.matchResults.compactMap {
-                try $0.1.get().toFamilyMember()
-            }
-            members.append(contentsOf: sharedMembers)
-        } catch {
-            // Shared database might be empty or not accessible - this is OK
-            AppLogger.info("[CloudKit] No shared records found or shared database not accessible: \(error)", category: .general)
-        }
-        
-        // 3. Remove duplicates (in case a record exists in both)
-        var uniqueMembers: [FamilyMemberActivity] = []
-        var seenIds = Set<String>()
-        for member in members {
-            if !seenIds.contains(member.id) {
-                uniqueMembers.append(member)
-                seenIds.insert(member.id)
-            }
-        }
-        
-        return uniqueMembers
-    }
-    
-    /// Delete a family member from CloudKit
-    func deleteFamilyMember(memberId: String) async throws {
-        let recordID = CKRecord.ID(recordName: memberId)
-        try await privateDatabase.deleteRecord(withID: recordID)
-    }
-    
+    // Family-member CRUD now lives in the shared family zone — see the "Family Zone CRUD"
+    // section below for saveFamilyZoneMember / fetchFamilyZoneMembers / deleteFamilyZoneMember.
+    // The legacy private-database FamilyMember methods were removed during the CKShare migration.
+
     // MARK: - Invites (Public Database)
     // Invites use the PUBLIC database so any user can look them up by token.
     // Only the creator can modify/delete their own records in the public DB.
@@ -279,143 +166,20 @@ class CloudKitService {
         }
     }
     
-    // MARK: - Challenges (Private Database Only)
+    // MARK: - Challenges
+    // Challenge CRUD now lives in the shared family zone — see "Family Zone CRUD" below
+    // for saveFamilyZoneChallenge / fetchFamilyZoneChallenges / deleteFamilyZoneChallenge.
 
-    /// Save or update a challenge to CloudKit (private database for backup storage)
-    func saveChallenge(_ challenge: FamilyChallenge) async throws {
-        do {
-            let record = try challenge.toCKRecord()
-            try await privateDatabase.save(record)
-        } catch let error as CKError {
-            switch error.code {
-            case .serverRecordChanged:
-                // Record exists - fetch latest and update it
-                let recordID = CKRecord.ID(recordName: challenge.id)
-                let existingRecord = try await privateDatabase.record(for: recordID)
-
-                // Update existing record fields
-                existingRecord["title"] = challenge.title
-                existingRecord["description"] = challenge.description
-                existingRecord["emoji"] = challenge.emoji
-                existingRecord["challengeType"] = challenge.challengeType.rawValue
-                existingRecord["targetValue"] = challenge.targetValue
-                existingRecord["targetType"] = challenge.targetType.rawValue
-                existingRecord["progress"] = challenge.progress
-                existingRecord["progressPercentage"] = challenge.progressPercentage
-                existingRecord["participants"] = challenge.participants
-                existingRecord["endDate"] = challenge.endDate
-                existingRecord["createdAt"] = challenge.createdAt
-
-                try await privateDatabase.save(existingRecord)
-            default:
-                throw error
-            }
-        }
-    }
-
-    /// Fetch all challenges from CloudKit (private database)
-    func fetchChallenges() async throws -> [FamilyChallenge] {
-        do {
-            let query = CKQuery(
-                recordType: RecordType.familyChallenge.rawValue,
-                predicate: NSPredicate(value: true)
-            )
-            let results = try await privateDatabase.records(matching: query)
-            return try results.matchResults.compactMap {
-                try $0.1.get().toFamilyChallenge()
-            }
-        } catch let error as CKError where error.code == .invalidArguments {
-            AppLogger.info("[CloudKit] Private challenge query failed (index issue) — using public + local only. Mark 'recordName' as queryable on FamilyChallenge in CloudKit Dashboard.", category: .general)
-            return []
-        }
-    }
-
-    /// Delete a challenge from CloudKit
-    func deleteChallenge(challengeId: String) async throws {
-        let recordID = CKRecord.ID(recordName: challengeId)
-        try await privateDatabase.deleteRecord(withID: recordID)
-    }
-    
     // MARK: - Nudges
-    
-    /// Save a nudge to CloudKit
-    func saveNudge(_ nudge: NudgeData, recipientId: String) async throws {
-        let record = try nudge.toCKRecord(recipientId: recipientId)
-        try await privateDatabase.save(record)
-    }
-    
-    // MARK: - Subscriptions (for real-time updates)
-    
-    /// Subscribe to family member updates
-    func subscribeToFamilyUpdates() async throws {
-        let subscription = CKQuerySubscription(
-            recordType: RecordType.familyMember.rawValue,
-            predicate: NSPredicate(value: true),
-            subscriptionID: "familyMemberUpdates",
-            options: [.firesOnRecordCreation, .firesOnRecordUpdate, .firesOnRecordDeletion]
-        )
-        
-        let notificationInfo = CKSubscription.NotificationInfo()
-        notificationInfo.shouldSendContentAvailable = true
-        subscription.notificationInfo = notificationInfo
-        
-        try await privateDatabase.save(subscription)
-    }
-    
-    /// Subscribe to invite updates (public database)
-    func subscribeToInvites(for userId: String) async throws {
-        let subscription = CKQuerySubscription(
-            recordType: RecordType.familyInvite.rawValue,
-            predicate: NSPredicate(value: true),
-            subscriptionID: "familyInviteUpdates",
-            options: [.firesOnRecordCreation, .firesOnRecordUpdate]
-        )
+    // Nudge CRUD now lives in the shared family zone — see saveFamilyZoneNudge /
+    // fetchFamilyZoneNudges / deleteFamilyZoneNudge below.
 
-        let notificationInfo = CKSubscription.NotificationInfo()
-        notificationInfo.alertBody = "You received a family invite!"
-        notificationInfo.shouldSendContentAvailable = true
-        notificationInfo.soundName = "default"
-        subscription.notificationInfo = notificationInfo
+    // MARK: - Subscriptions
+    // Real-time updates use a single zone-wide subscription on the family zone,
+    // installed by FamilyZoneManager.subscribeToFamilyZone() and triggered from
+    // CloudSyncService.setupSubscriptions(). Per-record-type query subscriptions
+    // on private/public databases were removed during the CKShare migration.
 
-        try await publicDatabase.save(subscription)
-    }
-    
-    /// Subscribe to nudge updates (zone-wide subscription)
-    func subscribeToNudges(recipientId: String) async throws {
-        // Use zone-wide subscription (no custom field predicates)
-        let subscription = CKQuerySubscription(
-            recordType: RecordType.nudge.rawValue,
-            predicate: NSPredicate(value: true),
-            subscriptionID: "nudgeUpdates",
-            options: [.firesOnRecordCreation]
-        )
-
-        let notificationInfo = CKSubscription.NotificationInfo()
-        notificationInfo.alertBody = "You received a nudge from your family!"
-        notificationInfo.shouldSendContentAvailable = true
-        notificationInfo.soundName = "default"
-        subscription.notificationInfo = notificationInfo
-
-        try await privateDatabase.save(subscription)
-    }
-    
-    /// Subscribe to challenge updates
-    func subscribeToChallenges() async throws {
-        // Subscribe to challenges in private database (works perfectly)
-        let subscription = CKQuerySubscription(
-            recordType: RecordType.familyChallenge.rawValue,
-            predicate: NSPredicate(value: true),
-            subscriptionID: "challengeUpdates",
-            options: [.firesOnRecordCreation, .firesOnRecordUpdate, .firesOnRecordDeletion]
-        )
-
-        let notificationInfo = CKSubscription.NotificationInfo()
-        notificationInfo.shouldSendContentAvailable = true
-        subscription.notificationInfo = notificationInfo
-
-        try await privateDatabase.save(subscription)
-    }
-    
     // MARK: - Historical Energy Scores
     
     /// Save a historical energy score to CloudKit
@@ -904,194 +668,185 @@ class CloudKitService {
         }
     }
     
-    // MARK: - Public Database: Family Member Sync
+    // MARK: - Removed: Public-Database Family Sharing
+    // The following groups of methods were removed during the CKShare migration because
+    // health data is no longer stored in the public CloudKit database:
+    //   - FamilyMemberSync (saveFamilyMemberSync / fetchFamilyMembersSync / deleteFamilyMemberSync)
+    //   - FamilyJoin discovery (saveFamilyJoin / fetchFamilyJoins / deleteFamilyJoins)
+    //   - PublicNudge (savePublicNudge / fetchPublicNudges / deletePublicNudge / cleanupSentNudges / subscribeToPublicNudges)
+    //   - PublicChallenge (savePublicChallenge / fetchPublicChallenges / deletePublicChallenge / updatePublicChallengeProgress / subscribeToPublicChallenges)
+    // All of this functionality is now provided by the CKShare-protected family zone — see
+    // saveFamilyZoneMember / saveFamilyZoneChallenge / saveFamilyZoneNudge below.
+    // FamilyInvite remains in the public DB as a deliberately non-sensitive discovery layer
+    // that carries the CKShare URL for joiners.
+
     
-    /// Save/update family member data to public DB so other family members can read it (fetch-first upsert)
-    func saveFamilyMemberSync(_ member: FamilyMemberActivity) async throws {
-        let recordID = CKRecord.ID(recordName: member.id)
+    // MARK: - Family Zone CRUD (CKShare-protected)
+    // All family health data goes through these methods.
+    // Records live in a shared CKRecordZone inside the creator's private database.
+    // Participants access the zone via CKShare (Apple-managed access control).
+    
+    private var zoneManager: FamilyZoneManager { FamilyZoneManager.shared }
+    
+    // MARK: Shared Family Members
+    
+    /// Save or update a family member record in the shared family zone.
+    func saveFamilyZoneMember(_ member: FamilyMemberActivity) async throws {
+        guard let zoneID = zoneManager.getFamilyZoneID() else {
+            throw FamilyZoneError.noFamilyZone
+        }
+        
+        let database = zoneManager.familyDatabase()
+        let recordID = CKRecord.ID(recordName: member.id, zoneID: zoneID)
         
         let record: CKRecord
-        if let existing = try? await publicDatabase.record(for: recordID) {
+        if let existing = try? await database.record(for: recordID) {
             record = existing
         } else {
-            record = CKRecord(recordType: RecordType.familyMemberSync.rawValue, recordID: recordID)
+            record = CKRecord(recordType: RecordType.sharedFamilyMember.rawValue, recordID: recordID)
         }
         
-        record["name"] = member.name
-        record["avatar"] = member.avatar
-        record["colorName"] = member.colorName
-        record["timeZoneIdentifier"] = member.timeZoneIdentifier
-        record["totalActivities"] = member.totalActivities
-        record["waterCount"] = member.waterCount
-        record["mealCount"] = member.mealCount
-        record["workoutCount"] = member.workoutCount
-        record["exerciseMinutes"] = member.exerciseMinutes
-        record["sleepHours"] = member.sleepHours
-        record["lightMinutes"] = member.lightMinutes
-        record["movementMinutes"] = member.movementMinutes
-        record["focusMinutes"] = member.focusMinutes
-        record["recoveryMinutes"] = member.recoveryMinutes
-        record["coffeeCount"] = member.coffeeCount
-        record["lastUpdated"] = Date()
-        
-        if let energyData = try? JSONEncoder().encode(member.energyCurve) {
-            record["energyCurve"] = energyData
-        }
-        if let activitiesData = try? JSONEncoder().encode(member.activities) {
-            record["activities"] = activitiesData
-        }
-        if let wakeTime = member.wakeTime {
-            record["wakeTime"] = wakeTime
-        }
-        if let sleepTime = member.sleepTime {
-            record["sleepTime"] = sleepTime
-        }
+        member.applyToRecord(record)
         
         do {
-            try await publicDatabase.save(record)
+            try await database.save(record)
         } catch let error as CKError where error.code == .serverRecordChanged {
-            // Rare race — refetch and retry once
-            guard let fresh = try? await publicDatabase.record(for: recordID) else { throw error }
-            fresh["name"] = member.name
-            fresh["avatar"] = member.avatar
-            fresh["totalActivities"] = member.totalActivities
-            fresh["waterCount"] = member.waterCount
-            fresh["mealCount"] = member.mealCount
-            fresh["workoutCount"] = member.workoutCount
-            fresh["exerciseMinutes"] = member.exerciseMinutes
-            fresh["sleepHours"] = member.sleepHours
-            fresh["lightMinutes"] = member.lightMinutes
-            fresh["movementMinutes"] = member.movementMinutes
-            fresh["focusMinutes"] = member.focusMinutes
-            fresh["recoveryMinutes"] = member.recoveryMinutes
-            fresh["coffeeCount"] = member.coffeeCount
-            fresh["lastUpdated"] = Date()
-            if let energyData = try? JSONEncoder().encode(member.energyCurve) {
-                fresh["energyCurve"] = energyData
-            }
-            if let activitiesData = try? JSONEncoder().encode(member.activities) {
-                fresh["activities"] = activitiesData
-            }
-            try await publicDatabase.save(fresh)
+            guard let fresh = try? await database.record(for: recordID) else { throw error }
+            member.applyToRecord(fresh)
+            try await database.save(fresh)
         }
     }
     
-    /// Fetch multiple family members' sync data from public DB by their IDs
-    func fetchFamilyMembersSync(memberIds: [String]) async throws -> [FamilyMemberActivity] {
-        guard !memberIds.isEmpty else { return [] }
+    /// Fetch all family members from the shared family zone.
+    func fetchFamilyZoneMembers() async throws -> [FamilyMemberActivity] {
+        guard let zoneID = zoneManager.getFamilyZoneID() else {
+            return []
+        }
         
-        var members: [FamilyMemberActivity] = []
-        for memberId in memberIds {
-            let recordID = CKRecord.ID(recordName: memberId)
-            do {
-                let record = try await publicDatabase.record(for: recordID)
-                if record.recordType == RecordType.familyMemberSync.rawValue {
-                    let member = try record.toFamilyMemberFromSync()
-                    members.append(member)
-                }
-            } catch {
-                AppLogger.warning("[CloudKit] Could not fetch sync record for member \(memberId): \(error)", category: .general)
-            }
-        }
-        return members
-    }
-    
-    /// Delete family member sync record from public DB
-    func deleteFamilyMemberSync(memberId: String) async throws {
-        let recordID = CKRecord.ID(recordName: memberId)
-        do {
-            try await publicDatabase.deleteRecord(withID: recordID)
-            AppLogger.info("[CloudKit] Deleted public sync record for \(memberId)", category: .general)
-        } catch {
-            AppLogger.warning("[CloudKit] Could not delete public sync record for \(memberId): \(error)", category: .general)
-        }
-    }
-    
-    // MARK: - Public Database: Family Join (Discovery)
-    
-    /// Save a FamilyJoin record so the inviter can discover the joiner.
-    /// Uses a deterministic record name to prevent duplicates.
-    func saveFamilyJoin(inviterId: String, joinerId: String, joinerName: String) async throws {
-        let recordName = "join-\(joinerId)-\(inviterId)"
-        let record = CKRecord(
-            recordType: RecordType.familyJoin.rawValue,
-            recordID: CKRecord.ID(recordName: recordName)
-        )
-        
-        record["inviterId"] = inviterId
-        record["joinerId"] = joinerId
-        record["joinerName"] = joinerName
-        record["timestamp"] = Date()
-        
-        do {
-            try await publicDatabase.save(record)
-        } catch let error as CKError where error.code == .serverRecordChanged {
-            let existing = try await publicDatabase.record(for: CKRecord.ID(recordName: recordName))
-            existing["joinerName"] = joinerName
-            existing["timestamp"] = Date()
-            try await publicDatabase.save(existing)
-        }
-    }
-    
-    /// Fetch all FamilyJoin records where the given user is the inviter
-    func fetchFamilyJoins(forInviterId inviterId: String) async throws -> [(joinerId: String, joinerName: String)] {
+        let database = zoneManager.familyDatabase()
         let query = CKQuery(
-            recordType: RecordType.familyJoin.rawValue,
-            predicate: NSPredicate(format: "inviterId == %@", inviterId)
+            recordType: RecordType.sharedFamilyMember.rawValue,
+            predicate: NSPredicate(value: true)
         )
         
-        let results = try await publicDatabase.records(matching: query)
+        let results = try await database.records(matching: query, inZoneWith: zoneID)
         return results.matchResults.compactMap { _, result in
-            guard let record = try? result.get(),
-                  let joinerId = record["joinerId"] as? String,
-                  let joinerName = record["joinerName"] as? String else { return nil }
-            return (joinerId: joinerId, joinerName: joinerName)
+            guard let record = try? result.get() else { return nil }
+            return try? record.toFamilyMember()
         }
     }
     
-    /// Delete all FamilyJoin records involving this member (as joiner or inviter)
-    func deleteFamilyJoins(memberId: String) async throws {
-        let joinerQuery = CKQuery(
-            recordType: RecordType.familyJoin.rawValue,
-            predicate: NSPredicate(format: "joinerId == %@", memberId)
-        )
-        let joinerResults = try await publicDatabase.records(matching: joinerQuery)
-        let joinerRecordIDs = joinerResults.matchResults.compactMap { try? $0.1.get().recordID }
+    /// Delete a family member from the shared family zone.
+    func deleteFamilyZoneMember(memberId: String) async throws {
+        guard let zoneID = zoneManager.getFamilyZoneID() else { return }
+        let database = zoneManager.familyDatabase()
+        let recordID = CKRecord.ID(recordName: memberId, zoneID: zoneID)
+        try await database.deleteRecord(withID: recordID)
+    }
+    
+    // MARK: Shared Challenges
+    
+    /// Save or update a challenge in the shared family zone.
+    func saveFamilyZoneChallenge(_ challenge: FamilyChallenge) async throws {
+        guard let zoneID = zoneManager.getFamilyZoneID() else {
+            throw FamilyZoneError.noFamilyZone
+        }
         
-        let inviterQuery = CKQuery(
-            recordType: RecordType.familyJoin.rawValue,
-            predicate: NSPredicate(format: "inviterId == %@", memberId)
-        )
-        let inviterResults = try await publicDatabase.records(matching: inviterQuery)
-        let inviterRecordIDs = inviterResults.matchResults.compactMap { try? $0.1.get().recordID }
+        let database = zoneManager.familyDatabase()
+        let recordID = CKRecord.ID(recordName: challenge.id, zoneID: zoneID)
         
-        let allIDs = joinerRecordIDs + inviterRecordIDs
-        if !allIDs.isEmpty {
-            _ = try await publicDatabase.modifyRecords(saving: [], deleting: allIDs)
-            AppLogger.info("[CloudKit] Deleted \(allIDs.count) FamilyJoin records for member \(memberId)", category: .general)
+        let record: CKRecord
+        if let existing = try? await database.record(for: recordID) {
+            record = existing
+        } else {
+            record = CKRecord(recordType: RecordType.sharedChallenge.rawValue, recordID: recordID)
+        }
+        
+        challenge.applyToRecord(record)
+        
+        do {
+            try await database.save(record)
+        } catch let error as CKError where error.code == .serverRecordChanged {
+            guard let fresh = try? await database.record(for: recordID) else { throw error }
+            challenge.applyToRecord(fresh)
+            try await database.save(fresh)
         }
     }
     
-    // MARK: - Public Database: Nudges
-    
-    /// Save a nudge to public DB so the recipient can receive it
-    func savePublicNudge(_ nudge: NudgeData, recipientId: String, senderId: String, senderName: String) async throws {
-        let record = try nudge.toPublicCKRecord(
-            recipientId: recipientId,
-            senderId: senderId,
-            senderName: senderName
-        )
-        try await publicDatabase.save(record)
-    }
-    
-    /// Fetch all public nudges addressed to a specific recipient
-    func fetchPublicNudges(recipientId: String) async throws -> [(nudge: NudgeData, senderId: String, senderName: String, recordId: CKRecord.ID)] {
+    /// Fetch all challenges from the shared family zone.
+    func fetchFamilyZoneChallenges() async throws -> [FamilyChallenge] {
+        guard let zoneID = zoneManager.getFamilyZoneID() else {
+            return []
+        }
+        
+        let database = zoneManager.familyDatabase()
         let query = CKQuery(
-            recordType: RecordType.publicNudge.rawValue,
+            recordType: RecordType.sharedChallenge.rawValue,
+            predicate: NSPredicate(value: true)
+        )
+        
+        let results = try await database.records(matching: query, inZoneWith: zoneID)
+        return results.matchResults.compactMap { _, result in
+            guard let record = try? result.get() else { return nil }
+            return try? record.toFamilyChallenge()
+        }
+    }
+    
+    /// Delete a challenge from the shared family zone.
+    func deleteFamilyZoneChallenge(challengeId: String) async throws {
+        guard let zoneID = zoneManager.getFamilyZoneID() else { return }
+        let database = zoneManager.familyDatabase()
+        let recordID = CKRecord.ID(recordName: challengeId, zoneID: zoneID)
+        try await database.deleteRecord(withID: recordID)
+    }
+    
+    /// Update challenge progress in the shared family zone.
+    func updateFamilyZoneChallengeProgress(challengeId: String, progress: Double, progressPercentage: Int) async throws {
+        guard let zoneID = zoneManager.getFamilyZoneID() else { return }
+        let database = zoneManager.familyDatabase()
+        let recordID = CKRecord.ID(recordName: challengeId, zoneID: zoneID)
+        
+        let record = try await database.record(for: recordID)
+        record["progress"] = progress
+        record["progressPercentage"] = progressPercentage
+        try await database.save(record)
+    }
+    
+    // MARK: Shared Nudges
+    
+    /// Save a nudge in the shared family zone.
+    func saveFamilyZoneNudge(_ nudge: NudgeData, recipientId: String, senderId: String, senderName: String) async throws {
+        guard let zoneID = zoneManager.getFamilyZoneID() else {
+            throw FamilyZoneError.noFamilyZone
+        }
+        
+        let database = zoneManager.familyDatabase()
+        let recordID = CKRecord.ID(recordName: UUID().uuidString, zoneID: zoneID)
+        let record = CKRecord(recordType: RecordType.sharedNudge.rawValue, recordID: recordID)
+        
+        record["recipientId"] = recipientId
+        record["senderId"] = senderId
+        record["senderName"] = senderName
+        record["type"] = nudge.type.rawValue
+        record["message"] = nudge.message
+        record["timestamp"] = nudge.timestamp
+        
+        try await database.save(record)
+    }
+    
+    /// Fetch nudges for a recipient from the shared family zone.
+    func fetchFamilyZoneNudges(recipientId: String) async throws -> [(nudge: NudgeData, senderId: String, senderName: String, recordId: CKRecord.ID)] {
+        guard let zoneID = zoneManager.getFamilyZoneID() else {
+            return []
+        }
+        
+        let database = zoneManager.familyDatabase()
+        let query = CKQuery(
+            recordType: RecordType.sharedNudge.rawValue,
             predicate: NSPredicate(format: "recipientId == %@", recipientId)
         )
         
-        let results = try await publicDatabase.records(matching: query)
+        let results = try await database.records(matching: query, inZoneWith: zoneID)
         return results.matchResults.compactMap { _, result in
             guard let record = try? result.get(),
                   let nudge = try? record.toNudgeData(),
@@ -1101,210 +856,182 @@ class CloudKitService {
         }
     }
     
-    /// Delete a processed nudge from public DB
-    func deletePublicNudge(recordId: CKRecord.ID) async throws {
-        try await publicDatabase.deleteRecord(withID: recordId)
+    /// Delete a nudge from the shared family zone.
+    func deleteFamilyZoneNudge(recordId: CKRecord.ID) async throws {
+        let database = zoneManager.familyDatabase()
+        try await database.deleteRecord(withID: recordId)
     }
     
-    /// Sender cleanup: fetch and delete nudges created by this user that are older than 60 seconds
-    func cleanupSentNudges(senderId: String) async throws {
-        let cutoff = Date().addingTimeInterval(-60)
-        let predicate = NSPredicate(format: "senderId == %@ AND timestamp < %@", senderId, cutoff as NSDate)
-        let query = CKQuery(recordType: RecordType.publicNudge.rawValue, predicate: predicate)
+    /// Delete all nudges older than a given age from the shared family zone.
+    func cleanupFamilyZoneNudges(olderThan seconds: TimeInterval = 300) async throws {
+        guard let zoneID = zoneManager.getFamilyZoneID() else { return }
         
-        let results = try await publicDatabase.records(matching: query)
-        let recordIDs = results.matchResults.compactMap { try? $0.1.get().recordID }
-        
-        if !recordIDs.isEmpty {
-            _ = try await publicDatabase.modifyRecords(saving: [], deleting: recordIDs)
-            AppLogger.info("[CloudKit] Cleaned up \(recordIDs.count) sent nudges", category: .general)
-        }
-    }
-    
-    /// Subscribe to public nudges addressed to the current user
-    func subscribeToPublicNudges(recipientId: String) async throws {
-        let subscription = CKQuerySubscription(
-            recordType: RecordType.publicNudge.rawValue,
-            predicate: NSPredicate(format: "recipientId == %@", recipientId),
-            subscriptionID: "publicNudgeUpdates",
-            options: [.firesOnRecordCreation]
+        let cutoff = Date().addingTimeInterval(-seconds)
+        let database = zoneManager.familyDatabase()
+        let query = CKQuery(
+            recordType: RecordType.sharedNudge.rawValue,
+            predicate: NSPredicate(format: "timestamp < %@", cutoff as NSDate)
         )
         
-        let notificationInfo = CKSubscription.NotificationInfo()
-        notificationInfo.alertBody = "You received a nudge from your family!"
-        notificationInfo.shouldSendContentAvailable = true
-        notificationInfo.soundName = "default"
-        subscription.notificationInfo = notificationInfo
-        
-        try await publicDatabase.save(subscription)
+        do {
+            let results = try await database.records(matching: query, inZoneWith: zoneID)
+            let recordIDs = results.matchResults.compactMap { try? $0.1.get().recordID }
+            if !recordIDs.isEmpty {
+                _ = try await database.modifyRecords(saving: [], deleting: recordIDs)
+                AppLogger.info("[CloudKit] Cleaned up \(recordIDs.count) old nudges from family zone", category: .general)
+            }
+        } catch {
+            AppLogger.warning("[CloudKit] Nudge cleanup failed: \(error)", category: .general)
+        }
     }
     
-    // MARK: - Public Challenges (shared across family)
+    // MARK: - Public Database Purge
     
-    /// Save a challenge to the public database so all participants can see it
-    func savePublicChallenge(_ challenge: FamilyChallenge, creatorId: String) async throws {
-        let recordID = CKRecord.ID(recordName: "challenge-\(challenge.id)")
+    /// Delete all current-user records from the public database across both current and legacy
+    /// family-related record types. CloudKit only allows deleting records you created, so this
+    /// queries by user-specific fields.
+    /// Returns the total number of deleted records.
+    /// Active record types (current architecture): FamilyInvite.
+    /// Legacy record types (kept here only to clean up dev/test data from earlier builds):
+    /// FamilyMemberSync, FamilyJoin, PublicNudge, PublicChallenge.
+    func purgeAllPublicDatabaseRecords() async throws -> Int {
+        let currentUserId = UserPreferencesManager.shared.userId
+        var totalDeleted = 0
         
-        // Try to fetch existing record first (upsert pattern)
-        let record: CKRecord
-        if let existing = try? await publicDatabase.record(for: recordID) {
-            record = existing
-        } else {
-            record = CKRecord(recordType: RecordType.publicChallenge.rawValue, recordID: recordID)
+        // 1. FamilyMemberSync (legacy) — record name IS the userId
+        totalDeleted += await deletePublicRecordIfExists(
+            CKRecord.ID(recordName: currentUserId),
+            label: "FamilyMemberSync"
+        )
+        
+        // 2. FamilyInvite (active) — query by inviterId
+        totalDeleted += await purgePublicRecords(
+            ofType: RecordType.familyInvite.rawValue,
+            predicate: NSPredicate(format: "inviterId == %@", currentUserId),
+            label: "FamilyInvite"
+        )
+        
+        // 3. FamilyJoin (legacy) — query by inviterId, then joinerId
+        totalDeleted += await purgePublicRecords(
+            ofType: "FamilyJoin",
+            predicate: NSPredicate(format: "inviterId == %@", currentUserId),
+            label: "FamilyJoin(inviter)"
+        )
+        totalDeleted += await purgePublicRecords(
+            ofType: "FamilyJoin",
+            predicate: NSPredicate(format: "joinerId == %@", currentUserId),
+            label: "FamilyJoin(joiner)"
+        )
+        
+        // 4. PublicNudge (legacy) — query by senderId
+        totalDeleted += await purgePublicRecords(
+            ofType: "PublicNudge",
+            predicate: NSPredicate(format: "senderId == %@", currentUserId),
+            label: "PublicNudge"
+        )
+        
+        // 5. PublicChallenge (legacy) — query by creatorId
+        totalDeleted += await purgePublicRecords(
+            ofType: "PublicChallenge",
+            predicate: NSPredicate(format: "creatorId == %@", currentUserId),
+            label: "PublicChallenge"
+        )
+        
+        // 6. Also delete any known-pattern records (invites keyed by token)
+        let localInvites = FamilyModeService.shared.getInvites()
+        for invite in localInvites {
+            totalDeleted += await deletePublicRecordIfExists(
+                CKRecord.ID(recordName: invite.inviteToken),
+                label: "FamilyInvite(token)"
+            )
         }
         
-        record["challengeId"] = challenge.id
-        record["title"] = challenge.title
-        record["description"] = challenge.description
-        record["emoji"] = challenge.emoji
-        record["challengeType"] = challenge.challengeType.rawValue
-        record["targetValue"] = challenge.targetValue
-        record["targetType"] = challenge.targetType.rawValue
-        record["participants"] = challenge.participants
-        record["endDate"] = challenge.endDate
-        record["createdAt"] = challenge.createdAt
-        record["creatorId"] = creatorId
-        record["progress"] = challenge.progress
-        record["progressPercentage"] = challenge.progressPercentage
+        // 7. Delete legacy public challenge mirrors keyed by "challenge-<id>"
+        let localChallenges = FamilyModeService.shared.getChallenges()
+        for challenge in localChallenges {
+            totalDeleted += await deletePublicRecordIfExists(
+                CKRecord.ID(recordName: "challenge-\(challenge.id)"),
+                label: "PublicChallenge(id)"
+            )
+        }
         
-        try await publicDatabase.save(record)
-        AppLogger.info("[CloudKit] Saved public challenge: \(challenge.title)", category: .general)
+        AppLogger.info("[CloudKit] Purged \(totalDeleted) total records from public database", category: .general)
+        return totalDeleted
     }
     
-    /// Fetch all public challenges where the given user is a participant
-    func fetchPublicChallenges(participantId: String) async throws -> [FamilyChallenge] {
-        do {
-            let query = CKQuery(
-                recordType: RecordType.publicChallenge.rawValue,
-                predicate: NSPredicate(format: "%@ IN participants", participantId)
-            )
-            
-            let results = try await publicDatabase.records(matching: query)
-            var challenges: [FamilyChallenge] = []
-            
-            for result in results.matchResults {
-                if let record = try? result.1.get() {
-                    if let challenge = publicChallengeFromRecord(record) {
-                        challenges.append(challenge)
+    /// Query and delete matching public DB records, handling pagination and errors.
+    private func purgePublicRecords(ofType recordType: String, predicate: NSPredicate, label: String) async -> Int {
+        var totalDeleted = 0
+        var hasMore = true
+        
+        while hasMore {
+            do {
+                let query = CKQuery(recordType: recordType, predicate: predicate)
+                let results = try await publicDatabase.records(matching: query, resultsLimit: 400)
+                let recordIDs = results.matchResults.compactMap { try? $0.1.get().recordID }
+                
+                if recordIDs.isEmpty {
+                    hasMore = false
+                    break
+                }
+                
+                for i in stride(from: 0, to: recordIDs.count, by: 400) {
+                    let batch = Array(recordIDs[i..<min(i + 400, recordIDs.count)])
+                    do {
+                        _ = try await publicDatabase.modifyRecords(saving: [], deleting: batch)
+                        totalDeleted += batch.count
+                    } catch let error as CKError where error.code == .partialFailure {
+                        if let partialErrors = error.partialErrorsByItemID {
+                            totalDeleted += max(0, batch.count - partialErrors.count)
+                            AppLogger.warning("[CloudKit] Partial failure deleting \(label): \(partialErrors.count) skipped", category: .general)
+                        }
                     }
                 }
+                
+                hasMore = results.queryCursor != nil
+            } catch let error as CKError where error.code == .unknownItem {
+                AppLogger.info("[CloudKit] Record type for \(label) does not exist — skipping", category: .general)
+                hasMore = false
+            } catch let error as CKError where error.code == .invalidArguments {
+                AppLogger.warning("[CloudKit] Query field not indexed for \(label) — skipping (\(error.localizedDescription))", category: .general)
+                hasMore = false
+            } catch {
+                AppLogger.warning("[CloudKit] Error purging \(label): \(error)", category: .general)
+                hasMore = false
             }
-            
-            AppLogger.info("[CloudKit] Fetched \(challenges.count) public challenges for participant \(participantId)", category: .general)
-            return challenges
-        } catch let error as CKError where error.code == .unknownItem {
-            AppLogger.info("[CloudKit] PublicChallenge record type not yet created — returning empty", category: .general)
-            return []
         }
+        
+        if totalDeleted > 0 {
+            AppLogger.info("[CloudKit] Purged \(totalDeleted) \(label) records", category: .general)
+        }
+        return totalDeleted
     }
     
-    /// Delete a public challenge
-    func deletePublicChallenge(challengeId: String) async throws {
-        let recordID = CKRecord.ID(recordName: "challenge-\(challengeId)")
+    /// Attempt to delete a single record by ID. Returns 1 if deleted, 0 otherwise.
+    private func deletePublicRecordIfExists(_ recordID: CKRecord.ID, label: String) async -> Int {
         do {
             try await publicDatabase.deleteRecord(withID: recordID)
+            AppLogger.info("[CloudKit] Deleted \(label) record: \(recordID.recordName)", category: .general)
+            return 1
         } catch let error as CKError where error.code == .unknownItem {
-            // Record type or record doesn't exist — nothing to delete
+            return 0
+        } catch {
+            AppLogger.warning("[CloudKit] Could not delete \(label) \(recordID.recordName): \(error)", category: .general)
+            return 0
         }
-    }
-    
-    /// Update progress on a public challenge; throws if record doesn't exist so caller can fall back to full save
-    func updatePublicChallengeProgress(challengeId: String, progress: Double, progressPercentage: Int) async throws {
-        let recordID = CKRecord.ID(recordName: "challenge-\(challengeId)")
-        let record = try await publicDatabase.record(for: recordID)
-        record["progress"] = progress
-        record["progressPercentage"] = progressPercentage
-        try await publicDatabase.save(record)
-    }
-    
-    /// Subscribe to public challenges where the user is a participant
-    func subscribeToPublicChallenges(participantId: String) async throws {
-        do {
-            let subscription = CKQuerySubscription(
-                recordType: RecordType.publicChallenge.rawValue,
-                predicate: NSPredicate(format: "%@ IN participants", participantId),
-                subscriptionID: "publicChallengeUpdates",
-                options: [.firesOnRecordCreation, .firesOnRecordUpdate, .firesOnRecordDeletion]
-            )
-            
-            let notificationInfo = CKSubscription.NotificationInfo()
-            notificationInfo.alertBody = "A family challenge was updated!"
-            notificationInfo.shouldSendContentAvailable = true
-            subscription.notificationInfo = notificationInfo
-            
-            try await publicDatabase.save(subscription)
-        } catch let error as CKError where error.code == .unknownItem {
-            AppLogger.info("[CloudKit] PublicChallenge record type not yet created — subscription deferred", category: .general)
-        }
-    }
-    
-    /// Parse a PublicChallenge CKRecord into a FamilyChallenge
-    private func publicChallengeFromRecord(_ record: CKRecord) -> FamilyChallenge? {
-        guard let challengeId = record["challengeId"] as? String,
-              let title = record["title"] as? String,
-              let description = record["description"] as? String,
-              let emoji = record["emoji"] as? String,
-              let challengeTypeRaw = record["challengeType"] as? String,
-              let challengeType = ChallengeType(rawValue: challengeTypeRaw),
-              let targetValue = record["targetValue"] as? Int,
-              let participants = record["participants"] as? [String],
-              let endDate = record["endDate"] as? Date else {
-            return nil
-        }
-        
-        let targetTypeRaw = record["targetType"] as? String
-        let targetType = targetTypeRaw.flatMap { ChallengeTargetType(rawValue: $0) }
-        let progress = record["progress"] as? Double ?? 0.0
-        let progressPercentage = record["progressPercentage"] as? Int ?? 0
-        let createdAt = record["createdAt"] as? Date ?? Date()
-        
-        return FamilyChallenge(
-            id: challengeId,
-            title: title,
-            description: description,
-            emoji: emoji,
-            challengeType: challengeType,
-            targetValue: targetValue,
-            targetType: targetType,
-            progress: progress,
-            progressPercentage: progressPercentage,
-            participants: participants,
-            endDate: endDate,
-            createdAt: createdAt
-        )
     }
     
     // MARK: - Schema Health Diagnostics
     
-    /// Best-effort schema readiness checks for common query fields.
-    /// Logs actionable guidance when index/queryable fields are missing.
+    /// Best-effort schema readiness checks for query fields the app actually uses.
+    /// Logs actionable guidance when an index/queryable field is missing.
     func logSchemaHealthCheck(for userId: String) async {
         AppLogger.info("[CloudKit][SchemaCheck] Running schema health checks", category: .general)
-        
-        do {
-            _ = try await fetchFamilyJoins(forInviterId: userId)
-        } catch let error as CKError where error.code == .invalidArguments {
-            AppLogger.warning("[CloudKit][SchemaCheck] FamilyJoin.inviterId is not queryable. Mark it queryable in CloudKit Dashboard.", category: .general)
-        } catch {}
         
         do {
             _ = try await fetchInvitesByCreator(userId)
         } catch let error as CKError where error.code == .invalidArguments {
             AppLogger.warning("[CloudKit][SchemaCheck] FamilyInvite.inviterId is not queryable. Mark it queryable in CloudKit Dashboard.", category: .general)
-        } catch {}
-        
-        do {
-            _ = try await fetchPublicNudges(recipientId: userId)
-        } catch let error as CKError where error.code == .invalidArguments {
-            AppLogger.warning("[CloudKit][SchemaCheck] PublicNudge.recipientId is not queryable. Mark it queryable in CloudKit Dashboard.", category: .general)
-        } catch {}
-        
-        do {
-            _ = try await fetchPublicChallenges(participantId: userId)
-        } catch let error as CKError where error.code == .invalidArguments {
-            AppLogger.warning("[CloudKit][SchemaCheck] PublicChallenge.participants is not queryable. Mark it queryable in CloudKit Dashboard.", category: .general)
-        } catch let error as CKError where error.code == .unknownItem {
-            AppLogger.warning("[CloudKit][SchemaCheck] PublicChallenge record type is missing in current environment. Create/deploy schema in CloudKit Dashboard.", category: .general)
         } catch {}
     }
 }

@@ -1,12 +1,13 @@
 import SwiftUI
 
-// MARK: - Invite Family Modal (Simplified)
-/// Shows a QR code and share link — no stored invite record needed.
-/// The QR code/link encodes the current user's ID and name directly.
+// MARK: - Invite Family Modal
+/// Shows a QR code and share link backed by an opaque CloudKit invite token.
+/// The QR code/link contains only the token — no userId or userName exposed in the URL.
 struct InviteFamilyModal: View {
     @ObservedObject var viewModel: FamilyModeViewModel
     @Environment(\.dismiss) private var dismiss
 
+    @State private var inviteToken: String?
     @State private var qrCodeImage: UIImage?
     @State private var linkCopied = false
     @State private var shareSheet: ShareSheet?
@@ -129,7 +130,20 @@ struct InviteFamilyModal: View {
                 ShareSheetView(items: sheet.items)
             }
             .onAppear {
-                qrCodeImage = viewModel.generateInviteQRCode()
+                qrCodeImage = nil
+                inviteToken = nil
+                Task {
+                    do {
+                        if !FamilyZoneManager.shared.hasFamilyZone() {
+                            _ = try await FamilyZoneManager.shared.createFamilyZone()
+                        }
+                        let token = try await viewModel.prepareInvite()
+                        inviteToken = token
+                        qrCodeImage = QRCodeService.shared.generateInviteQRCode(token: token)
+                    } catch {
+                        AppLogger.warning("[InviteFamilyModal] Failed to prepare invite: \(error)", category: .general)
+                    }
+                }
             }
         }
     }
@@ -137,7 +151,8 @@ struct InviteFamilyModal: View {
     // MARK: - Actions
 
     private func copyLink() {
-        let link = viewModel.getInviteURL()
+        guard let token = inviteToken else { return }
+        let link = viewModel.getInviteURL(token: token)
         UIPasteboard.general.string = link
 
         withAnimation(.spring(response: 0.3)) {
@@ -152,7 +167,8 @@ struct InviteFamilyModal: View {
     }
 
     private func shareInvite() {
-        let content = viewModel.createShareableContent()
+        guard let token = inviteToken else { return }
+        let content = viewModel.createShareableContent(token: token)
         shareSheet = ShareSheet(items: content)
     }
 }

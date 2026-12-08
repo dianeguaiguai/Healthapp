@@ -1232,6 +1232,7 @@ struct FamilyInvite: Identifiable, Codable {
     let createdAt: Date
     let respondedAt: Date?
     let inviteToken: String // For deep linking
+    let shareURLString: String? // CKShare URL used to accept the family zone (non-sensitive)
     
     enum InviteStatus: String, Codable {
         case pending
@@ -1250,7 +1251,8 @@ struct FamilyInvite: Identifiable, Codable {
         status: InviteStatus = .pending,
         createdAt: Date = Date(),
         respondedAt: Date? = nil,
-        inviteToken: String = UUID().uuidString
+        inviteToken: String = UUID().uuidString,
+        shareURLString: String? = nil
     ) {
         self.id = id
         self.inviterId = inviterId
@@ -1262,6 +1264,7 @@ struct FamilyInvite: Identifiable, Codable {
         self.createdAt = createdAt
         self.respondedAt = respondedAt
         self.inviteToken = inviteToken
+        self.shareURLString = shareURLString
     }
 }
 

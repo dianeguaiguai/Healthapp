@@ -11,8 +11,8 @@ struct QRScannerView: View {
     @State private var errorMessage = ""
     @State private var torchOn = false
 
-    /// Called when a valid invite is scanned — provides (inviterId, inviterName)
-    let onInviteScanned: (String, String) -> Void
+    /// Called when a valid invite is scanned — provides (inviterId, inviterName, shareURLString?)
+    let onInviteScanned: (String, String, String?) -> Void
 
     var body: some View {
         NavigationView {
@@ -136,24 +136,42 @@ struct QRScannerView: View {
             return
         }
         
-        // Try new direct format first: circadianoptimizer://join?id=...&name=...
+        // Token-based format: circadianoptimizer://join?token=TOKEN
+        // Route through DeepLinkManager which does the CloudKit fetch.
+        if url.scheme == "circadianoptimizer" && url.host == "join",
+           let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+           let _ = components.queryItems?.first(where: { $0.name == "token" })?.value {
+            hasScannedResult = true
+            let generator = UINotificationFeedbackGenerator()
+            generator.notificationOccurred(.success)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                dismiss()
+                DeepLinkManager.shared.handleURL(url)
+            }
+            return
+        }
+
+        // Legacy direct format: circadianoptimizer://join?id=...&name=...
         if let info = QRCodeService.shared.extractDirectInviteInfo(from: url) {
             hasScannedResult = true
             let generator = UINotificationFeedbackGenerator()
             generator.notificationOccurred(.success)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
                 dismiss()
-                onInviteScanned(info.inviterId, info.inviterName)
+                onInviteScanned(info.inviterId, info.inviterName, info.shareURLString)
             }
             return
         }
-        
-        // Legacy format: circadianoptimizer://invite/TOKEN
+
+        // Legacy token path: circadianoptimizer://invite/TOKEN or HTTPS universal links
         if let _ = QRCodeService.shared.extractInviteToken(from: url) {
-            // For legacy tokens, we can't resolve them without CloudKit.
-            // Show a helpful message instead.
-            errorMessage = "This is an older invite format. Please ask the sender to share a new invite link."
-            showError = true
+            hasScannedResult = true
+            let generator = UINotificationFeedbackGenerator()
+            generator.notificationOccurred(.success)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                dismiss()
+                DeepLinkManager.shared.handleURL(url)
+            }
             return
         }
 
@@ -290,7 +308,7 @@ private class QRScannerViewController: UIViewController, AVCaptureMetadataOutput
 // MARK: - Preview
 struct QRScannerView_Previews: PreviewProvider {
     static var previews: some View {
-        QRScannerView { inviterId, inviterName in
+        QRScannerView { inviterId, inviterName, shareURLString in
             print("Scanned invite from \(inviterName) (id: \(inviterId))")
         }
     }

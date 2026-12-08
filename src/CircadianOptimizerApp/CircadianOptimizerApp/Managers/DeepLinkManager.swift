@@ -77,7 +77,7 @@ class DeepLinkManager: ObservableObject {
 
     /// Handle custom URL scheme (circadianoptimizer://...)
     private func handleCustomScheme(_ url: URL) {
-        // New format: circadianoptimizer://join?id=...&name=...
+        // Token-based join: circadianoptimizer://join?token=TOKEN
         if url.host == "join" {
             handleDirectJoinURL(url)
             return
@@ -90,28 +90,45 @@ class DeepLinkManager: ObservableObject {
         }
     }
     
-    /// Handle the new direct join URL (no CloudKit lookup needed)
+    /// Handle the join URL — extracts the opaque token and fetches the invite from CloudKit.
+    /// Format: circadianoptimizer://join?token=TOKEN
     private func handleDirectJoinURL(_ url: URL) {
-        guard let info = QRCodeService.shared.extractDirectInviteInfo(from: url) else {
-            AppLogger.error("[DeepLink] Invalid join URL: \(url)", category: .general)
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let token = components.queryItems?.first(where: { $0.name == "token" })?.value,
+              !token.isEmpty else {
+            AppLogger.error("[DeepLink] Invalid join URL (no token): \(url)", category: .general)
             inviteError = .invalidToken
             return
         }
-        
-        AppLogger.info("[DeepLink] Direct join request from \(info.inviterName) (id: \(info.inviterId))", category: .general)
-        
+
+        AppLogger.info("[DeepLink] Token-based join request, fetching invite from CloudKit (token: \(token))", category: .general)
         inviteError = nil
-        isProcessingInvite = false
-        
-        // Post notification with inviter info (no token lookup needed)
-        NotificationCenter.default.post(
-            name: .familyInviteReceived,
-            object: nil,
-            userInfo: [
-                "inviterId": info.inviterId,
-                "inviterName": info.inviterName
+        isProcessingInvite = true
+
+        Task {
+            guard let invite = try? await CloudKitService.shared.fetchInviteByToken(token) else {
+                AppLogger.error("[DeepLink] Invite not found for token: \(token)", category: .general)
+                isProcessingInvite = false
+                inviteError = .invalidToken
+                return
+            }
+
+            AppLogger.info("[DeepLink] Found invite from \(invite.inviterName) (id: \(invite.inviterId))", category: .general)
+            isProcessingInvite = false
+
+            var userInfo: [AnyHashable: Any] = [
+                "inviterId": invite.inviterId,
+                "inviterName": invite.inviterName
             ]
-        )
+            if let shareURLString = invite.shareURLString {
+                userInfo["shareURLString"] = shareURLString
+            }
+            NotificationCenter.default.post(
+                name: .familyInviteReceived,
+                object: nil,
+                userInfo: userInfo
+            )
+        }
     }
 
     /// Legacy: handle invite token from old-format URLs

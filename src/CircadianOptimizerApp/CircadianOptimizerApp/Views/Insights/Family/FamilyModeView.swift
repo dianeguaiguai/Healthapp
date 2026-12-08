@@ -105,7 +105,7 @@ struct FamilyModeView: View {
                 privacyFeatureRow(icon: "chart.line.uptrend.xyaxis", text: "See each other's energy levels")
                 privacyFeatureRow(icon: "trophy.fill", text: "Create health challenges together")
                 privacyFeatureRow(icon: "bell.badge.fill", text: "Send friendly health nudges")
-                privacyFeatureRow(icon: "lock.shield.fill", text: "All data encrypted via iCloud")
+                privacyFeatureRow(icon: "lock.shield.fill", text: "Shared privately via your iCloud (CloudKit Sharing)")
             }
             .padding(.horizontal, 32)
             
@@ -221,9 +221,9 @@ struct FamilyModeView: View {
             )
         }
         .fullScreenCover(isPresented: $showQRScanner) {
-            QRScannerView { inviterId, inviterName in
+            QRScannerView { inviterId, inviterName, shareURLString in
                 AppLogger.info("[FamilyModeView] QR scanner: join request from \(inviterName)", category: .general)
-                viewModel.handleDirectJoinRequest(inviterId: inviterId, inviterName: inviterName)
+                viewModel.handleDirectJoinRequest(inviterId: inviterId, inviterName: inviterName, shareURLString: shareURLString)
             }
         }
         .alert("Invitation Error", isPresented: $showInviteError) {
@@ -316,7 +316,8 @@ struct FamilyModeView: View {
             if let inviterId = notification.userInfo?["inviterId"] as? String,
                let inviterName = notification.userInfo?["inviterName"] as? String {
                 AppLogger.info("[FamilyModeView] Direct join request from \(inviterName)", category: .general)
-                viewModel.handleDirectJoinRequest(inviterId: inviterId, inviterName: inviterName)
+                let shareURLString = notification.userInfo?["shareURLString"] as? String
+                viewModel.handleDirectJoinRequest(inviterId: inviterId, inviterName: inviterName, shareURLString: shareURLString)
                 return
             }
             

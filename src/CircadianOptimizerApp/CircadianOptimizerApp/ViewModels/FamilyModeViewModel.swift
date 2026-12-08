@@ -423,15 +423,34 @@ class FamilyModeViewModel: ObservableObject {
         // Store invite locally (will sync to CloudKit later)
         familyService.createInvite(invite)
 
-        // Mirror current user data to public DB so the invitee can read it after accepting
+        // Ensure family zone exists and attach the CKShare URL to this invite.
         Task {
-            if let currentUser = familyMembers.first(where: { $0.isCurrentUser }) {
-                do {
-                    try await CloudKitService.shared.saveFamilyMemberSync(currentUser)
-                    AppLogger.info("[FamilyMode] Mirrored current user data to public DB for invite", category: .general)
-                } catch {
-                    AppLogger.warning("[FamilyMode] Failed to mirror data to public DB: \(error)", category: .general)
+            do {
+                if !FamilyZoneManager.shared.hasFamilyZone() {
+                    _ = try await FamilyZoneManager.shared.createFamilyZone()
                 }
+
+                // Force-refresh and mirror current user's snapshot into the shared zone.
+                await familyService.refreshCurrentUserSnapshotAndMirror(force: true)
+
+                if let shareURL = FamilyZoneManager.shared.getShareURL() {
+                    let updatedInvite = FamilyInvite(
+                        id: invite.id,
+                        inviterId: invite.inviterId,
+                        inviterName: invite.inviterName,
+                        inviteeEmail: invite.inviteeEmail,
+                        inviteeName: invite.inviteeName,
+                        relationship: invite.relationship,
+                        status: .pending,
+                        createdAt: invite.createdAt,
+                        respondedAt: nil,
+                        inviteToken: invite.inviteToken,
+                        shareURLString: shareURL.absoluteString
+                    )
+                    familyService.updateInvite(updatedInvite)
+                }
+            } catch {
+                AppLogger.warning("[FamilyModeViewModel] Failed to create/attach family zone share URL: \(error)", category: .general)
             }
         }
 
@@ -458,10 +477,22 @@ class FamilyModeViewModel: ObservableObject {
             status: .accepted,
             createdAt: invite.createdAt,
             respondedAt: Date(),
-            inviteToken: invite.inviteToken
+            inviteToken: invite.inviteToken,
+            shareURLString: invite.shareURLString
         )
 
         familyService.updateInvite(updatedInvite)
+
+        // Accept the CKShare-protected family zone before we rely on zone-backed sync.
+        if !FamilyZoneManager.shared.hasFamilyZone(),
+           let shareURLString = invite.shareURLString,
+           let shareURL = URL(string: shareURLString) {
+            do {
+                try await FamilyZoneManager.shared.acceptShare(from: shareURL)
+            } catch {
+                AppLogger.warning("[FamilyModeViewModel] Failed to accept family zone share: \(error)", category: .general)
+            }
+        }
 
         // Now create the family member upon acceptance
         var energyPoints: [EnergyPoint] = []
@@ -505,8 +536,8 @@ class FamilyModeViewModel: ObservableObject {
             familyService.addFamilyMember(inviterMember)
         }
         
-        // Save FamilyJoin record to public DB so the inviter can discover this user.
-        // Also mirror current user data to public DB for the inviter to read.
+        // Build the joiner's current-user record and write it to the shared zone
+        // so the inviter's zone subscription fires and they can discover this user.
         Task {
             let currentUserId = UserPreferencesManager.shared.userId
             var currentUser = familyMembers.first(where: { $0.isCurrentUser })
@@ -557,25 +588,14 @@ class FamilyModeViewModel: ObservableObject {
                 }
             }
             
-            let joinerName = UserPreferencesManager.shared.userName.isEmpty ? "Family Member" : UserPreferencesManager.shared.userName
-            
-            do {
-                try await CloudKitService.shared.saveFamilyJoin(
-                    inviterId: invite.inviterId,
-                    joinerId: currentUserId,
-                    joinerName: joinerName
-                )
-                AppLogger.info("[FamilyMode] Saved FamilyJoin record: \(joinerName) joined \(invite.inviterName)", category: .general)
-            } catch {
-                AppLogger.warning("[FamilyMode] Failed to save FamilyJoin record: \(error)", category: .general)
-            }
-            
+            // Write the joiner's own SharedFamilyMember record to the shared zone
+            // so the inviter's zone subscription fires and they discover this user.
             if let user = currentUser {
                 do {
-                    try await CloudKitService.shared.saveFamilyMemberSync(user)
-                    AppLogger.info("[FamilyMode] Mirrored current user data to public DB after accepting invite", category: .general)
+                    try await CloudKitService.shared.saveFamilyZoneMember(user)
+                    AppLogger.info("[FamilyMode] Wrote joiner's SharedFamilyMember to family zone", category: .general)
                 } catch {
-                    AppLogger.warning("[FamilyMode] Failed to mirror current user to public DB: \(error)", category: .general)
+                    AppLogger.warning("[FamilyMode] Failed to write joiner's SharedFamilyMember to zone: \(error)", category: .general)
                 }
             }
         }
@@ -596,7 +616,8 @@ class FamilyModeViewModel: ObservableObject {
             status: .declined,
             createdAt: invite.createdAt,
             respondedAt: Date(),
-            inviteToken: invite.inviteToken
+            inviteToken: invite.inviteToken,
+            shareURLString: invite.shareURLString
         )
         
         familyService.updateInvite(updatedInvite)
@@ -878,22 +899,10 @@ class FamilyModeViewModel: ObservableObject {
     
     /// Delete a challenge
     func deleteChallenge(_ challenge: FamilyChallenge) {
+        // familyService.removeChallenge already handles family-zone deletion
+        // and writes a tombstone so sync won't re-add it.
         familyService.removeChallenge(challengeId: challenge.id)
         challenges.removeAll { $0.id == challenge.id }
-        
-        Task {
-            do {
-                try await CloudKitService.shared.deleteChallenge(challengeId: challenge.id)
-            } catch {
-                // Private DB delete may fail if record doesn't exist — acceptable
-            }
-            do {
-                try await CloudKitService.shared.deletePublicChallenge(challengeId: challenge.id)
-            } catch {
-                // Public DB delete will fail if current user didn't create the record — acceptable
-                // The tombstone in removeChallenge ensures it won't reappear locally
-            }
-        }
     }
     
     /// Clear all family members (except current user)
@@ -928,25 +937,49 @@ class FamilyModeViewModel: ObservableObject {
         UserPreferencesManager.shared.userName.isEmpty ? "You" : UserPreferencesManager.shared.userName
     }
     
-    /// Generate QR code image for the current user's invite
-    func generateInviteQRCode() -> UIImage? {
-        return qrCodeService.generateInviteQRCode(userId: currentUserId, userName: currentUserName)
+    /// Create a CloudKit invite record and return its opaque token for use in QR/share URLs.
+    func prepareInvite() async throws -> String {
+        let shareURLString = FamilyZoneManager.shared.getShareURL()?.absoluteString
+        let invite = FamilyInvite(
+            inviterId: currentUserId,
+            inviterName: currentUserName,
+            inviteeEmail: "",
+            relationship: "Family",
+            shareURLString: shareURLString
+        )
+        try await CloudKitService.shared.createInvite(invite)
+        return invite.inviteToken
     }
-    
-    /// Get the invite URL string for copying/sharing
-    func getInviteURL() -> String {
-        return qrCodeService.createDirectInviteURL(userId: currentUserId, userName: currentUserName)
+
+    /// Generate QR code image for an invite token
+    func generateInviteQRCode(token: String) -> UIImage? {
+        return qrCodeService.generateInviteQRCode(token: token)
     }
-    
-    /// Create shareable content (message + QR image)
-    func createShareableContent() -> [Any] {
-        let qrImage = generateInviteQRCode()
-        return qrCodeService.createShareableContent(userId: currentUserId, userName: currentUserName, qrCodeImage: qrImage)
+
+    /// Get the invite URL string for a given token
+    func getInviteURL(token: String) -> String {
+        return qrCodeService.createTokenInviteURL(token: token)
+    }
+
+    /// Create shareable content (message + QR image) for a given token
+    func createShareableContent(token: String) -> [Any] {
+        let qrImage = generateInviteQRCode(token: token)
+        let inviteURL = getInviteURL(token: token)
+        let message = """
+        \(currentUserName) invited you to join their family on CircadianOptimizer!
+
+        Open this link in the app: \(inviteURL)
+
+        Or scan the QR code with your camera or in-app scanner.
+        """
+        var items: [Any] = [message]
+        if let img = qrImage { items.append(img) }
+        return items
     }
     
     /// Handle a direct join request (from new URL format: circadianoptimizer://join?id=...&name=...)
     /// Creates a transient FamilyInvite in memory and shows the acceptance sheet — nothing stored.
-    func handleDirectJoinRequest(inviterId: String, inviterName: String) {
+    func handleDirectJoinRequest(inviterId: String, inviterName: String, shareURLString: String? = nil) {
         let currentUserId = UserPreferencesManager.shared.userId
         
         // Self-invite check
@@ -973,7 +1006,8 @@ class FamilyModeViewModel: ObservableObject {
             inviterName: inviterName,
             inviteeEmail: "",
             inviteeName: nil,
-            relationship: "Family"
+            relationship: "Family",
+            shareURLString: shareURLString
         )
         
         AppLogger.info("[FamilyMode] Showing join request from \(inviterName)", category: .general)
@@ -1009,7 +1043,8 @@ class FamilyModeViewModel: ObservableObject {
             status: .declined,
             createdAt: invite.createdAt,
             respondedAt: Date(),
-            inviteToken: invite.inviteToken
+            inviteToken: invite.inviteToken,
+            shareURLString: invite.shareURLString
         )
         familyService.updateInvite(cancelledInvite)
         
@@ -1193,7 +1228,8 @@ class FamilyModeViewModel: ObservableObject {
             status: .pending,
             createdAt: Date(), // Update timestamp
             respondedAt: nil,
-            inviteToken: invite.inviteToken
+            inviteToken: invite.inviteToken,
+            shareURLString: invite.shareURLString
         )
 
         familyService.updateInvite(updatedInvite)

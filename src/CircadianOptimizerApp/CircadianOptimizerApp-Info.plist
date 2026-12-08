@@ -76,6 +76,8 @@
 		<string>linkedin</string>
 		<string>pinterest</string>
 	</array>
+	<key>CKSharingSupported</key>
+	<true/>
 	<key>CFBundleDisplayName</key>
 	<string>Circadian Optimizer</string>
 	<key>CFBundleIdentifier</key>

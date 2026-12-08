@@ -7,6 +7,7 @@
 
 import UIKit
 import UserNotifications
+import CloudKit
 
 class AppDelegate: NSObject, UIApplicationDelegate {
     
@@ -14,46 +15,55 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey : Any]? = nil
     ) -> Bool {
-        // Register for remote notifications
-        // This will be called after notification permission is granted
         return true
     }
     
     // MARK: - Remote Notification Registration
     
-    /// Called when device token is successfully registered
     func application(
         _ application: UIApplication,
         didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data
     ) {
-        // AppDelegate callbacks are already on main thread
         FamilyNotificationService.shared.didRegisterForRemoteNotifications(deviceToken: deviceToken)
     }
     
-    /// Called when remote notification registration fails
     func application(
         _ application: UIApplication,
         didFailToRegisterForRemoteNotificationsWithError error: Error
     ) {
-        // AppDelegate callbacks are already on main thread
         FamilyNotificationService.shared.didFailToRegisterForRemoteNotifications(error: error)
     }
     
     // MARK: - Remote Notification Handling
     
-    /// Handle remote notification when app is in background or terminated
     func application(
         _ application: UIApplication,
         didReceiveRemoteNotification userInfo: [AnyHashable: Any],
         fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
     ) {
-        // Handle CloudKit remote notification
         let handled = FamilyNotificationService.shared.handleRemoteNotification(userInfo: userInfo)
+        completionHandler(handled ? .newData : .noData)
+    }
+    
+    // MARK: - CloudKit Share Acceptance
+    
+    func application(
+        _ application: UIApplication,
+        userDidAcceptCloudKitShareWith cloudKitShareMetadata: CKShare.Metadata
+    ) {
+        AppLogger.info("[AppDelegate] User accepted CloudKit share", category: .general)
         
-        if handled {
-            completionHandler(.newData)
-        } else {
-            completionHandler(.noData)
+        Task {
+            do {
+                try await FamilyZoneManager.shared.acceptShare(metadata: cloudKitShareMetadata)
+                AppLogger.success("[AppDelegate] CloudKit share accepted successfully", category: .general)
+                
+                await MainActor.run {
+                    NotificationCenter.default.post(name: .familyDataSyncNeeded, object: nil)
+                }
+            } catch {
+                AppLogger.error("[AppDelegate] Failed to accept CloudKit share: \(error)", category: .general)
+            }
         }
     }
 }

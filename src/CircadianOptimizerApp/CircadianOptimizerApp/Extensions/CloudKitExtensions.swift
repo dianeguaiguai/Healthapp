@@ -2,69 +2,10 @@ import Foundation
 import CloudKit
 
 // MARK: - Family Member CloudKit Extensions
-
-extension FamilyMemberActivity {
-    /// Convert to CloudKit record
-    func toCKRecord() throws -> CKRecord {
-        let record = CKRecord(recordType: "FamilyMember", recordID: CKRecord.ID(recordName: id))
-        
-        record["name"] = name
-        record["avatar"] = avatar
-        record["email"] = email
-        record["relationship"] = relationship
-        record["isCurrentUser"] = isCurrentUser
-        record["colorName"] = colorName
-        record["timeZoneIdentifier"] = timeZoneIdentifier
-        
-        // Encode energy curve and activities as JSON
-        if let energyData = try? JSONEncoder().encode(energyCurve) {
-            record["energyCurve"] = energyData
-        }
-        if let activitiesData = try? JSONEncoder().encode(activities) {
-            record["activities"] = activitiesData
-        }
-        
-        record["totalActivities"] = totalActivities
-        record["waterCount"] = waterCount
-        record["mealCount"] = mealCount
-        record["workoutCount"] = workoutCount
-        record["exerciseMinutes"] = exerciseMinutes
-        record["sleepHours"] = sleepHours
-        record["lightMinutes"] = lightMinutes
-        record["movementMinutes"] = movementMinutes
-        record["focusMinutes"] = focusMinutes
-        record["recoveryMinutes"] = recoveryMinutes
-        record["coffeeCount"] = coffeeCount
-        if let lastUpdated = lastUpdated {
-            record["lastUpdated"] = lastUpdated
-        }
-        
-        // Store wake/sleep times if present
-        if let wakeTime = wakeTime {
-            record["wakeTime"] = wakeTime
-        }
-        if let sleepTime = sleepTime {
-            record["sleepTime"] = sleepTime
-        }
-        
-        // Store nudge if present
-        if let nudge = needsNudge, let nudgeData = try? JSONEncoder().encode(nudge) {
-            record["needsNudge"] = nudgeData
-        }
-
-        // Store owned challenges
-        if let challengesData = try? JSONEncoder().encode(ownedChallenges) {
-            record["ownedChallenges"] = challengesData
-        }
-
-        // Store participating challenge IDs (only if not empty to avoid CloudKit errors)
-        if !participatingChallengeIds.isEmpty {
-            record["participatingChallengeIds"] = participatingChallengeIds
-        }
-
-        return record
-    }
-}
+// Note: the writer (FamilyMemberActivity.toCKRecord()) was removed during the CKShare
+// migration. The shared family zone uses applyToRecord(_:) instead so the caller
+// controls the record's zone and ID. The reader below remains in use by both the
+// shared-zone and (legacy) data-conversion code paths.
 
 extension CKRecord {
     /// Convert CloudKit record to FamilyMemberActivity
@@ -159,6 +100,71 @@ extension CKRecord {
     }
 }
 
+// MARK: - Apply-to-Record Helpers (zone-agnostic field writers)
+
+extension FamilyMemberActivity {
+    /// Write all member fields to an existing CKRecord (caller controls record ID and zone).
+    func applyToRecord(_ record: CKRecord) {
+        record["name"] = name
+        record["avatar"] = avatar
+        record["email"] = email
+        record["relationship"] = relationship
+        record["isCurrentUser"] = isCurrentUser
+        record["colorName"] = colorName
+        record["timeZoneIdentifier"] = timeZoneIdentifier
+        record["totalActivities"] = totalActivities
+        record["waterCount"] = waterCount
+        record["mealCount"] = mealCount
+        record["workoutCount"] = workoutCount
+        record["exerciseMinutes"] = exerciseMinutes
+        record["sleepHours"] = sleepHours
+        record["lightMinutes"] = lightMinutes
+        record["movementMinutes"] = movementMinutes
+        record["focusMinutes"] = focusMinutes
+        record["recoveryMinutes"] = recoveryMinutes
+        record["coffeeCount"] = coffeeCount
+        record["lastUpdated"] = Date()
+
+        if let wakeTime = wakeTime { record["wakeTime"] = wakeTime }
+        if let sleepTime = sleepTime { record["sleepTime"] = sleepTime }
+
+        if let energyData = try? JSONEncoder().encode(energyCurve), !energyCurve.isEmpty {
+            record["energyCurve"] = energyData
+        }
+        if let activitiesData = try? JSONEncoder().encode(activities), !activities.isEmpty {
+            record["activities"] = activitiesData
+        }
+        if let nudge = needsNudge, let nudgeData = try? JSONEncoder().encode(nudge) {
+            record["needsNudge"] = nudgeData
+        } else {
+            record["needsNudge"] = nil
+        }
+        if let challengesData = try? JSONEncoder().encode(ownedChallenges) {
+            record["ownedChallenges"] = challengesData
+        }
+        if !participatingChallengeIds.isEmpty {
+            record["participatingChallengeIds"] = participatingChallengeIds
+        }
+    }
+}
+
+extension FamilyChallenge {
+    /// Write all challenge fields to an existing CKRecord (caller controls record ID and zone).
+    func applyToRecord(_ record: CKRecord) {
+        record["title"] = title
+        record["description"] = description
+        record["emoji"] = emoji
+        record["challengeType"] = challengeType.rawValue
+        record["targetValue"] = targetValue
+        record["targetType"] = targetType.rawValue
+        record["progress"] = progress
+        record["progressPercentage"] = progressPercentage
+        record["participants"] = participants
+        record["endDate"] = endDate
+        record["createdAt"] = createdAt
+    }
+}
+
 // MARK: - Family Invite CloudKit Extensions
 
 extension FamilyInvite {
@@ -177,6 +183,9 @@ extension FamilyInvite {
         record["createdAt"] = createdAt
         record["respondedAt"] = respondedAt
         record["inviteToken"] = inviteToken
+        if let shareURLString {
+            record["shareURLString"] = shareURLString
+        }
         
         return record
     }
@@ -199,6 +208,7 @@ extension CKRecord {
 
         let inviteeName = self["inviteeName"] as? String
         let respondedAt = self["respondedAt"] as? Date
+        let shareURLString = self["shareURLString"] as? String
 
         return FamilyInvite(
             id: id,
@@ -210,33 +220,16 @@ extension CKRecord {
             status: status,
             createdAt: createdAt,
             respondedAt: respondedAt,
-            inviteToken: inviteToken
+            inviteToken: inviteToken,
+            shareURLString: shareURLString
         )
     }
 }
 
 // MARK: - Family Challenge CloudKit Extensions
-
-extension FamilyChallenge {
-    /// Convert to CloudKit record
-    func toCKRecord() throws -> CKRecord {
-        let record = CKRecord(recordType: "FamilyChallenge", recordID: CKRecord.ID(recordName: id))
-        
-        record["title"] = title
-        record["description"] = description
-        record["emoji"] = emoji
-        record["challengeType"] = challengeType.rawValue
-        record["targetValue"] = targetValue
-        record["targetType"] = targetType.rawValue
-        record["progress"] = progress
-        record["progressPercentage"] = progressPercentage
-        record["participants"] = participants
-        record["endDate"] = endDate
-        record["createdAt"] = createdAt
-        
-        return record
-    }
-}
+// Note: the writer (FamilyChallenge.toCKRecord()) was removed during the CKShare
+// migration. Use FamilyChallenge.applyToRecord(_:) instead so callers can target
+// the shared family zone with the correct record ID.
 
 extension CKRecord {
     /// Convert CloudKit record to FamilyChallenge
@@ -278,22 +271,8 @@ extension CKRecord {
 
 // MARK: - Nudge Data CloudKit Extensions
 
-extension NudgeData {
-    /// Convert to CloudKit record
-    func toCKRecord(recipientId: String) throws -> CKRecord {
-        let record = CKRecord(recordType: "Nudge", recordID: CKRecord.ID(recordName: UUID().uuidString))
-        
-        record["recipientId"] = recipientId
-        record["type"] = type.rawValue
-        record["message"] = message
-        record["timestamp"] = timestamp
-        
-        return record
-    }
-}
-
 extension CKRecord {
-    /// Convert CloudKit record to NudgeData
+    /// Convert a CloudKit record (e.g. SharedNudge) to NudgeData
     func toNudgeData() throws -> NudgeData {
         guard let typeString = self["type"] as? String,
               let type = HealthActionType(rawValue: typeString),
@@ -306,118 +285,13 @@ extension CKRecord {
     }
 }
 
-// MARK: - Family Member Public Sync CloudKit Extensions
-
-extension FamilyMemberActivity {
-    /// Convert to public sync CloudKit record for cross-user data sharing via public DB.
-    /// Excludes private fields (email, ownedChallenges, participatingChallengeIds, needsNudge).
-    func toPublicSyncRecord() throws -> CKRecord {
-        let record = CKRecord(recordType: "FamilyMemberSync", recordID: CKRecord.ID(recordName: id))
-        
-        record["name"] = name
-        record["avatar"] = avatar
-        record["colorName"] = colorName
-        record["timeZoneIdentifier"] = timeZoneIdentifier
-        
-        if let energyData = try? JSONEncoder().encode(energyCurve) {
-            record["energyCurve"] = energyData
-        }
-        if let activitiesData = try? JSONEncoder().encode(activities) {
-            record["activities"] = activitiesData
-        }
-        
-        record["totalActivities"] = totalActivities
-        record["waterCount"] = waterCount
-        record["mealCount"] = mealCount
-        record["workoutCount"] = workoutCount
-        record["exerciseMinutes"] = exerciseMinutes
-        record["sleepHours"] = sleepHours
-        record["lightMinutes"] = lightMinutes
-        record["movementMinutes"] = movementMinutes
-        record["focusMinutes"] = focusMinutes
-        record["recoveryMinutes"] = recoveryMinutes
-        record["coffeeCount"] = coffeeCount
-        record["lastUpdated"] = Date()
-        
-        if let wakeTime = wakeTime {
-            record["wakeTime"] = wakeTime
-        }
-        if let sleepTime = sleepTime {
-            record["sleepTime"] = sleepTime
-        }
-        
-        return record
-    }
-}
-
-extension CKRecord {
-    /// Convert public sync CloudKit record to FamilyMemberActivity
-    func toFamilyMemberFromSync() throws -> FamilyMemberActivity {
-        guard let name = self["name"] as? String else {
-            throw CloudKitError.invalidRecord
-        }
-        
-        let avatar = self["avatar"] as? String ?? "👤"
-        let colorName = self["colorName"] as? String ?? "blue"
-        let timeZoneIdentifier = self["timeZoneIdentifier"] as? String ?? TimeZone.current.identifier
-        
-        var energyCurve: [EnergyPoint] = []
-        if let energyData = self["energyCurve"] as? Data,
-           let decoded = try? JSONDecoder().decode([EnergyPoint].self, from: energyData) {
-            energyCurve = decoded
-        }
-        
-        var activities: [HealthAction] = []
-        if let activitiesData = self["activities"] as? Data,
-           let decoded = try? JSONDecoder().decode([HealthAction].self, from: activitiesData) {
-            activities = decoded
-        }
-        
-        return FamilyMemberActivity(
-            id: recordID.recordName,
-            name: name,
-            avatar: avatar,
-            relationship: "Family",
-            isCurrentUser: false,
-            energyCurve: energyCurve,
-            activities: activities,
-            totalActivities: self["totalActivities"] as? Int ?? 0,
-            waterCount: self["waterCount"] as? Int ?? 0,
-            mealCount: self["mealCount"] as? Int ?? 0,
-            workoutCount: self["workoutCount"] as? Int ?? 0,
-            exerciseMinutes: self["exerciseMinutes"] as? Int ?? 0,
-            sleepHours: self["sleepHours"] as? Double ?? 0.0,
-            lightMinutes: self["lightMinutes"] as? Int ?? 0,
-            movementMinutes: self["movementMinutes"] as? Int ?? 0,
-            focusMinutes: self["focusMinutes"] as? Int ?? 0,
-            recoveryMinutes: self["recoveryMinutes"] as? Int ?? 0,
-            coffeeCount: self["coffeeCount"] as? Int ?? 0,
-            wakeTime: self["wakeTime"] as? Date,
-            sleepTime: self["sleepTime"] as? Date,
-            colorName: colorName,
-            timeZoneIdentifier: timeZoneIdentifier,
-            lastUpdated: self["lastUpdated"] as? Date
-        )
-    }
-}
-
-// MARK: - Public Nudge CloudKit Extensions
-
-extension NudgeData {
-    /// Convert to public CloudKit record for cross-user nudge delivery
-    func toPublicCKRecord(recipientId: String, senderId: String, senderName: String) throws -> CKRecord {
-        let record = CKRecord(recordType: "PublicNudge", recordID: CKRecord.ID(recordName: UUID().uuidString))
-        
-        record["recipientId"] = recipientId
-        record["senderId"] = senderId
-        record["senderName"] = senderName
-        record["type"] = type.rawValue
-        record["message"] = message
-        record["timestamp"] = timestamp
-        
-        return record
-    }
-}
+// MARK: - Removed: Public-Database Conversion Helpers
+// The following extensions were removed during the CKShare migration because health data
+// no longer flows through the public database:
+//   - NudgeData.toCKRecord(recipientId:)        → use saveFamilyZoneNudge(...)
+//   - FamilyMemberActivity.toPublicSyncRecord() → use saveFamilyZoneMember(...)
+//   - CKRecord.toFamilyMemberFromSync()         → use fetchFamilyZoneMembers()
+//   - NudgeData.toPublicCKRecord(...)           → use saveFamilyZoneNudge(...)
 
 // MARK: - Historical Energy Score CloudKit Extensions
 

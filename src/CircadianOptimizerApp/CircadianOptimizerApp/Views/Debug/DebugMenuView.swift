@@ -8,7 +8,8 @@ struct DebugMenuView: View {
     @ObservedObject private var featureFlags = PermissionFeatureFlags.shared
     @State private var inspectionResult: String = ""
     @State private var showInspectionResult = false
-    // ✅ PHASE 1: Scientific system hardcoded - removed debug toggle
+    @State private var publicDBPurgeResult: String?
+    @State private var isPurgingPublicDB = false
 
     var body: some View {
         NavigationView {
@@ -181,6 +182,30 @@ struct DebugMenuView: View {
                     Text("Removes all challenges (from local storage and CloudKit)")
                         .font(.caption)
                         .foregroundColor(.secondary)
+                    
+                    Button {
+                        purgePublicDatabase()
+                    } label: {
+                        HStack {
+                            if isPurgingPublicDB {
+                                ProgressView()
+                                    .padding(.trailing, 4)
+                            }
+                            Text("☢️ Purge ALL Public DB Records")
+                        }
+                    }
+                    .foregroundColor(.red)
+                    .disabled(isPurgingPublicDB)
+                    
+                    Text("Deletes your records from CloudKit public database. Active record types: FamilyInvite. Legacy types removed in the CKShare migration are also cleaned up: FamilyMemberSync, FamilyJoin, PublicNudge, PublicChallenge. Only records you created can be deleted.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    
+                    if let result = publicDBPurgeResult {
+                        Text(result)
+                            .font(.caption)
+                            .foregroundColor(result.contains("Error") ? .red : .green)
+                    }
                 }
             }
             .navigationTitle("Debug Menu")
@@ -419,6 +444,28 @@ struct DebugMenuView: View {
         AppLogger.info("[DEBUG] Clearing all challenges...", category: .general)
         FamilyModeService.shared.clearAllChallenges()
         AppLogger.success("[DEBUG] All challenges cleared", category: .general)
+    }
+    
+    private func purgePublicDatabase() {
+        isPurgingPublicDB = true
+        publicDBPurgeResult = nil
+        
+        Task {
+            do {
+                let count = try await CloudKitService.shared.purgeAllPublicDatabaseRecords()
+                await MainActor.run {
+                    publicDBPurgeResult = "Deleted \(count) records from public DB"
+                    isPurgingPublicDB = false
+                }
+                AppLogger.success("[DEBUG] Purged \(count) records from public database", category: .general)
+            } catch {
+                await MainActor.run {
+                    publicDBPurgeResult = "Error: \(error.localizedDescription)"
+                    isPurgingPublicDB = false
+                }
+                AppLogger.error("[DEBUG] Failed to purge public database: \(error)", category: .general)
+            }
+        }
     }
 
     // MARK: - Energy Debugging Methods

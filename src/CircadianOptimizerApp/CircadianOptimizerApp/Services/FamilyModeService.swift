@@ -96,11 +96,10 @@ class FamilyModeService {
                 Task {
                     for removed in removedMembers {
                         do {
-                            try await cloudKitService.deleteFamilyMember(memberId: removed.id)
-                            AppLogger.info("[FamilyMode] Deleted duplicate member \(removed.id) from CloudKit", category: .general)
+                            try await cloudKitService.deleteFamilyZoneMember(memberId: removed.id)
+                            AppLogger.info("[FamilyMode] Deleted duplicate member \(removed.id) from family zone", category: .general)
                         } catch {
-                            // Not critical - they'll be cleaned up next time
-                            AppLogger.warning("[FamilyMode] Failed to delete duplicate \(removed.id) from CloudKit: \(error)", category: .general)
+                            AppLogger.warning("[FamilyMode] Failed to delete duplicate \(removed.id) from family zone: \(error)", category: .general)
                         }
                     }
                     AppLogger.info("[FamilyMode] CloudKit cleanup: attempted to delete \(removedMembers.count) duplicate records", category: .general)
@@ -140,12 +139,17 @@ class FamilyModeService {
             let cleanedMembers = cleanupDuplicateMembers(members)
             saveFamilyMembers(cleanedMembers)
             
-            // Sync to CloudKit (async, don't block)
+            // Sync to family zone (async, don't block)
             Task {
                 do {
-                    try await cloudKitService.saveFamilyMember(member)
+                    // Participants should only write their own member record.
+                    // The zone owner can update everyone.
+                    if member.id != currentUserId, !FamilyZoneManager.shared.isZoneOwner() {
+                        return
+                    }
+                    try await cloudKitService.saveFamilyZoneMember(member)
                 } catch {
-                    AppLogger.error("[FamilyMode] Failed to sync member to CloudKit: \(error)", category: .general)
+                    AppLogger.error("[FamilyMode] Failed to sync member to family zone: \(error)", category: .general)
                 }
             }
         } else {
@@ -181,26 +185,30 @@ class FamilyModeService {
             AppLogger.warning("[FamilyMode] Attempted to delete current user, preventing deletion", category: .general)
             return
         }
+
+        // Only the zone owner can delete other members.
+        if !FamilyZoneManager.shared.isZoneOwner() {
+            AppLogger.warning("[FamilyMode] Participants cannot delete other members from family zone (memberId=\(memberId))", category: .general)
+            return
+        }
         
         var members = getFamilyMembers()
         let memberToRemove = members.first(where: { $0.id == memberId })
         members.removeAll { $0.id == memberId }
         saveFamilyMembers(members)
         
-        // Delete from CloudKit (async, don't block)
+        // Delete from family zone (async, don't block)
         Task {
             do {
-                try await cloudKitService.deleteFamilyMember(memberId: memberId)
-                AppLogger.info("[FamilyMode] Successfully deleted member \(memberId) from CloudKit", category: .general)
+                try await cloudKitService.deleteFamilyZoneMember(memberId: memberId)
+                AppLogger.info("[FamilyMode] Successfully deleted member \(memberId) from family zone", category: .general)
             } catch {
-                AppLogger.error("[FamilyMode] Failed to delete member \(memberId) from CloudKit: \(error)", category: .general)
-                // If CloudKit deletion fails, we still removed it locally
-                // It might reappear on next sync, but that's better than blocking the UI
+                AppLogger.error("[FamilyMode] Failed to delete member \(memberId) from family zone: \(error)", category: .general)
             }
         }
     }
     
-    /// Send a nudge to a family member
+    /// Send a nudge to a family member via the shared family zone
     func sendNudge(to memberId: String, type: HealthActionType) {
         var members = getFamilyMembers()
         
@@ -213,7 +221,7 @@ class FamilyModeService {
             members[index].needsNudge = nudge
             saveFamilyMembers(members)
             
-            // Send nudge via CloudKit (async, don't block)
+            // Send nudge via family zone (async, don't block)
             Task {
                 do {
                     try await FamilyNotificationService.shared.sendNudge(
@@ -222,8 +230,7 @@ class FamilyModeService {
                         message: nudge.message
                     )
                 } catch {
-                    AppLogger.error("[FamilyMode] Failed to send nudge via CloudKit: \(error)", category: .general)
-                    // Fallback to local notification
+                    AppLogger.error("[FamilyMode] Failed to send nudge via family zone: \(error)", category: .general)
                     FamilyNotificationService.shared.sendLocalNudgeNotification(
                         type: type,
                         from: UserPreferencesManager.shared.userName
@@ -359,20 +366,17 @@ class FamilyModeService {
 
             saveFamilyMembers(members)
 
-            // 4. Sync to CloudKit — save to BOTH private (backup) and public (shared) databases
+            // 4. Sync to family zone (CKShare-protected)
             let updatedCreator = members[creatorIndex]
             Task {
                 do {
-                    try await cloudKitService.saveChallenge(challenge)
-                    try await cloudKitService.saveFamilyMember(updatedCreator)
-                    
-                    // Save to public DB so all participants can discover it
-                    try await cloudKitService.savePublicChallenge(challenge, creatorId: currentUserId)
+                    try await cloudKitService.saveFamilyZoneChallenge(challenge)
+                    try await cloudKitService.saveFamilyZoneMember(updatedCreator)
                     
                     ChallengeNotificationService.shared.notifyNewChallenge(challenge)
-                    AppLogger.success("[FamilyMode] Challenge synced to both private and public DB", category: .general)
+                    AppLogger.success("[FamilyMode] Challenge synced to family zone", category: .general)
                 } catch {
-                    AppLogger.error("[FamilyMode] Failed to sync challenge to CloudKit: \(error)", category: .general)
+                    AppLogger.error("[FamilyMode] Failed to sync challenge to family zone: \(error)", category: .general)
                 }
             }
         }
@@ -398,12 +402,6 @@ class FamilyModeService {
             return
         }
         
-        let currentUserId = UserPreferencesManager.shared.userId
-        let members = getFamilyMembers()
-        let isCurrentUserOwner = members.first(where: { $0.isCurrentUser || $0.id == currentUserId })?
-            .ownedChallenges
-            .contains(where: { $0.id == challengeId }) ?? false
-        
         let updatedChallenge = FamilyChallenge(
             id: challenge.id,
             title: challenge.title,
@@ -421,34 +419,18 @@ class FamilyModeService {
         challenges[index] = updatedChallenge
         saveChallenges(challenges)
         
-        // Sync to CloudKit (private + public) and notify
+        // Sync to family zone and notify
         Task {
             do {
-                try await cloudKitService.saveChallenge(updatedChallenge)
+                try await cloudKitService.updateFamilyZoneChallengeProgress(
+                    challengeId: challengeId,
+                    progress: roundedProgress,
+                    progressPercentage: roundedPercentage
+                )
             } catch let error as CKError where error.code == .unknownItem || error.code == .serverRecordChanged {
-                AppLogger.info("[FamilyMode] Challenge \(challengeId) private DB sync skipped: \(error.code)", category: .general)
+                AppLogger.info("[FamilyMode] Challenge \(challengeId) zone sync skipped: \(error.code)", category: .general)
             } catch {
-                AppLogger.error("[FamilyMode] Failed to sync challenge progress to private DB: \(error)", category: .general)
-            }
-            
-            if isCurrentUserOwner {
-                do {
-                    try await cloudKitService.updatePublicChallengeProgress(
-                        challengeId: challengeId,
-                        progress: roundedProgress,
-                        progressPercentage: roundedPercentage
-                    )
-                } catch let error as CKError where error.code == .permissionFailure {
-                    // Current user didn't create this public record — skip
-                } catch {
-                    do {
-                        try await cloudKitService.savePublicChallenge(updatedChallenge, creatorId: currentUserId)
-                    } catch let saveError as CKError where saveError.code == .permissionFailure {
-                        // Record exists but was created by another user — skip
-                    } catch {
-                        AppLogger.warning("[FamilyMode] Failed to save public challenge: \(error)", category: .general)
-                    }
-                }
+                AppLogger.error("[FamilyMode] Failed to sync challenge progress to family zone: \(error)", category: .general)
             }
             
             ChallengeNotificationService.shared.notifyChallengeProgress(updatedChallenge, progress: roundedProgress)
@@ -506,15 +488,9 @@ class FamilyModeService {
         NotificationCenter.default.post(name: .familyMemberActivityUpdated, object: nil)
         
         do {
-            try await cloudKitService.saveFamilyMemberSync(currentUser)
+            try await cloudKitService.saveFamilyZoneMember(currentUser)
         } catch {
-            AppLogger.warning("[FamilyMode] Failed to mirror refreshed current user snapshot: \(error)", category: .general)
-        }
-        
-        do {
-            try await cloudKitService.saveFamilyMember(currentUser)
-        } catch {
-            AppLogger.warning("[FamilyMode] Failed to save refreshed current user snapshot to private DB: \(error)", category: .general)
+            AppLogger.warning("[FamilyMode] Failed to mirror refreshed snapshot to family zone: \(error)", category: .general)
         }
     }
     
@@ -537,22 +513,22 @@ class FamilyModeService {
         }
         saveFamilyMembers(members)
         
-        // Sync current user's member record to remove challenge references
+        // Sync to family zone
         let currentUserId = UserPreferencesManager.shared.userId
         Task {
             if let currentUser = members.first(where: { $0.isCurrentUser || $0.id == currentUserId }) {
                 do {
-                    try await cloudKitService.saveFamilyMember(currentUser)
+                    try await cloudKitService.saveFamilyZoneMember(currentUser)
                 } catch {
                     // Non-critical — tombstone prevents reappearance
                 }
             }
             
             do {
-                try await cloudKitService.deleteChallenge(challengeId: challengeId)
-                AppLogger.info("[FamilyMode] Successfully deleted challenge \(challengeId) from CloudKit", category: .general)
+                try await cloudKitService.deleteFamilyZoneChallenge(challengeId: challengeId)
+                AppLogger.info("[FamilyMode] Successfully deleted challenge \(challengeId) from family zone", category: .general)
             } catch {
-                // May fail if record doesn't exist or belongs to another user
+                // May fail if record doesn't exist in zone
             }
         }
     }
@@ -566,13 +542,13 @@ class FamilyModeService {
         let currentUser = members.first { $0.id == currentUserId } ?? createCurrentUserMember()
         saveFamilyMembers([currentUser])
         
-        // Delete all other members from CloudKit
+        // Delete all other members from family zone
         Task {
             for member in members where member.id != currentUserId {
                 do {
-                    try await cloudKitService.deleteFamilyMember(memberId: member.id)
+                    try await cloudKitService.deleteFamilyZoneMember(memberId: member.id)
                 } catch {
-                    AppLogger.error("[FamilyMode] Failed to delete member \(member.id) from CloudKit: \(error)", category: .general)
+                    AppLogger.error("[FamilyMode] Failed to delete member \(member.id) from family zone: \(error)", category: .general)
                 }
             }
         }
@@ -580,7 +556,7 @@ class FamilyModeService {
         AppLogger.info("[FamilyMode] Cleared all family members (kept current user)", category: .general)
     }
     
-    /// Leave the family completely - removes current user from CloudKit (private + public),
+    /// Leave the family completely - removes current user's data from the shared zone,
     /// clears all local family data (members, challenges, invites),
     /// and resets to a clean standalone state.
     func leaveFamilyCompletely() {
@@ -591,28 +567,9 @@ class FamilyModeService {
         saveChallenges([])
         saveInvites([])
         
-        // 2. Remove current user from CloudKit (private DB, public sync, and FamilyJoin records)
+        // 2. Leave the family zone (deletes own records, clears keychain config)
         Task {
-            do {
-                try await cloudKitService.deleteFamilyMember(memberId: currentUserId)
-                AppLogger.info("[FamilyMode] Removed current user from private CloudKit DB", category: .general)
-            } catch {
-                AppLogger.error("[FamilyMode] Failed to remove from private CloudKit DB: \(error)", category: .general)
-            }
-            
-            do {
-                try await cloudKitService.deleteFamilyMemberSync(memberId: currentUserId)
-                AppLogger.info("[FamilyMode] Removed current user from public sync DB", category: .general)
-            } catch {
-                AppLogger.error("[FamilyMode] Failed to remove from public sync DB: \(error)", category: .general)
-            }
-            
-            do {
-                try await cloudKitService.deleteFamilyJoins(memberId: currentUserId)
-                AppLogger.info("[FamilyMode] Removed FamilyJoin records", category: .general)
-            } catch {
-                AppLogger.error("[FamilyMode] Failed to remove FamilyJoin records: \(error)", category: .general)
-            }
+            await FamilyZoneManager.shared.leaveFamilyZone(currentUserId: currentUserId)
         }
         
         AppLogger.info("[FamilyMode] Left family completely - all local data cleared", category: .general)
@@ -632,22 +589,22 @@ class FamilyModeService {
         }
         saveFamilyMembers(members)
         
-        // Delete all challenges from CloudKit
+        // Delete all challenges from family zone
         Task {
             for challenge in challenges {
                 do {
-                    try await cloudKitService.deleteChallenge(challengeId: challenge.id)
+                    try await cloudKitService.deleteFamilyZoneChallenge(challengeId: challenge.id)
                 } catch {
-                    AppLogger.error("[FamilyMode] Failed to delete challenge \(challenge.id) from CloudKit: \(error)", category: .general)
+                    AppLogger.error("[FamilyMode] Failed to delete challenge \(challenge.id) from family zone: \(error)", category: .general)
                 }
             }
             
-            // Update member records in CloudKit
+            // Update member records in family zone
             for member in members {
                 do {
-                    try await cloudKitService.saveFamilyMember(member)
+                    try await cloudKitService.saveFamilyZoneMember(member)
                 } catch {
-                    AppLogger.error("[FamilyMode] Failed to update member \(member.id) in CloudKit: \(error)", category: .general)
+                    AppLogger.error("[FamilyMode] Failed to update member \(member.id) in family zone: \(error)", category: .general)
                 }
             }
         }

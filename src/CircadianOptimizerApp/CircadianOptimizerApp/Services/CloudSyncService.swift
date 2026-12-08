@@ -23,8 +23,8 @@ class CloudSyncService: ObservableObject {
     // MARK: - Sync Operations
     
     /// Sync all family data with CloudKit.
-    /// Uses public DB for cross-user member data sharing and nudges,
-    /// private DB for personal backup and multi-device sync.
+    /// All family health data lives in a CKShare-protected zone (private DB for owner, shared DB for participants).
+    /// Only invite records remain in the public DB for discovery.
     func syncFamilyData(trigger: String = "unspecified", syncId: String = UUID().uuidString) async throws {
         let startedAt = Date()
         let syncPrefix = "[CloudSync][\(syncId.prefix(8))][\(trigger)]"
@@ -43,45 +43,26 @@ class CloudSyncService: ObservableObject {
         
         let currentUserId = UserPreferencesManager.shared.userId
         let localMembers = familyService.getFamilyMembers()
+        let hasFamilyZone = FamilyZoneManager.shared.hasFamilyZone()
         
-        // 2. Mirror current user data to public DB for family members to read
-        if let currentUser = localMembers.first(where: { $0.isCurrentUser || $0.id == currentUserId }) {
-            await mirrorCurrentUserToPublicDB(currentUser, syncPrefix: syncPrefix)
-            
+        // 2. Save current user snapshot to family zone
+        if hasFamilyZone,
+           let currentUser = localMembers.first(where: { $0.isCurrentUser || $0.id == currentUserId }) {
+            await mirrorCurrentUserToFamilyZone(currentUser, syncPrefix: syncPrefix)
+        }
+        
+        // 3. Fetch all family members from the shared zone
+        var zoneMembers: [FamilyMemberActivity] = []
+        if hasFamilyZone {
             do {
-                try await cloudKitService.saveFamilyMember(currentUser)
+                zoneMembers = try await cloudKitService.fetchFamilyZoneMembers()
+                AppLogger.info("\(syncPrefix) Fetched \(zoneMembers.count) members from family zone", category: .general)
             } catch {
-                AppLogger.warning("[CloudSync] Failed to save current user to private DB: \(error)", category: .general)
+                AppLogger.warning("\(syncPrefix) Failed to fetch members from family zone: \(error)", category: .general)
             }
         }
         
-        // 3. Discover new family members via FamilyJoin records in public DB
-        var knownRemoteIds = Set(localMembers.filter { !$0.isCurrentUser && $0.id != currentUserId }.map { $0.id })
-        
-        do {
-            let joins = try await cloudKitService.fetchFamilyJoins(forInviterId: currentUserId)
-            for join in joins {
-                if !knownRemoteIds.contains(join.joinerId) && join.joinerId != currentUserId {
-                    knownRemoteIds.insert(join.joinerId)
-                    AppLogger.info("[CloudSync] Discovered new family member via FamilyJoin: \(join.joinerName) (\(join.joinerId))", category: .general)
-                }
-            }
-        } catch {
-            AppLogger.warning("\(syncPrefix) Failed to fetch FamilyJoin records: \(error)", category: .general)
-        }
-        
-        // 4. Fetch remote members' latest data from public DB
-        var publicMembers: [FamilyMemberActivity] = []
-        if !knownRemoteIds.isEmpty {
-            do {
-                publicMembers = try await cloudKitService.fetchFamilyMembersSync(memberIds: Array(knownRemoteIds))
-                AppLogger.info("\(syncPrefix) Fetched \(publicMembers.count) members from public DB (requested \(knownRemoteIds.count))", category: .general)
-            } catch {
-                AppLogger.warning("\(syncPrefix) Failed to fetch members from public DB: \(error)", category: .general)
-            }
-        }
-        
-        // 5. Merge: current user from local (has HealthKit data), remote members from public DB
+        // 4. Merge: current user from local (has HealthKit data), remote members from zone
         var mergedMembers: [FamilyMemberActivity] = []
         var addedIds = Set<String>()
         
@@ -90,26 +71,24 @@ class CloudSyncService: ObservableObject {
             addedIds.insert(currentUser.id)
         }
         
-        for publicMember in publicMembers {
-            if addedIds.contains(publicMember.id) { continue }
+        for zoneMember in zoneMembers {
+            if addedIds.contains(zoneMember.id) { continue }
             
-            // Preserve locally-stored fields (relationship, colorName, needsNudge, challenges)
-            if let localMember = localMembers.first(where: { $0.id == publicMember.id }) {
-                var merged = publicMember
+            // Preserve locally-stored UI fields (relationship, colorName, needsNudge)
+            if let localMember = localMembers.first(where: { $0.id == zoneMember.id }) {
+                var merged = zoneMember
                 merged.email = localMember.email
                 merged.relationship = localMember.relationship
                 merged.needsNudge = localMember.needsNudge
                 merged.colorName = localMember.colorName
-                merged.ownedChallenges = localMember.ownedChallenges
-                merged.participatingChallengeIds = localMember.participatingChallengeIds
                 mergedMembers.append(merged)
             } else {
-                mergedMembers.append(publicMember)
+                mergedMembers.append(zoneMember)
             }
-            addedIds.insert(publicMember.id)
+            addedIds.insert(zoneMember.id)
         }
         
-        // Keep local-only members not yet found in public DB (recently added, pending first sync)
+        // Keep local-only members not yet in zone (recently added, pending first sync)
         for localMember in localMembers {
             if !addedIds.contains(localMember.id) {
                 mergedMembers.append(localMember)
@@ -117,113 +96,100 @@ class CloudSyncService: ObservableObject {
             }
         }
         
-        // 6. Clean up duplicates and save locally
+        // 5. Clean up duplicates and save locally
         let cleanedMembers = familyService.cleanupDuplicateMembers(mergedMembers)
         familyService.saveFamilyMembers(cleanedMembers)
         AppLogger.info("\(syncPrefix) Saved \(cleanedMembers.count) merged members to local storage", category: .general)
         
-        // 7. Fetch and process public nudges for current user
-        do {
-            let nudges = try await cloudKitService.fetchPublicNudges(recipientId: currentUserId)
-            var processedNudgeIds = Self.loadProcessedNudgeIds()
-            
-            for (nudge, senderId, senderName, recordId) in nudges {
-                let recordName = recordId.recordName
+        // 6. Fetch and process nudges from family zone
+        if hasFamilyZone {
+            do {
+                let nudges = try await cloudKitService.fetchFamilyZoneNudges(recipientId: currentUserId)
+                var latestNudge: NudgeData?
                 
-                // Skip already-processed nudges (couldn't be deleted due to permissions)
-                if processedNudgeIds.contains(recordName) {
-                    continue
+                for (nudge, senderId, senderName, recordId) in nudges {
+                    if senderId != currentUserId {
+                        AppLogger.info("\(syncPrefix) Received nudge from \(senderName): \(nudge.message)", category: .general)
+
+                        FamilyNotificationService.shared.sendLocalNudgeNotification(
+                            type: nudge.type,
+                            from: senderName
+                        )
+
+                        if latestNudge == nil || nudge.timestamp > latestNudge!.timestamp {
+                            latestNudge = nudge
+                        }
+                    }
+
+                    // Delete processed nudge record to keep the zone tidy.
+                    do {
+                        try await cloudKitService.deleteFamilyZoneNudge(recordId: recordId)
+                    } catch {
+                        AppLogger.warning("\(syncPrefix) Failed to delete processed nudge: \(error)", category: .general)
+                    }
                 }
-                
-                // Skip nudges sent by the current user
-                if senderId == currentUserId {
-                    do { try await cloudKitService.deletePublicNudge(recordId: recordId) } catch {}
-                    processedNudgeIds.insert(recordName)
-                    continue
+
+                // Persist the latest nudge into the recipient's shared member record
+                // so multiple devices remain consistent even after we delete the nudge record.
+                if let latestNudge {
+                    var members = familyService.getFamilyMembers()
+                    if let idx = members.firstIndex(where: { $0.id == currentUserId }) {
+                        members[idx].needsNudge = latestNudge
+                        familyService.saveFamilyMembers(members)
+                        do {
+                            try await cloudKitService.saveFamilyZoneMember(members[idx])
+                        } catch {
+                            AppLogger.warning("\(syncPrefix) Failed to persist needsNudge to family zone: \(error)", category: .general)
+                        }
+                    }
                 }
-                
-                AppLogger.info("[CloudSync] Received nudge from \(senderName): \(nudge.message)", category: .general)
-                
-                FamilyNotificationService.shared.sendLocalNudgeNotification(
-                    type: nudge.type,
-                    from: senderName
-                )
-                
-                // Mark as processed locally (even if delete fails)
-                processedNudgeIds.insert(recordName)
-                
-                // Attempt delete — will only succeed if we created the record
-                do {
-                    try await cloudKitService.deletePublicNudge(recordId: recordId)
-                    processedNudgeIds.remove(recordName)
-                } catch {
-                    // Expected: recipient can't delete records created by sender
-                }
+            } catch {
+                AppLogger.warning("\(syncPrefix) Failed to fetch zone nudges: \(error)", category: .general)
             }
             
-            Self.saveProcessedNudgeIds(processedNudgeIds)
-        } catch {
-            AppLogger.warning("\(syncPrefix) Failed to fetch public nudges: \(error)", category: .general)
+            // Cleanup old nudges
+            do {
+                try await cloudKitService.cleanupFamilyZoneNudges()
+            } catch {
+                AppLogger.warning("\(syncPrefix) Failed zone nudge cleanup: \(error)", category: .general)
+            }
         }
         
-        // 7b. Sender cleanup: delete own sent nudges that recipients have likely seen
-        do {
-            try await cloudKitService.cleanupSentNudges(senderId: currentUserId)
-        } catch {
-            // Non-critical — old sent nudges will just stay
-            AppLogger.warning("\(syncPrefix) Failed sent nudge cleanup: \(error)", category: .general)
-        }
-        
-        // 8. Sync challenges — fetch from private DB, public DB, and local
-        var privateChallenges: [FamilyChallenge] = []
-        do {
-            privateChallenges = try await cloudKitService.fetchChallenges()
-            AppLogger.info("\(syncPrefix) Fetched \(privateChallenges.count) challenges from private DB", category: .general)
-        } catch {
-            AppLogger.warning("\(syncPrefix) Failed to fetch private challenges: \(error)", category: .general)
-        }
-        
-        // Fetch public challenges where current user is a participant
-        var publicChallenges: [FamilyChallenge] = []
-        do {
-            publicChallenges = try await cloudKitService.fetchPublicChallenges(participantId: currentUserId)
-            AppLogger.info("\(syncPrefix) Fetched \(publicChallenges.count) challenges from public DB", category: .general)
-        } catch {
-            AppLogger.warning("\(syncPrefix) Failed to fetch public challenges: \(error)", category: .general)
-        }
-        
-        let localChallenges = familyService.getChallenges()
-        let deletedIds = Self.loadDeletedChallengeIds()
-        
-        // Merge all challenge sources, preferring public > private > local
-        // Skip any challenges the user has intentionally deleted (tombstoned)
-        var allValidChallenges: [FamilyChallenge] = []
-        var processedChallengeIds = Set<String>()
-        
-        for challenge in publicChallenges {
-            guard !deletedIds.contains(challenge.id) else { continue }
-            allValidChallenges.append(challenge)
-            processedChallengeIds.insert(challenge.id)
-        }
-        for challenge in privateChallenges {
-            guard !deletedIds.contains(challenge.id) else { continue }
-            if !processedChallengeIds.contains(challenge.id) {
+        // 7. Sync challenges from family zone
+        if hasFamilyZone {
+            var zoneChallenges: [FamilyChallenge] = []
+            do {
+                zoneChallenges = try await cloudKitService.fetchFamilyZoneChallenges()
+                AppLogger.info("\(syncPrefix) Fetched \(zoneChallenges.count) challenges from family zone", category: .general)
+            } catch {
+                AppLogger.warning("\(syncPrefix) Failed to fetch zone challenges: \(error)", category: .general)
+            }
+            
+            let localChallenges = familyService.getChallenges()
+            let deletedIds = Self.loadDeletedChallengeIds()
+            
+            // Merge: zone wins over local, skip tombstoned
+            var allValidChallenges: [FamilyChallenge] = []
+            var processedChallengeIds = Set<String>()
+            
+            for challenge in zoneChallenges {
+                guard !deletedIds.contains(challenge.id) else { continue }
                 allValidChallenges.append(challenge)
                 processedChallengeIds.insert(challenge.id)
             }
-        }
-        for challenge in localChallenges {
-            guard !deletedIds.contains(challenge.id) else { continue }
-            if !processedChallengeIds.contains(challenge.id) {
-                allValidChallenges.append(challenge)
-                processedChallengeIds.insert(challenge.id)
+            for challenge in localChallenges {
+                guard !deletedIds.contains(challenge.id) else { continue }
+                if !processedChallengeIds.contains(challenge.id) {
+                    allValidChallenges.append(challenge)
+                    processedChallengeIds.insert(challenge.id)
+                }
             }
+            
+            familyService.saveChallenges(allValidChallenges)
+            AppLogger.info("\(syncPrefix) Saved \(allValidChallenges.count) merged challenges (filtered \(deletedIds.count) deleted)", category: .general)
         }
         
-        familyService.saveChallenges(allValidChallenges)
-        AppLogger.info("\(syncPrefix) Saved \(allValidChallenges.count) merged challenges to local storage (filtered \(deletedIds.count) deleted)", category: .general)
-        
-        // 9. Sync invites
+        // 8. Sync invites (still uses public DB for discovery)
         do {
             try await syncInvites()
             AppLogger.info("\(syncPrefix) Successfully synced invites", category: .general)
@@ -236,16 +202,17 @@ class CloudSyncService: ObservableObject {
         AppLogger.info("\(syncPrefix) Sync finished in \(elapsedMs)ms", category: .general)
     }
     
-    private func mirrorCurrentUserToPublicDB(_ currentUser: FamilyMemberActivity, syncPrefix: String) async {
+    /// Save current user data to the family zone with retry logic.
+    private func mirrorCurrentUserToFamilyZone(_ currentUser: FamilyMemberActivity, syncPrefix: String) async {
         let maxAttempts = 3
         
         for attempt in 1...maxAttempts {
             do {
-                try await cloudKitService.saveFamilyMemberSync(currentUser)
+                try await cloudKitService.saveFamilyZoneMember(currentUser)
                 if attempt > 1 {
-                    AppLogger.info("\(syncPrefix) Mirrored current user to public DB after retry \(attempt)", category: .general)
+                    AppLogger.info("\(syncPrefix) Saved current user to family zone after retry \(attempt)", category: .general)
                 } else {
-                    AppLogger.info("\(syncPrefix) Mirrored current user data to public DB", category: .general)
+                    AppLogger.info("\(syncPrefix) Saved current user data to family zone", category: .general)
                 }
                 return
             } catch let error as CKError {
@@ -258,18 +225,18 @@ class CloudSyncService: ObservableObject {
                 ]
                 
                 guard retriableCodes.contains(error.code), attempt < maxAttempts else {
-                    AppLogger.warning("\(syncPrefix) Failed to mirror current user to public DB: \(error)", category: .general)
+                    AppLogger.warning("\(syncPrefix) Failed to save current user to family zone: \(error)", category: .general)
                     return
                 }
                 
                 let fallbackDelay = pow(2.0, Double(attempt - 1))
                 let delaySeconds = error.retryAfterSeconds ?? fallbackDelay
-                AppLogger.warning("\(syncPrefix) Mirror retry \(attempt + 1)/\(maxAttempts) in \(String(format: "%.1f", delaySeconds))s (\(error.code.rawValue))", category: .general)
+                AppLogger.warning("\(syncPrefix) Zone mirror retry \(attempt + 1)/\(maxAttempts) in \(String(format: "%.1f", delaySeconds))s (\(error.code.rawValue))", category: .general)
                 
                 try? await Task.sleep(nanoseconds: UInt64(delaySeconds * 1_000_000_000))
             } catch {
                 guard attempt < maxAttempts else {
-                    AppLogger.warning("\(syncPrefix) Failed to mirror current user to public DB: \(error)", category: .general)
+                    AppLogger.warning("\(syncPrefix) Failed to save current user to family zone: \(error)", category: .general)
                     return
                 }
                 
@@ -301,79 +268,6 @@ class CloudSyncService: ObservableObject {
     }
     
     // MARK: - Merge Logic
-    
-    /// Smart merge: local wins for current user (has latest HealthKit data),
-    /// cloud wins for remote members (has their latest uploaded data)
-    private func mergeMembersSmartly(local: [FamilyMemberActivity], cloud: [FamilyMemberActivity]) -> [FamilyMemberActivity] {
-        let currentUserId = UserPreferencesManager.shared.userId
-        var merged: [FamilyMemberActivity] = []
-        var processedIds = Set<String>()
-        
-        // For current user: prefer local data (has latest HealthKit/local metrics)
-        if let localCurrentUser = local.first(where: { $0.id == currentUserId || $0.isCurrentUser }) {
-            merged.append(localCurrentUser)
-            processedIds.insert(localCurrentUser.id)
-        }
-        
-        // For remote members: prefer cloud data (has their latest uploaded metrics)
-        for cloudMember in cloud {
-            if !processedIds.contains(cloudMember.id) {
-                merged.append(cloudMember)
-                processedIds.insert(cloudMember.id)
-            }
-        }
-        
-        // Add any local members not yet in merged (e.g., recently invited but not yet synced)
-        for localMember in local {
-            if !processedIds.contains(localMember.id) {
-                merged.append(localMember)
-                processedIds.insert(localMember.id)
-            }
-        }
-        
-        return merged
-    }
-    
-    /// Legacy merge: cloud wins for all members
-    private func mergeMembers(local: [FamilyMemberActivity], cloud: [FamilyMemberActivity]) -> [FamilyMemberActivity] {
-        var merged: [FamilyMemberActivity] = []
-        var processedIds = Set<String>()
-        
-        // Add cloud members first (newer data wins)
-        for cloudMember in cloud {
-            merged.append(cloudMember)
-            processedIds.insert(cloudMember.id)
-        }
-        
-        // Add local members that don't exist in cloud
-        for localMember in local {
-            if !processedIds.contains(localMember.id) {
-                merged.append(localMember)
-            }
-        }
-        
-        return merged
-    }
-    
-    private func mergeChallenges(local: [FamilyChallenge], cloud: [FamilyChallenge]) -> [FamilyChallenge] {
-        var merged: [FamilyChallenge] = []
-        var processedIds = Set<String>()
-        
-        // Add cloud challenges first (newer data wins)
-        for cloudChallenge in cloud {
-            merged.append(cloudChallenge)
-            processedIds.insert(cloudChallenge.id)
-        }
-        
-        // Add local challenges that don't exist in cloud
-        for localChallenge in local {
-            if !processedIds.contains(localChallenge.id) {
-                merged.append(localChallenge)
-            }
-        }
-        
-        return merged
-    }
 
     private func mergeInvites(local: [FamilyInvite], cloud: [FamilyInvite]) -> [FamilyInvite] {
         var merged: [FamilyInvite] = []
@@ -423,42 +317,18 @@ class CloudSyncService: ObservableObject {
         UserDefaults.standard.set(Array(ids), forKey: deletedChallengeIdsKey)
     }
     
-    // MARK: - Processed Nudge Tracking
-    
-    private static let processedNudgeIdsKey = "processedNudgeRecordIds"
-    
-    private static func loadProcessedNudgeIds() -> Set<String> {
-        let array = UserDefaults.standard.stringArray(forKey: processedNudgeIdsKey) ?? []
-        return Set(array)
-    }
-    
-    private static func saveProcessedNudgeIds(_ ids: Set<String>) {
-        // Keep only last 200 entries to prevent unbounded growth
-        let trimmed = ids.count > 200 ? Set(ids.sorted().suffix(200)) : ids
-        UserDefaults.standard.set(Array(trimmed), forKey: processedNudgeIdsKey)
-    }
-    
     // MARK: - Real-time Updates Setup
     
-    /// Set up CloudKit subscriptions for real-time updates
+    /// Set up CloudKit subscriptions for real-time updates.
+    /// Uses a single zone subscription on the family zone to receive all member/challenge/nudge changes.
     func setupSubscriptions() async throws {
-        // Subscribe to family member updates (private DB, for multi-device sync)
-        try await cloudKitService.subscribeToFamilyUpdates()
-        
-        // Subscribe to challenge updates (private DB)
-        try await cloudKitService.subscribeToChallenges()
-        
-        let userId = UserPreferencesManager.shared.userId
-        
-        // Subscribe to public nudges (public DB, for cross-user nudge delivery)
-        try await cloudKitService.subscribeToPublicNudges(recipientId: userId)
-        
-        // Subscribe to public challenges (public DB, for cross-user challenge sharing)
-        try await cloudKitService.subscribeToPublicChallenges(participantId: userId)
+        // Subscribe to family zone changes (covers members, challenges, and nudges)
+        try await FamilyZoneManager.shared.subscribeToFamilyZone()
         
         // Schema readiness diagnostics (best-effort logging only)
         if !didRunSchemaHealthCheck {
             didRunSchemaHealthCheck = true
+            let userId = UserPreferencesManager.shared.userId
             await cloudKitService.logSchemaHealthCheck(for: userId)
         }
     }

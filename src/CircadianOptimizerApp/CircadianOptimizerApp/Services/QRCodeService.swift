@@ -15,13 +15,25 @@ class QRCodeService {
     /// Create an invite URL that encodes the sender's userId and name directly.
     /// Format: circadianoptimizer://join?id=USER_ID&name=URL_ENCODED_NAME
     func createDirectInviteURL(userId: String, userName: String) -> String {
+        let shareURLString = FamilyZoneManager.shared.getShareURL()?.absoluteString
+        return createDirectInviteURL(userId: userId, userName: userName, shareURLString: shareURLString)
+    }
+
+    /// Same as `createDirectInviteURL(userId:userName:)`, but allows specifying the CKShare URL.
+    /// If provided, it is added as a `share` query parameter.
+    func createDirectInviteURL(userId: String, userName: String, shareURLString: String?) -> String {
         let encodedName = userName.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? userName
-        return "circadianoptimizer://join?id=\(userId)&name=\(encodedName)"
+        var url = "circadianoptimizer://join?id=\(userId)&name=\(encodedName)"
+        if let shareURLString {
+            let encodedShare = shareURLString.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? shareURLString
+            url += "&share=\(encodedShare)"
+        }
+        return url
     }
 
     /// Extract inviter info from a direct invite URL.
-    /// Returns (inviterId, inviterName) or nil if the URL is not a valid invite.
-    func extractDirectInviteInfo(from url: URL) -> (inviterId: String, inviterName: String)? {
+    /// Returns (inviterId, inviterName, shareURLString?) or nil if the URL is not a valid invite.
+    func extractDirectInviteInfo(from url: URL) -> (inviterId: String, inviterName: String, shareURLString: String?)? {
         // New format: circadianoptimizer://join?id=...&name=...
         if url.scheme == "circadianoptimizer" && url.host == "join" {
             guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
@@ -31,9 +43,24 @@ class QRCodeService {
                   !id.isEmpty else {
                 return nil
             }
-            return (inviterId: id, inviterName: name.isEmpty ? "Someone" : name)
+            let shareURLString = queryItems.first(where: { $0.name == "share" })?.value
+            return (inviterId: id, inviterName: name.isEmpty ? "Someone" : name, shareURLString: shareURLString)
         }
         return nil
+    }
+
+    // MARK: - Token-Based Invite URL
+
+    /// Create an invite URL with an opaque token — no userId or userName in the URL.
+    /// Format: circadianoptimizer://join?token=TOKEN
+    func createTokenInviteURL(token: String) -> String {
+        return "circadianoptimizer://join?token=\(token)"
+    }
+
+    /// Generate QR code image from an opaque invite token
+    func generateInviteQRCode(token: String) -> UIImage? {
+        let url = createTokenInviteURL(token: token)
+        return generateQRCodeImage(from: url)
     }
 
     // MARK: - QR Code Generation
@@ -123,8 +150,19 @@ class QRCodeService {
         return items
     }
 
-    /// Extract invite token from legacy URL format (for backward compatibility)
+    /// Extract invite token from any supported URL format.
+    /// Handles: circadianoptimizer://join?token=TOKEN, circadianoptimizer://invite/TOKEN,
+    /// https://circadianoptimizer.app/invite/TOKEN
     func extractInviteToken(from url: URL) -> String? {
+        // New token-based join URL: circadianoptimizer://join?token=TOKEN
+        if url.scheme == "circadianoptimizer" && url.host == "join" {
+            if let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+               let token = components.queryItems?.first(where: { $0.name == "token" })?.value,
+               !token.isEmpty {
+                return token
+            }
+        }
+
         // Handle Universal Links: https://circadianoptimizer.app/invite/TOKEN
         if url.scheme == "https" && (url.host == "circadianoptimizer.app" || url.host == "www.circadianoptimizer.app") {
             let pathComponents = url.pathComponents

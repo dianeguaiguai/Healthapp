@@ -73,7 +73,7 @@ struct FamilyDataSharingConsentView: View {
                     .font(.system(size: 24, weight: .bold))
                     .foregroundColor(.primary)
 
-                Text("Before joining this family, please review what data will be shared and how your privacy is protected.")
+                Text("Before joining this family, please review what data will be shared and how your privacy is protected. Sharing happens entirely through your iCloud account.")
                     .font(.system(size: 16))
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
@@ -195,10 +195,11 @@ struct FamilyDataSharingConsentView: View {
                     .foregroundColor(.red)
 
                 VStack(alignment: .leading, spacing: 6) {
-                    exampleBullet("Specific meal contents or detailed descriptions", isNegative: true)
-                    exampleBullet("Exact health data numbers or medical information", isNegative: true)
+                    exampleBullet("Raw HealthKit records or medical diagnoses", isNegative: true)
+                    exampleBullet("Specific meal contents or food descriptions", isNegative: true)
                     exampleBullet("Location data or calendar details", isNegative: true)
-                    exampleBullet("Personal notes or private session content", isNegative: true)
+                    exampleBullet("Personal notes, journals, or private session content", isNegative: true)
+                    exampleBullet("Your data on the public internet — only invited family", isNegative: true)
                 }
             }
         }
@@ -230,27 +231,39 @@ struct FamilyDataSharingConsentView: View {
 
             VStack(spacing: 12) {
                 securityFeature(
-                    icon: "icloud.fill",
-                    title: "Encrypted Sync",
-                    description: "All data is encrypted and synced securely through Apple's CloudKit"
+                    icon: "lock.icloud.fill",
+                    title: "Stored in Your Private iCloud",
+                    description: "Family data lives in a shared zone inside your iCloud private database — never in a public, app-wide database."
                 )
 
                 securityFeature(
-                    icon: "person.2.fill",
-                    title: "Family Only",
-                    description: "Your data is only visible to accepted family members, never to other users"
+                    icon: "person.2.badge.key.fill",
+                    title: "Apple CloudKit Sharing (CKShare)",
+                    description: "Access is controlled by Apple's CloudKit sharing system. Only the specific family members you invite — and who accept — can read this data."
                 )
 
                 securityFeature(
-                    icon: "gear",
-                    title: "Full Control",
-                    description: "You can leave the family or change sharing preferences anytime"
+                    icon: "shield.lefthalf.filled",
+                    title: "Encrypted in Transit & at Rest",
+                    description: "All sync uses Apple's standard iCloud encryption between your device and CloudKit."
+                )
+
+                securityFeature(
+                    icon: "xmark.icloud.fill",
+                    title: "No Server Access for Us",
+                    description: "We don't run a server for your health data. It stays in your iCloud account; we never see, store, or sell it."
+                )
+
+                securityFeature(
+                    icon: "person.crop.circle.badge.minus",
+                    title: "Revocable at Any Time",
+                    description: "Leave the family or stop sharing whenever you want. Access for past participants is revoked through CloudKit."
                 )
 
                 securityFeature(
                     icon: "trash.fill",
-                    title: "Data Deletion",
-                    description: "If you leave the family, your shared data is removed from their devices"
+                    title: "Your Copy, Your Control",
+                    description: "If you delete shared records or remove a member, the change syncs through CloudKit. Cached copies on other devices may persist briefly until they sync."
                 )
             }
         }
@@ -329,7 +342,7 @@ struct FamilyDataSharingConsentView: View {
                             .font(.system(size: 18))
                             .foregroundColor(hasReadDisclosure ? .blue : .gray)
 
-                        Text("I have read and understand what data will be shared with family members")
+                        Text("I have read and understand what data will be shared with family members through my iCloud account")
                             .font(.system(size: 14))
                             .foregroundColor(.primary)
                             .multilineTextAlignment(.leading)
@@ -346,7 +359,7 @@ struct FamilyDataSharingConsentView: View {
                             .font(.system(size: 18))
                             .foregroundColor(hasAcceptedTerms ? .blue : .gray)
 
-                        Text("I consent to sharing this data with family members and understand my privacy controls")
+                        Text("I consent to sharing this data via Apple's CloudKit Sharing with the family members I invite, and understand I can revoke access at any time")
                             .font(.system(size: 14))
                             .foregroundColor(.primary)
                             .multilineTextAlignment(.leading)
