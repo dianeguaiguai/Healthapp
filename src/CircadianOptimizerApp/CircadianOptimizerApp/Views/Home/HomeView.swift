@@ -64,7 +64,7 @@ struct HomeView: View {
                 // Header with tab selection
                 VStack(alignment: .leading, spacing: Spacing.sm) {
                     HStack {
-                        Text("Home")
+                        Text(Tab.home.title)
                         .font(.h1)
 
                         Spacer()

@@ -252,7 +252,7 @@ class NotificationManager: NSObject, ObservableObject {
             
             // Streak status
             let currentStreak = StreakManager.shared.currentStreak
-            if currentStreak > 0 {
+            if CoachRedesignFlags.gamificationVisible && currentStreak > 0 {
                 bodyParts.append("\(currentStreak)-day streak")
             }
             

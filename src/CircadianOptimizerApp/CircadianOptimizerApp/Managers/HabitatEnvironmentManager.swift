@@ -136,7 +136,9 @@ final class HabitatEnvironmentManager: ObservableObject {
         case .authorizedAlways, .authorizedWhenInUse:
             locationManager.requestLocation()
         case .notDetermined:
-            locationManager.requestLocationPermission()
+            if CoachRedesignFlags.autoPromptLocation {
+                locationManager.requestLocationPermission()
+            }
         default:
             break
         }

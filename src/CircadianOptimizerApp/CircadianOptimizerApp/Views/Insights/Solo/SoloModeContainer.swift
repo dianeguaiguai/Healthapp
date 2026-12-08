@@ -12,11 +12,24 @@ struct SoloModeContainer: View {
     @StateObject private var viewModel = SoloModeViewModel()
     @State private var selectedView: SoloViewType = .weekly
     
+    /// New users see a calm placeholder for their first days instead of empty percentages.
+    private var isLearningPeriod: Bool {
+        guard CoachRedesignFlags.quietEnergyNumbers,
+              let completed = UserPreferencesManager.shared.onboardingCompletionDate else {
+            return false
+        }
+        let days = Calendar.current.dateComponents([.day], from: completed, to: Date()).day ?? 0
+        return days < 3
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             // Title and subtitle (consistent with other tabs)
             headerSection
-            
+
+            if isLearningPeriod {
+                learningPlaceholder
+            } else {
             // View type selector (using Schedule-style segmented picker)
             viewTypeSelector
             
@@ -32,14 +45,35 @@ struct SoloModeContainer: View {
                 insertion: .move(edge: .trailing).combined(with: .opacity),
                 removal: .move(edge: .leading).combined(with: .opacity)
             ))
+            }
         }
+    }
+
+    private var learningPlaceholder: some View {
+        VStack(spacing: 14) {
+            Spacer(minLength: 40)
+            Image(systemName: "leaf.circle")
+                .font(.system(size: 48))
+                .foregroundColor(.textSecondary)
+            Text("Your patterns are taking shape")
+                .font(.title3.weight(.semibold))
+                .multilineTextAlignment(.center)
+            Text("After a few days, you'll see how your sleep, daylight and small steps connect with how you feel. Nothing to do here yet.")
+                .font(.subheadline)
+                .foregroundColor(.textSecondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer()
+        }
+        .padding(.horizontal, 32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
     
     // MARK: - View Type Selector (Schedule-style)
     
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
-            Text("Logbook")
+            Text(Tab.logbook.title)
                 .font(.h1)
 
             Text("Track your progress and growth")
