@@ -177,9 +177,11 @@ class LocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
         if authorizationStatus == .authorizedWhenInUse || authorizationStatus == .authorizedAlways {
             AppLogger.debug("Authorization granted, requesting location...", category: .location)
             locationManager.requestLocation()
-        } else {
+        } else if CoachRedesignFlags.autoPromptLocation {
             AppLogger.debug("No authorization, requesting permission first...", category: .location)
             requestLocationPermission()
+        } else {
+            AppLogger.debug("No location authorization; not prompting automatically", category: .location)
         }
     }
 }

@@ -15,6 +15,7 @@ struct ProfileView: View {
     @State private var showingData = false
     @State private var showingPrivacyPolicy = false
     @State private var showingTermsOfService = false
+    @State private var showingHealthVision = false
     @Environment(\.colorScheme) var colorScheme
     @AppStorage("isDarkMode") private var isDarkMode = false
     @AppStorage("energyDisplayMode") private var energyDisplayMode = true // Unified system (always true)
@@ -63,6 +64,9 @@ struct ProfileView: View {
         .sheet(isPresented: $showingTermsOfService) {
             TermsOfServiceView()
         }
+        .sheet(isPresented: $showingHealthVision) {
+            HealthVisionEditView()
+        }
     }
     
     private var accountHeaderCard: some View {
@@ -106,6 +110,15 @@ struct ProfileView: View {
     
     private var settingsDataCard: some View {
         VStack(spacing: 0) {
+            actionRow(
+                title: "My Health Vision",
+                systemImage: "heart.text.square.fill",
+                color: .pink
+            ) {
+                HapticManager.shared.impact(style: .light)
+                showingHealthVision = true
+            }
+            Divider().padding(.leading, 66)
             actionRow(
                 title: "Preferences",
                 systemImage: "gearshape.fill",

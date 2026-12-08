@@ -55,11 +55,16 @@ struct HabitatHeroCard: View {
 
                 Spacer(minLength: 4)
 
-                energyRing
+                if CoachRedesignFlags.quietEnergyNumbers {
+                    // Coach redesign: one timely suggestion instead of energy percentages
+                    quietCoachView
+                } else {
+                    energyRing
 
-                // Three Pillar Scores
-                if let breakdown = appState.energyState.cachedScientificBreakdown {
-                    pillarScoresView(breakdown: breakdown)
+                    // Three Pillar Scores
+                    if let breakdown = appState.energyState.cachedScientificBreakdown {
+                        pillarScoresView(breakdown: breakdown)
+                    }
                 }
             }
             .padding(.horizontal, 16)
@@ -302,17 +307,19 @@ struct HabitatHeroCard: View {
     private var header: some View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(snapshot.locationSummary.isEmpty ? "Fetching location..." : snapshot.locationSummary)
+                Text(headerTitle)
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundColor(.white)
 
-                HStack(spacing: 5) {
-                    Image(systemName: snapshot.weather?.condition.icon ?? "sparkles")
-                        .font(.system(size: 12))
-                        .foregroundColor(.white.opacity(0.9))
-                    Text(snapshot.formattedWeatherDescription)
-                        .font(.system(size: 12))
-                        .foregroundColor(.white.opacity(0.85))
+                if !CoachRedesignFlags.quietEnergyNumbers || snapshot.weather != nil {
+                    HStack(spacing: 5) {
+                        Image(systemName: snapshot.weather?.condition.icon ?? "sparkles")
+                            .font(.system(size: 12))
+                            .foregroundColor(.white.opacity(0.9))
+                        Text(snapshot.formattedWeatherDescription)
+                            .font(.system(size: 12))
+                            .foregroundColor(.white.opacity(0.85))
+                    }
                 }
                 
                 // Add sunrise/sunset times below weather
@@ -358,6 +365,57 @@ struct HabitatHeroCard: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Refresh weather")
         }
+    }
+
+    /// Location name, or today's date when location is off (coach redesign never prompts for it).
+    private var headerTitle: String {
+        if !snapshot.locationSummary.isEmpty {
+            return snapshot.locationSummary
+        }
+        if CoachRedesignFlags.quietEnergyNumbers {
+            return Date().formatted(.dateTime.weekday(.wide).day().month(.wide))
+        }
+        return "Fetching location..."
+    }
+
+    /// Current phase of the day, a gentle suggestion, and the person's chosen small step.
+    private var quietCoachView: some View {
+        let preferences = UserPreferencesManager.shared
+        let phase = CoachDayPhase.current(wakeTime: preferences.wakeTime, sleepTime: preferences.sleepTime)
+        let defaults = UserDefaults.standard
+        let habit = CoachMicroHabit.find(id: defaults.string(forKey: CoachProfileKeys.firstHabitId))
+        let usesSmallerVersion = defaults.bool(forKey: CoachProfileKeys.firstHabitUsesSmallerVersion)
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: phase.icon)
+                    .font(.system(size: 18))
+                Text(phase.title)
+                    .font(.system(size: 20, weight: .semibold))
+            }
+
+            Text(phase.message)
+                .font(.system(size: 14))
+                .fixedSize(horizontal: false, vertical: true)
+
+            if let habit {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Your small step this week")
+                        .font(.system(size: 11, weight: .semibold))
+                        .opacity(0.8)
+                    Text(usesSmallerVersion ? habit.smallerTitle : habit.title)
+                        .font(.system(size: 13, weight: .medium))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.white.opacity(0.15))
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+        }
+        .foregroundColor(.white)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     private var energyRing: some View {

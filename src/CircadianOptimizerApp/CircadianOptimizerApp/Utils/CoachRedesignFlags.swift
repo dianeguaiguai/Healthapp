@@ -21,4 +21,12 @@ enum CoachRedesignFlags {
     /// The new 3-step onboarding (value, wake time + Apple Health, first micro-habit)
     /// replaces the long legacy onboarding for new users.
     static let coachOnboardingEnabled = true
+
+    /// Do not pop up the location permission on its own (for example when Today opens).
+    /// People can still turn location on from Settings.
+    static let autoPromptLocation = false
+
+    /// Today's hero card shows the current phase of the day and a gentle suggestion
+    /// instead of energy percentages ("0% Energy", "critically drained").
+    static let quietEnergyNumbers = true
 }
