@@ -86,7 +86,7 @@ struct ProfileView: View {
                         .foregroundColor(.primary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
-                    Text("Edit Account, Profile and Friends")
+                    Text(CoachRedesignFlags.familyModeEnabled ? "Edit Account, Profile and Friends" : "Edit Account and Profile")
                         .font(.subheadline)
                         .foregroundColor(.secondary)
                 }

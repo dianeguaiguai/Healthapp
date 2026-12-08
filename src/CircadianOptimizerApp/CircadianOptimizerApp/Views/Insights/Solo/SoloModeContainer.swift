@@ -39,7 +39,7 @@ struct SoloModeContainer: View {
     
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
-            Text("Logbook")
+            Text(Tab.logbook.title)
                 .font(.h1)
 
             Text("Track your progress and growth")
