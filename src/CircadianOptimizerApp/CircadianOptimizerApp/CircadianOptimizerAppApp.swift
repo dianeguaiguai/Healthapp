@@ -56,6 +56,11 @@ struct CircadianOptimizerAppApp: App {
             }
         }
         }
+
+        // Family Mode is off: remove what it left in the CloudKit public database (runs once).
+        Task { @MainActor in
+            await LegacyFamilyDataCleanup.runIfNeeded()
+        }
         
         // MARK: - Initialize Sentry Crash Reporting
         // TODO: Replace YOUR_SENTRY_DSN with actual DSN from https://sentry.io
