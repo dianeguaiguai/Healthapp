@@ -17,8 +17,11 @@ struct ContentView: View {
 
     var body: some View {
         Group {
-            if isFirstTime {
-                // Use existing onboarding flow with embedded permission steps
+            if isFirstTime && CoachRedesignFlags.coachOnboardingEnabled {
+                // New 3-step coach onboarding
+                CoachOnboardingView(isFirstTime: $isFirstTime)
+            } else if isFirstTime {
+                // Legacy onboarding flow with embedded permission steps
                 OnboardingFlowView(
                     isFirstTime: $isFirstTime,
                     locationManager: locationManager,

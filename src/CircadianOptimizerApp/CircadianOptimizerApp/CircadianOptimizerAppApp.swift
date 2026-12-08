@@ -32,6 +32,8 @@ struct CircadianOptimizerAppApp: App {
         // Register for remote push notifications only if permission is already granted
         // Don't request permission here - it should only be requested during onboarding
         // This prevents the permission popup from appearing before onboarding starts
+        // Remote pushes are only used by Family Mode (CloudKit subscriptions).
+        if CoachRedesignFlags.familyModeEnabled {
         Task { @MainActor in
             let hasPermission = await FamilyNotificationService.shared.checkNotificationPermission()
             if hasPermission {
@@ -52,6 +54,7 @@ struct CircadianOptimizerAppApp: App {
             } catch {
                 AppLogger.error("[App] Failed to set up CloudKit subscriptions: \(error)", category: .general)
             }
+        }
         }
         
         // MARK: - Initialize Sentry Crash Reporting

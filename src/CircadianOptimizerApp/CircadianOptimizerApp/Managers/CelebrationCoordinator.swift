@@ -31,6 +31,8 @@ class CelebrationCoordinator: ObservableObject {
     
     /// Queue a new celebration
     func queueCelebration(_ celebration: CelebrationEvent) {
+        // Coach redesign: no XP / level-up / achievement celebrations.
+        guard CoachRedesignFlags.gamificationVisible else { return }
         celebrationQueue.append(celebration)
         
         // If no celebration is currently showing, show the next one

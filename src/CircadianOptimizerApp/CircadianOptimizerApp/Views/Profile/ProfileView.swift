@@ -285,9 +285,11 @@ private struct AccountDetailView: View {
                         row(title: "Edit Profile") {
                             showingEditProfile = true
                         }
-                        Divider().padding(.leading, 16)
-                        row(title: "Manage Friends") {
-                            showingManageFriends = true
+                        if CoachRedesignFlags.familyModeEnabled {
+                            Divider().padding(.leading, 16)
+                            row(title: "Manage Friends") {
+                                showingManageFriends = true
+                            }
                         }
                     }
                     .background(Color(.secondarySystemBackground))

@@ -1015,7 +1015,7 @@ struct CustomTabBar: View {
 
     var body: some View {
         HStack(spacing: 3) {
-            ForEach(Tab.allCases, id: \.self) { tab in
+            ForEach(Tab.visibleTabs, id: \.self) { tab in
                 Button(action: {
                     HapticManager.shared.impact(style: .light)
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
@@ -1028,7 +1028,7 @@ struct CustomTabBar: View {
                             .foregroundStyle(selectedTab == tab ? .white : .secondary)
 
                         if !isScrolling {
-                            Text(tab.rawValue)
+                            Text(tab.title)
                                 .font(.system(size: 9, weight: .medium))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.8)

@@ -129,10 +129,35 @@ struct MainAppView: View {
                 .accessibilityLabel("Hydration Reminder Popup")
             
             // Unified Celebration Overlay (handles all celebration types)
-            UnifiedCelebrationView()
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel("Achievement Celebration")
-                .accessibilityHint("Celebration for reaching milestones and completing goals")
+            if CoachRedesignFlags.gamificationVisible {
+                UnifiedCelebrationView()
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel("Achievement Celebration")
+                    .accessibilityHint("Celebration for reaching milestones and completing goals")
+            }
+
+            // Settings (Profile) entry point when it is no longer in the tab bar
+            if CoachRedesignFlags.simplifiedNavigation && selectedTab != .profile {
+                VStack {
+                    HStack {
+                        Spacer()
+                        Button {
+                            HapticManager.shared.impact(style: .light)
+                            selectedTab = .profile
+                        } label: {
+                            Image(systemName: "gearshape.fill")
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 40, height: 40)
+                                .background(Circle().fill(.ultraThinMaterial))
+                        }
+                        .accessibilityLabel("Settings")
+                        .padding(.trailing, 16)
+                        .padding(.top, 4)
+                    }
+                    Spacer()
+                }
+            }
             
             // AI Chat Button - Global across all tabs except Profile (movable)
             if selectedTab != .profile {
@@ -144,7 +169,7 @@ struct MainAppView: View {
 
             // Legacy Level Up Celebration Overlay (deprecated - will be removed after migration)
             // Using UnifiedCelebrationView instead now
-            if showLevelUpCelebration, let levelData = levelUpData {
+            if CoachRedesignFlags.gamificationVisible, showLevelUpCelebration, let levelData = levelUpData {
                 LevelUpCelebration(
                     newLevel: levelData.newLevel,
                     oldLevel: levelData.oldLevel,
@@ -208,12 +233,14 @@ struct MainAppView: View {
             .opacity(selectedTab == .schedule ? 1 : 0)
             .allowsHitTesting(selectedTab == .schedule)
 
-            FamilyModeView()
-                .environmentObject(energyScoringEngine)
-                .environmentObject(focusBlockManager)
-                .environment(\.isTabVisible, selectedTab == .family)
-                .opacity(selectedTab == .family ? 1 : 0)
-                .allowsHitTesting(selectedTab == .family)
+            if CoachRedesignFlags.familyModeEnabled {
+                FamilyModeView()
+                    .environmentObject(energyScoringEngine)
+                    .environmentObject(focusBlockManager)
+                    .environment(\.isTabVisible, selectedTab == .family)
+                    .opacity(selectedTab == .family ? 1 : 0)
+                    .allowsHitTesting(selectedTab == .family)
+            }
 
             ProfileView(
                 focusBlockManager: focusBlockManager,
@@ -648,8 +675,11 @@ struct MainAppView: View {
                     }
                     
                     // Keep Family Mode mirror fresh even when Family tab is not opened.
-                    Task {
-                        await FamilyModeService.shared.refreshCurrentUserSnapshotAndMirror()
+                    // Off in the coach redesign: this wrote health data to the CloudKit public database.
+                    if CoachRedesignFlags.familyModeEnabled {
+                        Task {
+                            await FamilyModeService.shared.refreshCurrentUserSnapshotAndMirror()
+                        }
                     }
                     
                     // Re-schedule notifications when app becomes active
@@ -704,6 +734,9 @@ struct MainAppView: View {
                 // 🔧 GLOBAL DEEP LINK FIX: Handle family invite notifications globally
                 // This ensures QR code scans switch to Family tab regardless of current tab
                 print("📧 [MainAppView] Received familyInviteReceived notification globally")
+
+                // Family Mode is off in the coach redesign: ignore old invite links.
+                guard CoachRedesignFlags.familyModeEnabled else { return }
 
                 // Switch to Family tab where FamilyModeView is located
                 print("🎯 [MainAppView] Switching to Family tab for family invite")

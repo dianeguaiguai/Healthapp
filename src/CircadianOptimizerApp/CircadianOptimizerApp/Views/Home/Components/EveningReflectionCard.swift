@@ -144,11 +144,11 @@ struct EveningReflectionCard: View {
                         // Submitted: streak + motivational message
                         VStack(spacing: 12) {
                             HStack(spacing: 12) {
-                                Text(streakManager.getStreakEmoji())
+                                Text(CoachRedesignFlags.gamificationVisible ? streakManager.getStreakEmoji() : "🌙")
                                     .font(.system(size: 36))
 
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(streakManager.getStreakMessage())
+                                    Text(CoachRedesignFlags.gamificationVisible ? streakManager.getStreakMessage() : String(localized: "Thanks for checking in tonight"))
                                         .font(.headline)
                                         .foregroundColor(.primary)
 

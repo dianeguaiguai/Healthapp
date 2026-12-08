@@ -90,6 +90,24 @@ enum Tab: String, CaseIterable {
         case .profile: return "person.fill"
         }
     }
+
+    /// Tabs shown in the bottom bar.
+    static var visibleTabs: [Tab] {
+        if CoachRedesignFlags.simplifiedNavigation {
+            return [.home, .logbook]
+        }
+        return allCases.filter { $0 != .family || CoachRedesignFlags.familyModeEnabled }
+    }
+
+    /// Label shown in the bottom bar.
+    var title: String {
+        guard CoachRedesignFlags.simplifiedNavigation else { return rawValue }
+        switch self {
+        case .home: return String(localized: "Today")
+        case .logbook: return String(localized: "Patterns")
+        default: return rawValue
+        }
+    }
 }
 
 // MARK: - Calendar Sync Option Enum
