@@ -1178,7 +1178,7 @@ class HealthKitManager: ObservableObject {
                     AppLogger.error("[SLEEP_DATA] 🚨 This is a PERMISSION ERROR - Sleep Analysis is actually not authorized despite Health app settings", category: .health)
                     DispatchQueue.main.async {
                         self?.authorizationStatus = .sharingDenied
-                        self?.sleepQuality = "Connect Apple Health to see sleep"
+                        self?.sleepQuality = "Connect Apple Health"
                         self?.sleepDebt = 0
                     }
                 } else {
@@ -1290,7 +1290,7 @@ class HealthKitManager: ObservableObject {
                     AppLogger.error("[SLEEP_DATA] 🚨 This is a PERMISSION ERROR - Sleep Analysis is actually not authorized", category: .health)
                     DispatchQueue.main.async {
                         self?.authorizationStatus = .sharingDenied
-                        self?.sleepQuality = "Connect Apple Health to see sleep"
+                        self?.sleepQuality = "Connect Apple Health"
                         self?.sleepDebt = 0
                     }
                 } else {
