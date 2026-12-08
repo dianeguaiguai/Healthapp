@@ -1,5 +1,6 @@
 import SwiftUI
 import Foundation
+import CoreLocation
 
 // MARK: - Habitat Hero Card
 /// Top-of-home hero card that reflects current sky state, weather, and energy overview.
@@ -58,6 +59,7 @@ struct HabitatHeroCard: View {
                 if CoachRedesignFlags.quietEnergyNumbers {
                     // Coach redesign: one timely suggestion instead of energy percentages
                     quietCoachView
+                    Spacer(minLength: 0)
                 } else {
                     energyRing
 
@@ -369,7 +371,9 @@ struct HabitatHeroCard: View {
 
     /// Location name, or today's date when location is off (coach redesign never prompts for it).
     private var headerTitle: String {
-        if !snapshot.locationSummary.isEmpty {
+        let status = LocationManager.shared.authorizationStatus
+        let hasLocation = status == .authorizedWhenInUse || status == .authorizedAlways
+        if !snapshot.locationSummary.isEmpty && (hasLocation || !CoachRedesignFlags.quietEnergyNumbers) {
             return snapshot.locationSummary
         }
         if CoachRedesignFlags.quietEnergyNumbers {

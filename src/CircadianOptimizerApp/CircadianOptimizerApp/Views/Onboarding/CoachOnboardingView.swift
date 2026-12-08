@@ -192,7 +192,7 @@ struct HealthVisionForm: View {
                 }
             }
 
-            Text("You can change this any time in Settings.")
+            Text("You can change this any time in Profile.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
@@ -432,7 +432,7 @@ struct CoachOnboardingView: View {
         if score == 0 {
             return String(localized: "What would need to change for this to matter a little more?")
         }
-        return String(localized: "Why a \(score) and not a \(max(score - 3, 0))?")
+        return String(localized: "Why \(score) and not \(max(score - 3, 0))?")
     }
 
     private var confidenceFollowUp: String {
@@ -443,7 +443,7 @@ struct CoachOnboardingView: View {
         if score == 0 {
             return String(localized: "What would help you feel even a little more able to try?")
         }
-        return String(localized: "Why a \(score) and not a \(max(score - 3, 0))? And what would move it up one point?")
+        return String(localized: "Why \(score) and not \(max(score - 3, 0))? And what would move it up one point?")
     }
 
     private func ruler(question: LocalizedStringKey, value: Binding<Double>, followUp: String, reason: Binding<String>) -> some View {
