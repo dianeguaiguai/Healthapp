@@ -3,7 +3,7 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
 
-export type Picked = { uri: string; kind: 'photo' | 'video' } | null;
+export type Picked = { uri: string; kind: 'photo' | 'video' } | 'denied' | null;
 
 async function keepCopy(uri: string, id: string): Promise<string> {
   try {
@@ -38,7 +38,10 @@ export async function pickMedia(kind: 'photo' | 'video', source: 'library' | 'ca
   };
   if (source === 'camera') {
     const p = await ImagePicker.requestCameraPermissionsAsync();
-    if (!p.granted) return null;
+    if (!p.granted) return 'denied';
+  } else {
+    const p = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!p.granted) return 'denied';
   }
   const res = source === 'camera' ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
   if (res.canceled || !res.assets?.length) return null;

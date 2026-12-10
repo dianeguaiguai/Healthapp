@@ -356,6 +356,8 @@ export const en = {
     private: 'Private to you. Kept on this phone unless you choose to share.',
     save: 'Save to my moments',
     viewTitle: 'Your moment',
+    noAccess: 'The app needs permission to use your photos or camera. You can allow it in your phone’s Settings, under Expo Go (or My Health Dream).',
+    noCamera: 'The camera couldn’t open on this device. You can choose a photo or video from your library instead.',
     tapHint: 'Tap a moment to see it bigger or delete it.',
     del: 'Delete this moment',
     delAsk: 'Delete this moment? The photo or video is removed from the app. This can’t be undone.',

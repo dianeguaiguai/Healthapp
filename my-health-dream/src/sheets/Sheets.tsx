@@ -1,7 +1,7 @@
 // Bottom sheets that slide up over a tab: add a goal, add a moment,
 // stage info, Wish Jar help, new crane, new wish.
-import React, { useState } from 'react';
-import { Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Alert, Animated, BackHandler, Easing, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { Crane } from '../components/WishJar';
@@ -24,22 +24,40 @@ const P = ({ children, mute }: { children: string; mute?: boolean }) => (
   <Text style={[type.body, { fontSize: 15, lineHeight: 22 }, mute && { color: colors.mute, fontSize: 14 }]}>{children}</Text>
 );
 
+// The panel is drawn inside the app (not as a native pop-up "Modal"), because
+// on iPhone a native pop-up blocks the camera and photo picker from opening.
 export default function Sheets() {
   const { sheet, setSheet } = useApp();
   const ins = useSafeAreaInsets();
   const close = () => setSheet(null);
+  const slide = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!sheet) return;
+    slide.setValue(0);
+    Animated.timing(slide, { toValue: 1, duration: 260, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setSheet(null);
+      return true;
+    });
+    return () => sub.remove();
+  }, [sheet, slide, setSheet]);
+
+  if (!sheet) return null;
+  const translateY = slide.interpolate({ inputRange: [0, 1], outputRange: [500, 0] });
   return (
-    <Modal visible={!!sheet} transparent animationType="slide" onRequestClose={close}>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <Pressable accessibilityLabel={t.common.notNow} style={{ flex: 1, backgroundColor: colors.scrim }} onPress={close} />
-        <View style={{ backgroundColor: colors.cream, borderTopLeftRadius: 28, borderTopRightRadius: 28, maxHeight: '88%' }}>
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 26, paddingTop: 14, paddingBottom: ins.bottom + 26, gap: 16 }}>
-            <View style={{ width: 40, height: 5, borderRadius: 3, backgroundColor: 'rgba(62,90,73,0.25)', alignSelf: 'center' }} />
-            {sheet && <Body which={sheet} close={close} />}
-          </ScrollView>
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
+    <KeyboardAvoidingView style={StyleSheet.absoluteFill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim, opacity: slide }]}>
+        <Pressable accessibilityLabel={t.common.notNow} style={{ flex: 1 }} onPress={close} />
+      </Animated.View>
+      <View style={{ flex: 1 }} pointerEvents="box-none" />
+      <Animated.View style={{ backgroundColor: colors.cream, borderTopLeftRadius: 28, borderTopRightRadius: 28, maxHeight: '88%', transform: [{ translateY }] }}>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 26, paddingTop: 14, paddingBottom: ins.bottom + 26, gap: 16 }}>
+          <View style={{ width: 40, height: 5, borderRadius: 3, backgroundColor: 'rgba(62,90,73,0.25)', alignSelf: 'center' }} />
+          <Body which={sheet} close={close} />
+        </ScrollView>
+      </Animated.View>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -109,8 +127,13 @@ function AddMoment({ close }: { close: () => void }) {
   const canSave = words ? !!text.trim() : !!media || !!text.trim();
 
   const pick = async (source: 'library' | 'camera') => {
-    const r = await pickMedia(type_ === 1 ? 'video' : 'photo', source, id);
-    if (r) setMedia(r);
+    try {
+      const r = await pickMedia(type_ === 1 ? 'video' : 'photo', source, id);
+      if (r === 'denied') Alert.alert(M.noAccess);
+      else if (r) setMedia(r);
+    } catch {
+      Alert.alert(source === 'camera' ? M.noCamera : M.noAccess);
+    }
   };
   const save = () => {
     if (!goal || !canSave) return;
