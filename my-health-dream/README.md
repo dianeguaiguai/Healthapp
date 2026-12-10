@@ -54,7 +54,7 @@ When you save a change to any file, the app on your phone reloads by itself.
 |---|---|
 | ① Meet Emma | Emma introduces herself; you pick how she talks (gentle, practical, encouraging). "What I don't do" explains the scope (no diagnosis or treatment). |
 | ② About you | Name, age, gender. All optional. Age gives the "At 50 / 55 / 70" choices later. |
-| ③ Visioning | A 30-second guided moment read aloud by the phone's voice (female or male), with captions and a mute button. Then 5 quick questions (when, where, doing what, with whom, how you feel), each with "+ My own". |
+| ③ Visioning | A 30-second guided moment read aloud by the phone's voice (female or male) over soft background music, with captions and a mute button. It plays even when the iPhone's silent switch is on. Then 5 quick questions (when, where, doing what, with whom, how you feel), each with "+ My own". |
 | Your health vision | A painted scene and one clean sentence built from your words (typos and repeated words are tidied up). Tap × on a tag if Emma got something wrong, or Repaint for another light. Includes the AI image prompt for later. |
 | ⑤ Goals | Say it in your own words, or start from the 5 IFM areas (Sleep & Relaxation, Exercise & Movement, Nutrition, Stress, Relationships). Emma reflects back and **asks before splitting** into several goals ("It's one goal" / "It's actually two" / "Let me rewrite"). |
 | ⑥ Per goal | Why it matters → where you are with it (stage of change) + how long to try → what, when, and the hard-day minimum → how sure are you (1 to 10; below 7 offers to make it smaller) → your goal card. |
@@ -129,7 +129,7 @@ Note: the rules that tidy up typed answers in `src/logic/vision.ts` and `src/log
 ## For developers
 
 - Expo SDK 58, React Native 0.88, TypeScript (strict). Runs in Expo Go.
-- Dependencies are kept small: `react-native-svg` (drawings), `@react-native-async-storage/async-storage` (saving), `expo-speech` (voice guide), `expo-image-picker` + `expo-file-system` (moments), `expo-font` + two Google fonts (Fraunces, DM Sans), `react-native-safe-area-context`. `react-dom` and `react-native-web` are only for `npm run web`.
+- Dependencies are kept small: `react-native-svg` (drawings), `@react-native-async-storage/async-storage` (saving), `expo-speech` + `expo-audio` (voice guide and its music, `assets/audio/ambient-pad.wav`), `expo-image-picker` + `expo-file-system` (moments), `expo-font` + two Google fonts (Fraunces, DM Sans), `react-native-safe-area-context`. `react-dom` and `react-native-web` are only for `npm run web`.
 - No router library: one `screen` value in `src/state/store.tsx` decides what is shown (see `AGENTS.md`).
 - Check the code: `npm run typecheck`.
 - Saved data key: `my-health-dream/v1` in AsyncStorage. Moment photos are copied into the app's documents folder under `moments/`.

@@ -1,6 +1,8 @@
 // ③ The 30-second visioning guide.
 // Emma's lines are read aloud with the phone's own voice (expo-speech) and
-// shown as captions. Later you can swap this for your own recorded audio.
+// shown as captions, over a soft music bed (assets/audio/ambient-pad.wav).
+// Later you can swap the phone voice for your own recorded audio.
+import { setAudioModeAsync, useAudioPlayer } from 'expo-audio';
 import * as Speech from 'expo-speech';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, Text, View } from 'react-native';
@@ -50,8 +52,41 @@ export default function VoiceGuide() {
   const mutedRef = useRef(false);
   const lines = t.guide.lines;
   const pv = pickVoice(voices, data.voice);
+  const music = useAudioPlayer(require('../../../assets/audio/ambient-pad.wav'));
+  const fade = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  /** Slowly changes the music volume; pauses it when it reaches 0. */
+  const fadeTo = (target: number, ms: number) => {
+    if (fade.current) clearInterval(fade.current);
+    try {
+      const startVol = music.volume;
+      const steps = Math.max(1, Math.round(ms / 100));
+      let k = 0;
+      if (target > 0 && !music.playing) music.play();
+      fade.current = setInterval(() => {
+        k++;
+        try {
+          music.volume = startVol + ((target - startVol) * k) / steps;
+          if (k >= steps) {
+            if (fade.current) clearInterval(fade.current);
+            if (target === 0) music.pause();
+          }
+        } catch {
+          if (fade.current) clearInterval(fade.current);
+        }
+      }, 100);
+    } catch {
+      // music is optional; the guide still works without it
+    }
+  };
 
   useEffect(() => {
+    // Play sound even when the iPhone's silent switch is on (otherwise the guide is mute).
+    setAudioModeAsync({ playsInSilentMode: true, interruptionMode: 'duckOthers' }).catch(() => {});
+    try {
+      music.loop = true;
+      music.volume = 0;
+    } catch {}
     Speech.getAvailableVoicesAsync().then(setVoices).catch(() => {});
     return () => stopAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -61,7 +96,12 @@ export default function VoiceGuide() {
     timers.current.forEach(clearTimeout);
     timers.current = [];
     if (clock.current) clearInterval(clock.current);
+    if (fade.current) clearInterval(fade.current);
     Speech.stop();
+    try {
+      music.pause();
+    } catch {}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const say = (text: string, onDone?: () => void) => {
@@ -84,6 +124,7 @@ export default function VoiceGuide() {
       setPlaying(false);
       setLeft(0);
       if (clock.current) clearInterval(clock.current);
+      fadeTo(0, 4000);
       return;
     }
     setLine(i);
@@ -103,6 +144,12 @@ export default function VoiceGuide() {
     setLeft(30);
     const t0 = Date.now();
     clock.current = setInterval(() => setLeft(Math.max(0, 30 - Math.floor((Date.now() - t0) / 1000))), 500);
+    if (!mutedRef.current) {
+      try {
+        music.seekTo(0);
+      } catch {}
+      fadeTo(0.5, 3000);
+    }
     timers.current.push(setTimeout(() => speakLine(0), 800));
   };
 
@@ -110,7 +157,10 @@ export default function VoiceGuide() {
     const m = !muted;
     setMuted(m);
     mutedRef.current = m;
-    if (m) Speech.stop();
+    if (m) {
+      Speech.stop();
+      fadeTo(0, 300);
+    } else if (playing) fadeTo(0.5, 1000);
   };
 
   const switchVoice = () => {
