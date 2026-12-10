@@ -18,6 +18,17 @@ async function keepCopy(uri: string, id: string): Promise<string> {
   }
 }
 
+/** Removes a moment's photo or video file from the phone. */
+export function deleteMediaFile(uri?: string) {
+  if (!uri) return;
+  try {
+    const f = new File(uri);
+    if (f.exists) f.delete();
+  } catch {
+    // already gone, or not our file: nothing to do
+  }
+}
+
 export async function pickMedia(kind: 'photo' | 'video', source: 'library' | 'camera', id: string): Promise<Picked> {
   const opts: ImagePicker.ImagePickerOptions = {
     mediaTypes: kind === 'photo' ? ['images'] : ['videos'],

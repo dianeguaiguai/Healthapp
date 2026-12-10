@@ -151,10 +151,14 @@ export default function Today() {
                 <LinkBtn label={t.common.undo} onPress={() => setStatus(undefined)} />
               </View>
               {todayMoment ? (
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.line }}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => { setExtra('momentId', todayMoment.id); setSheet('momentView'); }}
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.line }}
+                >
                   {todayMoment.uri && todayMoment.kind === 'photo' ? <Image source={{ uri: todayMoment.uri }} style={{ width: 44, height: 44, borderRadius: 10 }} /> : null}
                   <Text style={{ flex: 1, fontFamily: fonts.body, fontSize: 13.5, color: colors.deep }}>{T.saved(todayMoment.text)}</Text>
-                </View>
+                </Pressable>
               ) : (
                 <LinkBtn label={T.addMoment} onPress={() => { setExtra('momentKind', 'photo'); setSheet('moment'); }} style={{ alignSelf: 'flex-start', paddingTop: 10 }} />
               )}

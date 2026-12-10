@@ -355,6 +355,12 @@ export const en = {
     phPic: 'Add a line, if you like',
     private: 'Private to you. Kept on this phone unless you choose to share.',
     save: 'Save to my moments',
+    viewTitle: 'Your moment',
+    tapHint: 'Tap a moment to see it bigger or delete it.',
+    del: 'Delete this moment',
+    delAsk: 'Delete this moment? The photo or video is removed from the app. This can’t be undone.',
+    delYes: 'Yes, delete it',
+    keep: 'Keep it',
   },
 
   // Wish Jar tab

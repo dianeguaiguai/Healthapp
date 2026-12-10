@@ -9,7 +9,9 @@ import { Button, Cap, EmmaSays, Field, LinkBtn, Pill, Tag } from '../components/
 import { t } from '../i18n';
 import { dayKey, newId } from '../logic/dates';
 import { stageStop } from '../logic/goals';
-import { pickMedia } from '../logic/media';
+import { deleteMediaFile, pickMedia } from '../logic/media';
+import MomentTile from '../components/MomentTile';
+import { friendlyDate } from '../logic/dates';
 import { tidyWish } from '../logic/vision';
 import { Sheet, useApp } from '../state/store';
 import { colors, fonts, type } from '../theme';
@@ -63,6 +65,8 @@ function Body({ which, close }: { which: NonNullable<Sheet>; close: () => void }
       return <NewCrane close={close} />;
     case 'wish':
       return <NewWish close={close} />;
+    case 'momentView':
+      return <MomentView close={close} />;
   }
 }
 
@@ -167,6 +171,42 @@ function AddMoment({ close }: { close: () => void }) {
       <Cap>{M.private}</Cap>
       <Button label={M.save} disabled={!canSave} onPress={save} />
       <LinkBtn label={t.common.notNow} onPress={close} />
+    </>
+  );
+}
+
+function MomentView({ close }: { close: () => void }) {
+  const { data, update, extra } = useApp();
+  const [asking, setAsking] = useState(false);
+  const m = data.moments.find((x) => x.id === extra.momentId);
+  if (!m) return null;
+  const g = [...data.goals, ...data.paused, ...data.completed].find((x) => x.id === m.goalId);
+  const M = t.moment;
+  const remove = () => {
+    deleteMediaFile(m.uri);
+    update((d) => ({ ...d, moments: d.moments.filter((x) => x.id !== m.id) }));
+    close();
+  };
+  return (
+    <>
+      <Title>{M.viewTitle}</Title>
+      <View style={{ alignItems: 'center' }}>
+        <MomentTile m={m} w={300} h={m.kind === 'words' ? 200 : 300} r={18} big={m.kind !== 'photo'} />
+      </View>
+      {m.kind !== 'words' && !!m.text && <P>{m.text}</P>}
+      <Cap>{friendlyDate(m.date)}{g ? ' · ' + g.name : ''}</Cap>
+      {asking ? (
+        <View style={{ gap: 10, backgroundColor: '#FFF5F5', borderRadius: 18, padding: 14 }}>
+          <P>{M.delAsk}</P>
+          <Button label={M.delYes} onPress={remove} style={{ backgroundColor: '#B5483C' }} />
+          <LinkBtn label={M.keep} onPress={() => setAsking(false)} />
+        </View>
+      ) : (
+        <>
+          <Button label={t.common.gotIt} onPress={close} />
+          <LinkBtn label={M.del} onPress={() => setAsking(true)} color="#B5483C" />
+        </>
+      )}
     </>
   );
 }

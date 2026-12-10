@@ -40,7 +40,7 @@ export type Screen =
   | 'goalInput' | 'reflect' | 'why' | 'stage' | 'plan' | 'conf' | 'card'
   | 'today' | 'jar' | 'path' | 'reel' | 'share';
 
-export type Sheet = null | 'add' | 'moment' | 'stage' | 'wish' | 'jarHow' | 'crane';
+export type Sheet = null | 'add' | 'moment' | 'stage' | 'wish' | 'jarHow' | 'crane' | 'momentView';
 
 type Ctx = {
   data: AppData;

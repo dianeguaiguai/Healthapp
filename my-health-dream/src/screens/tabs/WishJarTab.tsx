@@ -134,7 +134,13 @@ export default function WishJarTab() {
                 const g = goalById(m.goalId);
                 return (
                   <View key={m.id} style={{ width: tileW, gap: 5 }}>
-                    <MomentTile m={m} w={tileW} h={Math.round(tileW * 0.79)} />
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityHint={t.moment.tapHint}
+                      onPress={() => { setExtra('momentId', m.id); setSheet('momentView'); }}
+                    >
+                      <MomentTile m={m} w={tileW} h={Math.round(tileW * 0.79)} />
+                    </Pressable>
                     {m.kind !== 'words' && !!m.text && <Text style={{ fontFamily: fonts.body, fontSize: 13.5, lineHeight: 18, color: colors.ink }}>{m.text}</Text>}
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
                       <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: goalColors[(g?.color ?? 0) % 5] }} />
@@ -144,6 +150,7 @@ export default function WishJarTab() {
                 );
               })}
             </View>
+            <Text style={type.cap}>{t.moment.tapHint}</Text>
             {moments.length > 4 && <LinkBtn label={allMoments ? J.fewer : J.seeAll(moments.length)} onPress={() => setAllMoments(!allMoments)} />}
           </>
         )}
