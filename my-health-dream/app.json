@@ -1,0 +1,35 @@
+{
+  "expo": {
+    "name": "My Health Dream",
+    "slug": "my-health-dream",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": false
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#FAF8F5",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "My Health Dream lets you add a photo to a moment. Photos stay on your phone.",
+          "cameraPermission": "My Health Dream lets you take a photo or short video for a moment. It stays on your phone.",
+          "microphonePermission": "My Health Dream records sound only when you film a 10-second moment."
+        }
+      ]
+    ]
+  }
+}
