@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import Svg, { Circle, Defs, LinearGradient, Path, Stop } from 'react-native-svg';
 import VisionPainting from '../../components/VisionPainting';
-import { Card, H1, Screen } from '../../components/ui';
+import { Card, H1, Pill, Screen } from '../../components/ui';
 import { t } from '../../i18n';
 import { dayKey } from '../../logic/dates';
 import { monthCount, stageLabel, stageStop } from '../../logic/goals';
@@ -16,7 +16,7 @@ const P = t.path;
 const STOPS_XY = [{ x: 60, y: 372 }, { x: 192, y: 318 }, { x: 92, y: 254 }, { x: 202, y: 190 }, { x: 122, y: 126 }];
 
 export default function MyPath() {
-  const { data } = useApp();
+  const { data, update } = useApp();
   const [dream, setDream] = useState(0);
   const V = buildVision(data.vision, data.visionDrops, data.visionVariant, data.about);
   const today = dayKey();
@@ -26,6 +26,17 @@ export default function MyPath() {
   const text = d > 0 ? data.dreams[d - 1] : V.manifesto;
   const prof = data.profile;
   const list = (k: string) => ((prof[k] || []).length ? prof[k] : [P.answerToday]);
+  // If a section is still empty, ask its first question right here.
+  const askFor = (k: string) => {
+    if ((prof[k] || []).length) return undefined;
+    const card = t.dailyCards.find((c) => c.k === k);
+    if (!card) return undefined;
+    return {
+      q: card.q,
+      o: card.o,
+      pick: (o: string) => update((dd) => ({ ...dd, profile: { ...dd.profile, [k]: [...(dd.profile[k] || []), o] } })),
+    };
+  };
 
   const seen: Record<number, number> = {};
   const marks = data.goals.map((g, i) => {
@@ -60,8 +71,8 @@ export default function MyPath() {
 
       <Card style={{ gap: 14 }}>
         <SectionTitle n={2} title={P.resources} />
-        <Chips label={P.strengths} items={list('str')} bg={colors.clayLight} fg={colors.clayDark} />
-        <Chips label={P.matters} items={list('val')} bg={colors.sageLight} fg={colors.deep} />
+        <Chips label={P.strengths} items={list('str')} bg={colors.clayLight} fg={colors.clayDark} ask={askFor('str')} />
+        <Chips label={P.matters} items={list('val')} bg={colors.sageLight} fg={colors.deep} ask={askFor('val')} />
         <Chips label={P.whyNow} items={list('why')} bg="#EDE7F2" fg="#5E4F7A" />
         <Text style={type.cap}>{P.grows}</Text>
       </Card>
@@ -130,15 +141,29 @@ const SectionTitle = ({ n, title }: { n: number; title: string }) => (
   </View>
 );
 
-const Chips = ({ label, items, bg, fg }: { label: string; items: string[]; bg: string; fg: string }) => (
+type Ask = { q: string; o: string[]; pick: (o: string) => void };
+
+const Chips = ({ label, items, bg, fg, ask }: { label: string; items: string[]; bg: string; fg: string; ask?: Ask }) => (
   <View style={{ gap: 6 }}>
     <Text style={{ fontFamily: fonts.bold, fontSize: 12.5, color: colors.mute }}>{label}</Text>
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-      {items.map((x) => (
-        <View key={x} style={{ borderRadius: 12, paddingHorizontal: 11, paddingVertical: 6, backgroundColor: bg }}>
-          <Text style={{ fontFamily: fonts.medium, fontSize: 13.5, color: fg }}>{x}</Text>
+    {ask ? (
+      <View style={{ gap: 8, backgroundColor: colors.sand, borderRadius: 14, padding: 12 }}>
+        <Text style={{ fontFamily: fonts.bold, fontSize: 14.5, lineHeight: 20, color: colors.ink }}>{ask.q}</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          {ask.o.map((o) => (
+            <Pill key={o} small label={o} onPress={() => ask.pick(o)} />
+          ))}
         </View>
-      ))}
-    </View>
+        <Text style={type.cap}>{P.tapOne}</Text>
+      </View>
+    ) : (
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+        {items.map((x) => (
+          <View key={x} style={{ borderRadius: 12, paddingHorizontal: 11, paddingVertical: 6, backgroundColor: bg }}>
+            <Text style={{ fontFamily: fonts.medium, fontSize: 13.5, color: fg }}>{x}</Text>
+          </View>
+        ))}
+      </View>
+    )}
   </View>
 );

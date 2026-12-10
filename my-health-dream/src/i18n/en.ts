@@ -319,12 +319,12 @@ export const en = {
     ahOn: 'Apple Health: your choice is saved. Syncing arrives in a later version.',
   },
   dailyCards: [
-    { th: 'Strengths', k: 'str', q: 'When things get hard, what usually gets you through?', o: ['Creativity', 'Persistence', 'Planning ahead', 'Humour'] },
-    { th: 'Strengths', k: 'str', q: 'Which of these sounds most like you?', o: ['Kind', 'Brave', 'Curious', 'Hopeful'] },
-    { th: 'Strengths', k: 'str', q: 'What would a close friend say you’re good at?', o: ['Listening', 'Organising', 'Making people laugh'] },
     { th: 'Values', k: 'val', q: 'Deep down, what does health mean to you?', o: ['Time with family', 'Freedom', 'Owning my rhythm'] },
+    { th: 'Strengths', k: 'str', q: 'When things get hard, what usually gets you through?', o: ['Creativity', 'Persistence', 'Planning ahead', 'Humour'] },
     { th: 'Values', k: 'val', q: 'What do you want more of in your life?', o: ['Calm', 'Adventure', 'Connection', 'Energy'] },
+    { th: 'Strengths', k: 'str', q: 'Which of these sounds most like you?', o: ['Kind', 'Brave', 'Curious', 'Hopeful'] },
     { th: 'Why now', k: 'why', q: 'What does “{goal}” give you that matters?', o: ['Energy', 'Feeling in control', 'Time with people I love'] },
+    { th: 'Strengths', k: 'str', q: 'What would a close friend say you’re good at?', o: ['Listening', 'Organising', 'Making people laugh'] },
     { th: 'Why now', k: 'why', q: 'What made you want to change this now?', o: ['A health scare', 'A birthday', 'I’m tired of feeling tired'] },
     { th: 'Past success', k: 'str', q: 'Think of a change you made before. What helped?', o: ['A plan', 'A friend', 'Starting small'] },
     { th: 'Support', k: 'sup', q: 'Who could cheer you on, even quietly?', o: ['Partner', 'A friend', 'A colleague', 'No one yet'] },
@@ -443,6 +443,7 @@ export const en = {
     matters: 'What matters most',
     whyNow: 'Why now',
     answerToday: 'Answer on Today',
+    tapOne: 'Tap one, or answer later on Today.',
     grows: 'Grows from your daily questions on Today.',
     lead: 'How my goals lead to my vision',
     leadNote: 'Each goal climbs the path at its own pace. A slip or a restart never sends you back to the start.',
@@ -456,6 +457,8 @@ export const en = {
     pause: 'Pause',
     again: '↻ Watch again',
     close: 'Close',
+    back: 'Back',
+    backJar: 'Back to Wish Jar',
   },
 
   // Share summary
